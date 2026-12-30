@@ -23,7 +23,9 @@ struct SettingsSheetView: View {
 
     @State private var isShowingDeleteConfirmation = false
     @State private var isShowingUnsavedProfileDialog = false
+    @State private var isShowingOnboarding = false
     @State private var deleteErrorMessage: String?
+    private let reportExporter = BMEReportExporter()
 
     private var unitsBinding: Binding<UnitPreference> {
         Binding(
@@ -150,6 +152,11 @@ struct SettingsSheetView: View {
                 if exportItem == nil, let url = lastExportURL {
                     appStore.cleanupExportFile(at: url)
                     lastExportURL = nil
+                }
+            }
+            .sheet(isPresented: $isShowingOnboarding) {
+                OnboardingSheetView(appStore: appStore) {
+                    isShowingOnboarding = false
                 }
             }
             .confirmationDialog(
@@ -475,6 +482,13 @@ struct SettingsSheetView: View {
                 Label("Export Summary CSV", systemImage: "square.and.arrow.up")
             }
             .disabled(appStore.activeSessions.isEmpty)
+
+            Button {
+                prepareAndShareBMEReport()
+            } label: {
+                Label("Export BME Pilot Report (Markdown)", systemImage: "doc.richtext")
+            }
+            .disabled(appStore.activeSessions.isEmpty)
             #else
             if let item = exportItem {
                 ShareLink(item: item.url) {
@@ -546,6 +560,12 @@ struct SettingsSheetView: View {
             } label: {
                 Label("Methods, Citations & Limitations", systemImage: "doc.text.magnifyingglass")
             }
+
+            Button {
+                isShowingOnboarding = true
+            } label: {
+                Label("Show Quick Intro", systemImage: "hand.wave")
+            }
         }
     }
 
@@ -574,6 +594,32 @@ struct SettingsSheetView: View {
                 lastExportURL = nil
             }
             let url = try appStore.exportAllSessionsCSVFile()
+            lastExportURL = url
+            exportItem = ExportFileItem(url: url)
+        } catch {
+            exportErrorMessage = error.localizedDescription
+        }
+    }
+
+    private func prepareAndShareBMEReport() {
+        do {
+            if let existing = lastExportURL {
+                appStore.cleanupExportFile(at: existing)
+                reportExporter.cleanup(at: existing)
+                lastExportURL = nil
+            }
+            let markdown = reportExporter.generateMarkdownReport(
+                sessions: appStore.activeSessions,
+                analyses: appStore.analysisBySessionID,
+                agreement: appStore.deviceAgreementSummary,
+                vo2Max: appStore.longitudinalVO2Max,
+                units: appStore.preferences.units,
+                isDemo: appStore.isDemoMode
+            )
+            let url = try reportExporter.exportReportToTemporaryFile(
+                markdown: markdown,
+                isDemo: appStore.isDemoMode
+            )
             lastExportURL = url
             exportItem = ExportFileItem(url: url)
         } catch {

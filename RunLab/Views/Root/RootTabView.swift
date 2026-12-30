@@ -9,10 +9,12 @@ struct RootTabView: View {
         case overview, workouts, capture, lab
     }
 
+    @AppStorage("runlab.hasSeenOnboarding") private var hasSeenOnboarding: Bool = false
     @State private var selectedTab: RootTab = .overview
     @State private var selectedWorkoutID: UUID?
     @State private var showingSettings: Bool = false
     @State private var showingManualEntry: Bool = false
+    @State private var showingOnboarding: Bool = false
 
     var body: some View {
         TabView(selection: $selectedTab) {
@@ -57,6 +59,17 @@ struct RootTabView: View {
         .sheet(isPresented: $showingSettings) { SettingsSheetView(appStore: appStore) }
         .sheet(isPresented: $showingManualEntry) {
             ManualConsoleEntrySheet(appStore: appStore, existingSessionID: nil)
+        }
+        .sheet(isPresented: $showingOnboarding) {
+            OnboardingSheetView(appStore: appStore) {
+                hasSeenOnboarding = true
+                showingOnboarding = false
+            }
+        }
+        .onChange(of: appStore.hasLoaded) {
+            if appStore.hasLoaded && !hasSeenOnboarding && appStore.realSessions.isEmpty && !appStore.isDemoMode {
+                showingOnboarding = true
+            }
         }
         .onChange(of: appStore.isDemoMode) { selectedWorkoutID = nil }
         .tint(RunLabTheme.tint)

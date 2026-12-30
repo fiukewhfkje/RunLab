@@ -1,0 +1,65 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="700" viewBox="0 0 1200 700" role="img" aria-labelledby="title desc">
+<title id="title">Where does the baseline VO₂ max model miss?</title><desc id="desc">M1   /   ACSM + Tanaka   /   Age groups show error magnitude. Adult fitness thirds show error direction.</desc>
+<rect width="1200" height="700" fill="white"/>
+<g font-family="Helvetica Neue,Arial,sans-serif" style="font-variant-numeric:tabular-nums">
+<text x="42" y="54" fill="#152c40" font-size="33" text-anchor="start" font-weight="700">Where does the baseline VO₂ max model miss?</text>
+<text x="42" y="90" fill="#415971" font-size="20" text-anchor="start" font-weight="400">M1   /   ACSM + Tanaka   /   Age groups show error magnitude. Adult fitness thirds show error direction.</text>
+<rect x="42" y="128" width="16" height="16" fill="#006da8"/>
+<text x="68" y="142" fill="#152c40" font-size="19" text-anchor="start" font-weight="700">Age band · MAE (mL/kg/min)</text>
+<rect x="620" y="128" width="16" height="16" fill="#007660"/>
+<text x="646" y="142" fill="#152c40" font-size="19" text-anchor="start" font-weight="700">Fitness tertile · signed bias (mL/kg/min)</text>
+<path d="M240 176L240 540" stroke="#415971" stroke-width="2"/>
+<text x="240" y="567" fill="#415971" font-size="17" text-anchor="middle" font-weight="400">0</text>
+<path d="M298 176L298 540" stroke="#d6e0e8" stroke-width="1"/>
+<text x="298" y="567" fill="#415971" font-size="17" text-anchor="middle" font-weight="400">2</text>
+<path d="M356 176L356 540" stroke="#d6e0e8" stroke-width="1"/>
+<text x="356" y="567" fill="#415971" font-size="17" text-anchor="middle" font-weight="400">4</text>
+<path d="M414 176L414 540" stroke="#d6e0e8" stroke-width="1"/>
+<text x="414" y="567" fill="#415971" font-size="17" text-anchor="middle" font-weight="400">6</text>
+<path d="M472 176L472 540" stroke="#d6e0e8" stroke-width="1"/>
+<text x="472" y="567" fill="#415971" font-size="17" text-anchor="middle" font-weight="400">8</text>
+<path d="M530 176L530 540" stroke="#d6e0e8" stroke-width="1"/>
+<text x="530" y="567" fill="#415971" font-size="17" text-anchor="middle" font-weight="400">10</text>
+<path d="M816 176L816 540" stroke="#d6e0e8" stroke-width="1"/>
+<text x="816" y="567" fill="#415971" font-size="17" text-anchor="middle" font-weight="400">−2</text>
+<path d="M867 176L867 540" stroke="#d6e0e8" stroke-width="1"/>
+<text x="867" y="567" fill="#415971" font-size="17" text-anchor="middle" font-weight="400">−1</text>
+<path d="M918 176L918 540" stroke="#415971" stroke-width="2"/>
+<text x="918" y="567" fill="#415971" font-size="17" text-anchor="middle" font-weight="400">0</text>
+<path d="M969 176L969 540" stroke="#d6e0e8" stroke-width="1"/>
+<text x="969" y="567" fill="#415971" font-size="17" text-anchor="middle" font-weight="400">1</text>
+<path d="M1020 176L1020 540" stroke="#d6e0e8" stroke-width="1"/>
+<text x="1020" y="567" fill="#415971" font-size="17" text-anchor="middle" font-weight="400">2</text>
+<path d="M1071 176L1071 540" stroke="#d6e0e8" stroke-width="1"/>
+<text x="1071" y="567" fill="#415971" font-size="17" text-anchor="middle" font-weight="400">3</text>
+<path d="M1122 176L1122 540" stroke="#d6e0e8" stroke-width="1"/>
+<text x="1122" y="567" fill="#415971" font-size="17" text-anchor="middle" font-weight="400">4</text>
+<text x="42" y="235" fill="#006da8" font-size="19" text-anchor="start" font-weight="700">18–29</text>
+<text x="42" y="259" fill="#415971" font-size="17" text-anchor="start" font-weight="400">n = 85</text>
+<rect x="240" y="225" width="163.067" height="20" fill="#006da8"/>
+<text x="412.067" y="241" fill="#006da8" font-size="18" text-anchor="start" font-weight="700">5.62</text>
+<text x="620" y="235" fill="#152c40" font-size="18" text-anchor="start" font-weight="700">T1   &lt; 61.5</text>
+<text x="620" y="259" fill="#415971" font-size="17" text-anchor="start" font-weight="400">n = 47</text>
+<rect x="918" y="225" width="187.476" height="20" fill="#007660"/>
+<text x="1114.48" y="241" fill="#007660" font-size="18" text-anchor="start" font-weight="700">+3.68</text>
+<text x="42" y="357" fill="#006da8" font-size="19" text-anchor="start" font-weight="700">30–44</text>
+<text x="42" y="381" fill="#415971" font-size="17" text-anchor="start" font-weight="400">n = 56</text>
+<rect x="240" y="347" width="141.984" height="20" fill="#006da8"/>
+<text x="390.984" y="363" fill="#006da8" font-size="18" text-anchor="start" font-weight="700">4.90</text>
+<text x="620" y="357" fill="#152c40" font-size="18" text-anchor="start" font-weight="700">T2   61.5 to &lt; 68.4</text>
+<text x="620" y="381" fill="#415971" font-size="17" text-anchor="start" font-weight="400">n = 47</text>
+<rect x="918" y="347" width="105.264" height="20" fill="#007660"/>
+<text x="1032.26" y="363" fill="#007660" font-size="18" text-anchor="start" font-weight="700">+2.06</text>
+<text x="42" y="479" fill="#b74700" font-size="19" text-anchor="start" font-weight="700">&lt;18 · Exploratory</text>
+<text x="42" y="503" fill="#415971" font-size="17" text-anchor="start" font-weight="400">n = 10</text>
+<rect x="240" y="469" width="255.78" height="20" fill="#b74700"/>
+<text x="504.78" y="485" fill="#b74700" font-size="18" text-anchor="start" font-weight="700">8.82</text>
+<text x="620" y="479" fill="#152c40" font-size="18" text-anchor="start" font-weight="700">T3   ≥ 68.4</text>
+<text x="620" y="503" fill="#415971" font-size="17" text-anchor="start" font-weight="400">n = 47</text>
+<rect x="849.456" y="469" width="68.544" height="20" fill="#007660"/>
+<text x="840.456" y="485" fill="#007660" font-size="18" text-anchor="end" font-weight="700">−1.34</text>
+<text x="42" y="618" fill="#415971" font-size="18" text-anchor="start" font-weight="400">Counts refer to tests. Under-18 tests are excluded from the adult benchmark. T1 to T3 follow increasing lab VO₂ peak.</text>
+<path d="M42 644L1158 644" stroke="#d6e0e8" stroke-width="1"/>
+<text x="42" y="677" fill="#415971" font-size="16" text-anchor="start" font-weight="400">Trinity College Dublin Dataset (doi:10.5281/zenodo.10841412, CC BY 4.0)</text>
+<text x="1158" y="677" fill="#415971" font-size="16" text-anchor="end" font-weight="400">RunLab   /   Biomedical engineering</text>
+</g></svg>

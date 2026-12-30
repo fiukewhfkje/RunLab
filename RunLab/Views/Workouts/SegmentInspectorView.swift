@@ -1,0 +1,485 @@
+import RunLabCore
+import SwiftUI
+
+struct SegmentInspectorView: View {
+    let session: MatchedRunSession
+    let analysis: WorkoutAnalysisSnapshot
+    let profile: UserPhysiologyProfile
+    let units: UnitPreference
+
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @State private var startSeconds: Double = 0
+    @State private var endSeconds: Double = 60
+    @State private var didInitializeRange = false
+
+    private struct SegmentPreset: Identifiable {
+        let id: String
+        let title: String
+        let start: Double
+        let end: Double
+    }
+
+    private var totalDuration: Double {
+        let origin = session.healthKitWorkout?.startDate ?? session.startDate
+        let endDate = session.healthKitWorkout?.endDate ?? session.endDate
+        return max(0, endDate.timeIntervalSince(origin))
+    }
+
+    private var stepSeconds: Double {
+        totalDuration >= 60 ? 15.0 : max(1.0, (totalDuration / 4.0).rounded(.down))
+    }
+
+    private var minimumSpan: Double {
+        min(30.0, totalDuration)
+    }
+
+    private var clampedStart: Double {
+        min(max(0, startSeconds), max(0, totalDuration - minimumSpan))
+    }
+
+    private var clampedEnd: Double {
+        max(min(totalDuration, endSeconds), min(totalDuration, clampedStart + minimumSpan))
+    }
+
+    private var segmentResult: SegmentAnalysisResult {
+        WorkoutAnalyzer.analyzeSegment(
+            session: session,
+            startElapsedSeconds: clampedStart,
+            endElapsedSeconds: clampedEnd,
+            profile: profile
+        )
+    }
+
+    private var presets: [SegmentPreset] {
+        guard totalDuration > 0 else { return [] }
+        let half = totalDuration / 2.0
+        var items: [SegmentPreset] = [
+            SegmentPreset(id: "first_half", title: "First Half", start: 0, end: half),
+            SegmentPreset(id: "second_half", title: "Second Half", start: half, end: totalDuration),
+            SegmentPreset(id: "middle_50", title: "Middle 50%", start: totalDuration * 0.25, end: totalDuration * 0.75)
+        ]
+
+        if let intervals = analysis.intervals.value?.intervals {
+            for interval in intervals.prefix(3) {
+                let s = max(0, min(max(0, totalDuration - minimumSpan), interval.startOffsetSeconds))
+                let e = max(min(totalDuration, s + minimumSpan), min(totalDuration, interval.endOffsetSeconds))
+                guard e > s else { continue }
+                items.append(
+                    SegmentPreset(
+                        id: "interval_\(interval.id)",
+                        title: "Int \(interval.id)",
+                        start: s,
+                        end: e
+                    )
+                )
+            }
+        }
+        return items
+    }
+
+    private var startSliderBinding: Binding<Double> {
+        Binding(
+            get: { clampedStart },
+            set: { proposed in
+                let snapped = (proposed / stepSeconds).rounded() * stepSeconds
+                let maxAllowed = max(0, clampedEnd - minimumSpan)
+                startSeconds = min(max(0, snapped), maxAllowed)
+            }
+        )
+    }
+
+    private var endSliderBinding: Binding<Double> {
+        Binding(
+            get: { clampedEnd },
+            set: { proposed in
+                let snapped = proposed >= totalDuration - (stepSeconds * 0.5)
+                    ? totalDuration
+                    : (proposed / stepSeconds).rounded() * stepSeconds
+                let minAllowed = min(totalDuration, clampedStart + minimumSpan)
+                endSeconds = max(minAllowed, min(totalDuration, snapped))
+            }
+        )
+    }
+
+    var body: some View {
+        let result = segmentResult
+        VStack(alignment: .leading, spacing: RunLabSpacing.lg) {
+            rangeHeader(result)
+            presetStrip
+            rangeControls
+            Divider()
+            telemetryGrid(result)
+        }
+        .monospacedDigit()
+        .padding(RunLabSpacing.lg)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .runLabSurface()
+        .onAppear {
+            initializeRangeIfNeeded()
+        }
+        .onChange(of: session.id) {
+            didInitializeRange = false
+            initializeRangeIfNeeded()
+        }
+    }
+
+    private func initializeRangeIfNeeded() {
+        guard !didInitializeRange else { return }
+        startSeconds = 0
+        endSeconds = totalDuration
+        didInitializeRange = true
+    }
+
+    private func isActivePreset(_ preset: SegmentPreset) -> Bool {
+        abs(clampedStart - preset.start) < 1.0 && abs(clampedEnd - preset.end) < 1.0
+    }
+
+    private func applyPreset(_ preset: SegmentPreset) {
+        let safeStart = max(0, min(max(0, totalDuration - minimumSpan), preset.start))
+        let safeEnd = max(min(totalDuration, safeStart + minimumSpan), min(totalDuration, preset.end))
+        startSeconds = safeStart
+        endSeconds = safeEnd
+    }
+
+    private func rangeHeader(_ result: SegmentAnalysisResult) -> some View {
+        let badge = ProvenanceBadge(
+            provenance: result.provenance,
+            quality: result.hasGap ? .gap : .good,
+            compact: true
+        )
+        let readoutText = "\(formatTime(result.startOffsetSeconds)) – \(formatTime(result.endOffsetSeconds)) (\(formatTime(result.durationSeconds)))"
+
+        return Group {
+            if typeSize.isAccessibilitySize {
+                VStack(alignment: .leading, spacing: RunLabSpacing.xs) {
+                    Text(readoutText)
+                        .font(.headline)
+                        .foregroundStyle(.primary)
+                    badge
+                }
+            } else {
+                ViewThatFits(in: .horizontal) {
+                    HStack(alignment: .center, spacing: RunLabSpacing.sm) {
+                        Text(readoutText)
+                            .font(.headline)
+                            .foregroundStyle(.primary)
+                        Spacer(minLength: RunLabSpacing.xs)
+                        badge
+                    }
+                    VStack(alignment: .leading, spacing: RunLabSpacing.xs) {
+                        Text(readoutText)
+                            .font(.headline)
+                            .foregroundStyle(.primary)
+                        badge
+                    }
+                }
+            }
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(
+            "Selected segment from \(Duration.seconds(result.startOffsetSeconds).formatted(.units())) to \(Duration.seconds(result.endOffsetSeconds).formatted(.units())), duration \(Duration.seconds(result.durationSeconds).formatted(.units()))"
+        )
+    }
+
+    private var presetStrip: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: RunLabSpacing.sm) {
+                ForEach(presets) { preset in
+                    let active = isActivePreset(preset)
+                    Button {
+                        applyPreset(preset)
+                    } label: {
+                        Text(preset.title)
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(active ? RunLabTheme.onTint : Color.primary)
+                            .padding(.horizontal, RunLabSpacing.md)
+                            .frame(minHeight: 44)
+                            .background(
+                                active ? RunLabTheme.tint : RunLabTheme.surfaceElevated,
+                                in: RoundedRectangle(cornerRadius: RunLabRadius.compact, style: .continuous)
+                            )
+                    }
+                    .buttonStyle(.plain)
+                    .contentShape(RoundedRectangle(cornerRadius: RunLabRadius.compact, style: .continuous))
+                    .accessibilityLabel("\(preset.title) segment, \(formatTime(preset.start)) to \(formatTime(preset.end))")
+                    .accessibilityAddTraits(active ? [.isButton, .isSelected] : .isButton)
+                }
+            }
+        }
+    }
+
+    private var rangeControls: some View {
+        let startUpper = max(stepSeconds, totalDuration - minimumSpan)
+        let endLower = min(minimumSpan, totalDuration)
+
+        return VStack(alignment: .leading, spacing: RunLabSpacing.md) {
+            boundControl(
+                title: "Start Time",
+                value: clampedStart,
+                canDecrement: clampedStart > 0,
+                canIncrement: clampedStart + stepSeconds <= max(0, clampedEnd - minimumSpan),
+                decrementAction: {
+                    startSeconds = max(0, clampedStart - stepSeconds)
+                },
+                incrementAction: {
+                    let maxAllowed = max(0, clampedEnd - minimumSpan)
+                    startSeconds = min(maxAllowed, clampedStart + stepSeconds)
+                },
+                decrementLabel: "Move segment start earlier by \(Int(stepSeconds)) seconds",
+                incrementLabel: "Move segment start later by \(Int(stepSeconds)) seconds",
+                sliderRange: totalDuration > minimumSpan ? (0...startUpper) : nil,
+                sliderBinding: startSliderBinding
+            )
+
+            boundControl(
+                title: "End Time",
+                value: clampedEnd,
+                canDecrement: clampedEnd - stepSeconds >= min(totalDuration, clampedStart + minimumSpan),
+                canIncrement: clampedEnd < totalDuration,
+                decrementAction: {
+                    let minAllowed = min(totalDuration, clampedStart + minimumSpan)
+                    endSeconds = max(minAllowed, clampedEnd - stepSeconds)
+                },
+                incrementAction: {
+                    endSeconds = min(totalDuration, clampedEnd + stepSeconds)
+                },
+                decrementLabel: "Move segment end earlier by \(Int(stepSeconds)) seconds",
+                incrementLabel: "Move segment end later by \(Int(stepSeconds)) seconds",
+                sliderRange: totalDuration > endLower ? (endLower...totalDuration) : nil,
+                sliderBinding: endSliderBinding
+            )
+        }
+    }
+
+    private func boundControl(
+        title: String,
+        value: Double,
+        canDecrement: Bool,
+        canIncrement: Bool,
+        decrementAction: @escaping () -> Void,
+        incrementAction: @escaping () -> Void,
+        decrementLabel: String,
+        incrementLabel: String,
+        sliderRange: ClosedRange<Double>?,
+        sliderBinding: Binding<Double>
+    ) -> some View {
+        VStack(alignment: .leading, spacing: RunLabSpacing.xs) {
+            let headerLayout = typeSize.isAccessibilitySize
+                ? AnyLayout(VStackLayout(alignment: .leading, spacing: RunLabSpacing.xs))
+                : AnyLayout(HStackLayout(alignment: .center, spacing: RunLabSpacing.sm))
+
+            headerLayout {
+                HStack(spacing: RunLabSpacing.sm) {
+                    Text(title)
+                        .font(.subheadline.weight(.medium))
+                        .foregroundStyle(.secondary)
+                    Text(formatTime(value))
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(.primary)
+                }
+
+                if !typeSize.isAccessibilitySize {
+                    Spacer(minLength: RunLabSpacing.xs)
+                }
+
+                HStack(spacing: RunLabSpacing.xs) {
+                    stepButton(systemImage: "minus", enabled: canDecrement, label: decrementLabel, action: decrementAction)
+                    stepButton(systemImage: "plus", enabled: canIncrement, label: incrementLabel, action: incrementAction)
+                }
+            }
+
+            if let sliderRange, sliderRange.upperBound > sliderRange.lowerBound {
+                Slider(value: sliderBinding, in: sliderRange, step: stepSeconds)
+                    .tint(RunLabTheme.tint)
+                    .accessibilityLabel(title)
+                    .accessibilityValue(Duration.seconds(value).formatted(.units()))
+            }
+        }
+    }
+
+    private func stepButton(
+        systemImage: String,
+        enabled: Bool,
+        label: String,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            Image(systemName: systemImage)
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(enabled ? Color.primary : Color.secondary.opacity(0.45))
+                .frame(minWidth: 44, minHeight: 44)
+                .background(
+                    RunLabTheme.surfaceElevated,
+                    in: RoundedRectangle(cornerRadius: RunLabRadius.compact, style: .continuous)
+                )
+        }
+        .buttonStyle(.plain)
+        .disabled(!enabled)
+        .accessibilityLabel(label)
+    }
+
+    private func telemetryGrid(_ result: SegmentAnalysisResult) -> some View {
+        let columns = Array(
+            repeating: GridItem(.flexible(), spacing: RunLabSpacing.sm, alignment: .topLeading),
+            count: typeSize.isAccessibilitySize ? 1 : 2
+        )
+
+        let hrText: String = {
+            switch (result.averageHeartRateBPM, result.peakHeartRateBPM) {
+            case let (avg?, peak?):
+                return "\(number(avg, 0)) / \(number(peak, 0)) bpm"
+            case let (avg?, nil):
+                return "\(number(avg, 0)) bpm avg"
+            case let (nil, peak?):
+                return "\(number(peak, 0)) bpm pk"
+            case (nil, nil):
+                return "—"
+            }
+        }()
+
+        let coveragePct = Int((min(1, max(0, result.sampleCoverageRatio)) * 100).rounded())
+
+        return VStack(alignment: .leading, spacing: RunLabSpacing.sm) {
+            LazyVGrid(columns: columns, alignment: .leading, spacing: RunLabSpacing.sm) {
+                tile(
+                    title: "Distance",
+                    value: result.distanceMeters.map { RunLabFormatting.formatDistance(meters: $0, units: units) } ?? "—",
+                    subtitle: result.distanceMeters == nil ? "Requires continuous speed" : nil,
+                    provenance: .derived
+                )
+
+                tile(
+                    title: "Avg Pace / Speed",
+                    value: result.averageSpeedMetersPerSecond.map { RunLabFormatting.formatPace(metersPerSecond: $0, units: units) } ?? "—",
+                    subtitle: result.averageSpeedMetersPerSecond.map { RunLabFormatting.formatSpeed(metersPerSecond: $0, units: units) },
+                    provenance: .derived
+                )
+
+                tile(
+                    title: "Avg Incline",
+                    value: result.averageInclinePercent.map { RunLabFormatting.formatGrade(percent: $0) } ?? "—",
+                    subtitle: result.averageInclinePercent == nil ? "No grade samples" : nil,
+                    provenance: .treadmillMeasured
+                )
+
+                tile(
+                    title: "Flat-Equiv. Time",
+                    value: result.flatEquivalentDurationSeconds.map { formatTime($0) } ?? "Withheld",
+                    subtitle: flatEquivalentSubtitle(result),
+                    provenance: .experimentalEstimate
+                )
+
+                tile(
+                    title: "Avg / Peak HR",
+                    value: hrText,
+                    subtitle: result.averageHeartRateBPM == nil ? "No HR samples in range" : nil,
+                    provenance: .watchMeasured
+                )
+
+                tile(
+                    title: "Aerobic Efficiency",
+                    value: result.efficiencyMetersPerBeat.map { "\(number($0, 2)) m/beat" } ?? "Withheld",
+                    subtitle: result.efficiencyMetersPerBeat == nil ? efficiencyWithheldReason(result) : nil,
+                    provenance: .derived
+                )
+            }
+
+            coverageBanner(coveragePercent: coveragePct, hasGap: result.hasGap)
+        }
+    }
+
+    private func flatEquivalentSubtitle(_ result: SegmentAnalysisResult) -> String {
+        guard let flat = result.flatEquivalentDurationSeconds else {
+            return "Needs continuous speed & grade"
+        }
+        let delta = flat - result.durationSeconds
+        if abs(delta) < 0.5 {
+            return "0:00 vs segment"
+        }
+        return "\(RunLabFormatting.formatSignedDurationDelta(seconds: delta)) vs segment"
+    }
+
+    private func efficiencyWithheldReason(_ result: SegmentAnalysisResult) -> String {
+        if result.sampleCoverageRatio < 0.7 {
+            return "Needs ≥70% coverage"
+        }
+        if result.averageSpeedMetersPerSecond == nil || result.averageHeartRateBPM == nil {
+            return "Needs speed & HR"
+        }
+        return "Insufficient signal"
+    }
+
+    private func tile(
+        title: String,
+        value: String,
+        subtitle: String?,
+        provenance: MeasurementProvenance
+    ) -> some View {
+        VStack(alignment: .leading, spacing: RunLabSpacing.xs) {
+            Text(title)
+                .font(.caption.weight(.medium))
+                .foregroundStyle(.secondary)
+            Text(value)
+                .font(.headline)
+                .foregroundStyle(value == "Withheld" ? Color.secondary : Color.primary)
+                .fixedSize(horizontal: false, vertical: true)
+            if let subtitle {
+                Text(subtitle)
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Text(provenance.shortBadge)
+                .font(.caption2.weight(.medium))
+                .foregroundStyle(provenance.badgeTint)
+                .padding(.top, 1)
+        }
+        .padding(RunLabSpacing.md)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(RunLabTheme.surfaceElevated, in: RoundedRectangle(cornerRadius: RunLabRadius.compact, style: .continuous))
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("\(title), \(value)\(subtitle.map { ", \($0)" } ?? ""), source \(provenance.displayName)")
+    }
+
+    private func coverageBanner(coveragePercent: Int, hasGap: Bool) -> some View {
+        let layout = typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: RunLabSpacing.xs))
+            : AnyLayout(HStackLayout(alignment: .center, spacing: RunLabSpacing.sm))
+
+        return layout {
+            Label("Coverage \(coveragePercent)%", systemImage: hasGap ? "exclamationmark.triangle" : "checkmark.circle")
+                .font(.footnote.weight(.medium))
+                .foregroundStyle(hasGap ? RunLabTheme.warning : RunLabTheme.positiveDelta)
+
+            if !typeSize.isAccessibilitySize {
+                Spacer(minLength: RunLabSpacing.xs)
+            }
+
+            if hasGap {
+                Text("Signal Gap in Segment")
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(RunLabTheme.critical)
+                    .padding(.horizontal, RunLabSpacing.sm)
+                    .padding(.vertical, 3)
+                    .background(RunLabTheme.critical.opacity(0.14), in: Capsule())
+            } else {
+                Text("Continuous Signal")
+                    .font(.caption2.weight(.medium))
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .padding(RunLabSpacing.md)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RunLabTheme.surfaceElevated, in: RoundedRectangle(cornerRadius: RunLabRadius.compact, style: .continuous))
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(hasGap ? "Coverage \(coveragePercent) percent. Warning: signal gap detected in selected segment." : "Coverage \(coveragePercent) percent. Continuous signal.")
+    }
+
+    private func formatTime(_ seconds: Double) -> String {
+        RunLabFormatting.formatDuration(seconds: seconds)
+    }
+
+    private func number(_ value: Double, _ digits: Int) -> String {
+        value.formatted(.number.precision(.fractionLength(digits)))
+    }
+}

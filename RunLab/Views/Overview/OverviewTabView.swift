@@ -14,6 +14,7 @@ struct OverviewTabView: View {
     let onOpenSettings: () -> Void
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @State private var inspectedRacePrediction: InspectedRacePrediction?
 
     private var units: UnitPreference {
         appStore.preferences.units
@@ -46,6 +47,17 @@ struct OverviewTabView: View {
             #endif
             .toolbar {
                 toolbarContent
+            }
+            .sheet(item: $inspectedRacePrediction) { inspected in
+                RacePredictionDetailSheet(
+                    predictionSet: inspected.predictionSet,
+                    units: units,
+                    quality: inspected.quality,
+                    onOpenAnchorSession: { anchorID in
+                        inspectedRacePrediction = nil
+                        onSelectSession(anchorID)
+                    }
+                )
             }
         }
     }
@@ -551,52 +563,83 @@ struct OverviewTabView: View {
 
             switch appStore.racePredictions {
             case .available(let predictionSet, let provenance, let quality, _, _):
-                VStack(alignment: .leading, spacing: RunLabSpacing.md) {
-                    HStack(alignment: .top, spacing: RunLabSpacing.sm) {
-                        Text("Calculated from sustained treadmill pace — decoupled from VO₂ max")
-                            .font(.footnote)
-                            .foregroundStyle(.secondary)
-                            .fixedSize(horizontal: false, vertical: true)
+                Button {
+                    inspectedRacePrediction = InspectedRacePrediction(
+                        predictionSet: predictionSet,
+                        quality: quality
+                    )
+                } label: {
+                    VStack(alignment: .leading, spacing: RunLabSpacing.md) {
+                        HStack(alignment: .top, spacing: RunLabSpacing.sm) {
+                            Text("Calculated from sustained treadmill pace — decoupled from VO₂ max")
+                                .font(.footnote)
+                                .foregroundStyle(.secondary)
+                                .multilineTextAlignment(.leading)
+                                .fixedSize(horizontal: false, vertical: true)
 
-                        Spacer(minLength: RunLabSpacing.xs)
+                            Spacer(minLength: RunLabSpacing.xs)
 
-                        ProvenanceBadge(
-                            provenance: provenance,
-                            quality: quality,
-                            compact: true
-                        )
-                    }
-
-                    let columns: [GridItem] = dynamicTypeSize.isAccessibilitySize
-                        ? [GridItem(.flexible(), alignment: .leading)]
-                        : [
-                            GridItem(.flexible(), spacing: RunLabSpacing.md, alignment: .leading),
-                            GridItem(.flexible(), spacing: RunLabSpacing.md, alignment: .leading)
-                        ]
-
-                    LazyVGrid(columns: columns, spacing: RunLabSpacing.md) {
-                        ForEach(predictionSet.predictions) { prediction in
-                            racePredictionTile(prediction)
+                            ProvenanceBadge(
+                                provenance: provenance,
+                                quality: quality,
+                                compact: true
+                            )
                         }
-                    }
 
-                    Rectangle()
-                        .fill(RunLabTheme.hairlineBorder)
-                        .frame(height: 1)
+                        let columns: [GridItem] = dynamicTypeSize.isAccessibilitySize
+                            ? [GridItem(.flexible(), alignment: .leading)]
+                            : [
+                                GridItem(.flexible(), spacing: RunLabSpacing.md, alignment: .leading),
+                                GridItem(.flexible(), spacing: RunLabSpacing.md, alignment: .leading)
+                            ]
 
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Anchor effort")
-                            .font(.caption.weight(.medium))
-                            .foregroundStyle(.secondary)
-                        Text(predictionSet.anchorDescription)
-                            .font(.caption.monospacedDigit())
-                            .foregroundStyle(.secondary)
-                            .fixedSize(horizontal: false, vertical: true)
+                        LazyVGrid(columns: columns, spacing: RunLabSpacing.md) {
+                            ForEach(predictionSet.predictions) { prediction in
+                                racePredictionTile(prediction)
+                            }
+                        }
+
+                        Rectangle()
+                            .fill(RunLabTheme.hairlineBorder)
+                            .frame(height: 1)
+
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Anchor effort")
+                                .font(.caption.weight(.medium))
+                                .foregroundStyle(.secondary)
+                            Text(predictionSet.anchorDescription)
+                                .font(.caption.monospacedDigit())
+                                .foregroundStyle(.secondary)
+                                .multilineTextAlignment(.leading)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+
+                        Rectangle()
+                            .fill(RunLabTheme.hairlineBorder)
+                            .frame(height: 1)
+
+                        HStack(spacing: RunLabSpacing.sm) {
+                            Label("Inspect Anchor & Bands", systemImage: "chart.bar.xaxis")
+                                .font(.subheadline.weight(.medium))
+                                .foregroundStyle(RunLabTheme.tint)
+                            Spacer()
+                            Image(systemName: "chevron.right")
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(.tertiary)
+                                .accessibilityHidden(true)
+                        }
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
                     }
+                    .padding(RunLabSpacing.lg)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .runLabSurface()
                 }
-                .padding(RunLabSpacing.lg)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .runLabSurface()
+                .buttonStyle(.plain)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(racePredictionsAccessibilityLabel(predictionSet: predictionSet, quality: quality))
+                .accessibilityAddTraits(.isButton)
+                .accessibilityHint("Opens uncertainty band chart, anchor effort details, and Riegel methodology.")
 
             case .unavailable(let reason, let guidance, let methodVersion):
                 UnavailableMetricRow(
@@ -897,6 +940,29 @@ struct OverviewTabView: View {
         return parts.joined(separator: ". ")
     }
 
+    private func racePredictionsAccessibilityLabel(
+        predictionSet: RacePredictionSet,
+        quality: QualityFlag
+    ) -> String {
+        let items = predictionSet.predictions.map { prediction in
+            let predicted = RunLabFormatting.formatDuration(seconds: prediction.predictedSeconds)
+            let optimistic = RunLabFormatting.formatDuration(seconds: prediction.optimisticSeconds)
+            let conservative = RunLabFormatting.formatDuration(seconds: prediction.conservativeSeconds)
+            return "\(prediction.distance.displayName) \(predicted), range \(optimistic) to \(conservative)"
+        }
+        var parts: [String] = [
+            "Indoor race time predictions, decoupled from VO2 max",
+            items.joined(separator: ". "),
+            "Anchor effort: \(predictionSet.anchorDescription)",
+            "Source: \(MeasurementProvenance.experimentalEstimate.displayName)"
+        ]
+        if quality.showsWarningPill {
+            parts.append("Quality: \(quality.displayLabel)")
+        }
+        parts.append("Inspect anchor and uncertainty bands.")
+        return parts.joined(separator: ". ")
+    }
+
     private func recentRunAccessibilityLabel(session: MatchedRunSession) -> String {
         var parts: [String] = [
             session.title,
@@ -925,4 +991,10 @@ private struct SpotlightMetricItem: Identifiable {
     let value: String
     let tint: Color
     let sourceTag: String?
+}
+
+private struct InspectedRacePrediction: Identifiable {
+    let id = UUID()
+    let predictionSet: RacePredictionSet
+    let quality: QualityFlag
 }

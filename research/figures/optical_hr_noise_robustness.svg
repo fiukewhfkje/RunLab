@@ -1,0 +1,105 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="700" viewBox="0 0 1200 700" role="img" aria-labelledby="title desc">
+<title id="title">How sensitive is VO₂ max to optical heart-rate noise?</title><desc id="desc">Simulated stage errors   /   141 tests per trial   /   Mean absolute error of valid estimates (mL/kg/min)</desc>
+<rect width="1200" height="700" fill="white"/>
+<g font-family="Helvetica Neue,Arial,sans-serif" style="font-variant-numeric:tabular-nums">
+<text x="42" y="54" fill="#152c40" font-size="33" text-anchor="start" font-weight="700">How sensitive is VO₂ max to optical heart-rate noise?</text>
+<text x="42" y="90" fill="#415971" font-size="20" text-anchor="start" font-weight="400">Simulated stage errors   /   141 tests per trial   /   Mean absolute error of valid estimates (mL/kg/min)</text>
+<text x="42" y="142" fill="#152c40" font-size="22" text-anchor="start" font-weight="700">Gaussian noise only</text>
+<path d="M212 398L556 398" stroke="#d6e0e8" stroke-width="1"/>
+<text x="192" y="404" fill="#415971" font-size="17" text-anchor="end" font-weight="400">5</text>
+<path d="M212 324L556 324" stroke="#d6e0e8" stroke-width="1"/>
+<text x="192" y="330" fill="#415971" font-size="17" text-anchor="end" font-weight="400">6</text>
+<path d="M212 250L556 250" stroke="#d6e0e8" stroke-width="1"/>
+<text x="192" y="256" fill="#415971" font-size="17" text-anchor="end" font-weight="400">7</text>
+<path d="M212 176L556 176" stroke="#d6e0e8" stroke-width="1"/>
+<text x="192" y="182" fill="#415971" font-size="17" text-anchor="end" font-weight="400">8</text>
+<text x="42" y="447" fill="#415971" font-size="17" text-anchor="start" font-weight="400">Noise σ (bpm)</text>
+<text x="60" y="490" fill="#006da8" font-size="16" text-anchor="start" font-weight="700">M1  OLS</text>
+<text x="234" y="447" fill="#415971" font-size="18" text-anchor="middle" font-weight="400">0</text>
+<text x="234" y="490" fill="#006da8" font-size="18" text-anchor="middle" font-weight="700">5.33</text>
+<text x="336" y="447" fill="#415971" font-size="18" text-anchor="middle" font-weight="400">2</text>
+<text x="336" y="490" fill="#006da8" font-size="18" text-anchor="middle" font-weight="700">5.60</text>
+<text x="438" y="447" fill="#415971" font-size="18" text-anchor="middle" font-weight="400">4</text>
+<text x="438" y="490" fill="#006da8" font-size="18" text-anchor="middle" font-weight="700">6.08</text>
+<text x="540" y="447" fill="#415971" font-size="18" text-anchor="middle" font-weight="400">6</text>
+<text x="540" y="490" fill="#006da8" font-size="18" text-anchor="middle" font-weight="700">6.62</text>
+<polyline points="234,373.284 336,353.378 438,317.858 540,277.75" stroke="#006da8" stroke-width="3" stroke-dasharray="none" fill="none"/>
+<circle cx="234" cy="373.284" r="7" fill="none" stroke="#006da8" stroke-width="3"/>
+<circle cx="336" cy="353.378" r="7" fill="none" stroke="#006da8" stroke-width="3"/>
+<circle cx="438" cy="317.858" r="7" fill="none" stroke="#006da8" stroke-width="3"/>
+<circle cx="540" cy="277.75" r="7" fill="none" stroke="#006da8" stroke-width="3"/>
+<circle cx="48" cy="484" r="7" fill="none" stroke="#006da8" stroke-width="3"/>
+<text x="60" y="526" fill="#b74700" font-size="16" text-anchor="start" font-weight="700">M4  Huber IRLS</text>
+<text x="234" y="526" fill="#b74700" font-size="18" text-anchor="middle" font-weight="700">5.34</text>
+<text x="336" y="526" fill="#b74700" font-size="18" text-anchor="middle" font-weight="700">5.61</text>
+<text x="438" y="526" fill="#b74700" font-size="18" text-anchor="middle" font-weight="700">6.08</text>
+<text x="540" y="526" fill="#b74700" font-size="18" text-anchor="middle" font-weight="700">6.63</text>
+<polyline points="234,372.692 336,353.082 438,318.154 540,277.084" stroke="#b74700" stroke-width="3" stroke-dasharray="7 5" fill="none"/>
+<rect x="230" y="368.692" width="8" height="8" fill="#b74700"/>
+<rect x="332" y="349.082" width="8" height="8" fill="#b74700"/>
+<rect x="434" y="314.154" width="8" height="8" fill="#b74700"/>
+<rect x="536" y="273.084" width="8" height="8" fill="#b74700"/>
+<rect x="44" y="516" width="8" height="8" fill="#b74700"/>
+<text x="60" y="562" fill="#007660" font-size="16" text-anchor="start" font-weight="700">M5 Stabilized slope</text>
+<text x="234" y="562" fill="#007660" font-size="18" text-anchor="middle" font-weight="700">5.27</text>
+<text x="336" y="562" fill="#007660" font-size="18" text-anchor="middle" font-weight="700">5.31</text>
+<text x="438" y="562" fill="#007660" font-size="18" text-anchor="middle" font-weight="700">5.29</text>
+<text x="540" y="562" fill="#007660" font-size="18" text-anchor="middle" font-weight="700">5.34</text>
+<polyline points="234,378.242 336,375.282 438,376.17 540,372.914" stroke="#007660" stroke-width="3" stroke-dasharray="2 4" fill="none"/>
+<path d="M234 374.242l6 10h-12Z" fill="#007660"/>
+<path d="M336 371.282l6 10h-12Z" fill="#007660"/>
+<path d="M438 372.17l6 10h-12Z" fill="#007660"/>
+<path d="M540 368.914l6 10h-12Z" fill="#007660"/>
+<path d="M48 552l6 10h-12Z" fill="#007660"/>
+<text x="622" y="142" fill="#152c40" font-size="22" text-anchor="start" font-weight="700">Gaussian + ±10 bpm cadence-lock outlier</text>
+<path d="M792 398L1136 398" stroke="#d6e0e8" stroke-width="1"/>
+<text x="772" y="404" fill="#415971" font-size="17" text-anchor="end" font-weight="400">5</text>
+<path d="M792 324L1136 324" stroke="#d6e0e8" stroke-width="1"/>
+<text x="772" y="330" fill="#415971" font-size="17" text-anchor="end" font-weight="400">6</text>
+<path d="M792 250L1136 250" stroke="#d6e0e8" stroke-width="1"/>
+<text x="772" y="256" fill="#415971" font-size="17" text-anchor="end" font-weight="400">7</text>
+<path d="M792 176L1136 176" stroke="#d6e0e8" stroke-width="1"/>
+<text x="772" y="182" fill="#415971" font-size="17" text-anchor="end" font-weight="400">8</text>
+<text x="622" y="447" fill="#415971" font-size="17" text-anchor="start" font-weight="400">Noise σ (bpm)</text>
+<text x="640" y="490" fill="#006da8" font-size="16" text-anchor="start" font-weight="700">M1  OLS</text>
+<text x="814" y="447" fill="#415971" font-size="18" text-anchor="middle" font-weight="400">0</text>
+<text x="814" y="490" fill="#006da8" font-size="18" text-anchor="middle" font-weight="700">6.57</text>
+<text x="916" y="447" fill="#415971" font-size="18" text-anchor="middle" font-weight="400">2</text>
+<text x="916" y="490" fill="#006da8" font-size="18" text-anchor="middle" font-weight="700">6.71</text>
+<text x="1018" y="447" fill="#415971" font-size="18" text-anchor="middle" font-weight="400">4</text>
+<text x="1018" y="490" fill="#006da8" font-size="18" text-anchor="middle" font-weight="700">6.93</text>
+<text x="1120" y="447" fill="#415971" font-size="18" text-anchor="middle" font-weight="400">6</text>
+<text x="1120" y="490" fill="#006da8" font-size="18" text-anchor="middle" font-weight="700">7.22</text>
+<polyline points="814,282.116 916,271.164 1018,255.402 1120,233.424" stroke="#006da8" stroke-width="3" stroke-dasharray="none" fill="none"/>
+<circle cx="814" cy="282.116" r="7" fill="none" stroke="#006da8" stroke-width="3"/>
+<circle cx="916" cy="271.164" r="7" fill="none" stroke="#006da8" stroke-width="3"/>
+<circle cx="1018" cy="255.402" r="7" fill="none" stroke="#006da8" stroke-width="3"/>
+<circle cx="1120" cy="233.424" r="7" fill="none" stroke="#006da8" stroke-width="3"/>
+<circle cx="628" cy="484" r="7" fill="none" stroke="#006da8" stroke-width="3"/>
+<text x="640" y="526" fill="#b74700" font-size="16" text-anchor="start" font-weight="700">M4  Huber IRLS</text>
+<text x="814" y="526" fill="#b74700" font-size="18" text-anchor="middle" font-weight="700">6.48</text>
+<text x="916" y="526" fill="#b74700" font-size="18" text-anchor="middle" font-weight="700">6.67</text>
+<text x="1018" y="526" fill="#b74700" font-size="18" text-anchor="middle" font-weight="700">6.91</text>
+<text x="1120" y="526" fill="#b74700" font-size="18" text-anchor="middle" font-weight="700">7.27</text>
+<polyline points="814,288.628 916,274.05 1018,256.808 1120,230.316" stroke="#b74700" stroke-width="3" stroke-dasharray="7 5" fill="none"/>
+<rect x="810" y="284.628" width="8" height="8" fill="#b74700"/>
+<rect x="912" y="270.05" width="8" height="8" fill="#b74700"/>
+<rect x="1014" y="252.808" width="8" height="8" fill="#b74700"/>
+<rect x="1116" y="226.316" width="8" height="8" fill="#b74700"/>
+<rect x="624" y="516" width="8" height="8" fill="#b74700"/>
+<text x="640" y="562" fill="#007660" font-size="16" text-anchor="start" font-weight="700">M5 Stabilized slope</text>
+<text x="814" y="562" fill="#007660" font-size="18" text-anchor="middle" font-weight="700">5.36</text>
+<text x="916" y="562" fill="#007660" font-size="18" text-anchor="middle" font-weight="700">5.38</text>
+<text x="1018" y="562" fill="#007660" font-size="18" text-anchor="middle" font-weight="700">5.37</text>
+<text x="1120" y="562" fill="#007660" font-size="18" text-anchor="middle" font-weight="700">5.42</text>
+<polyline points="814,371.064 916,369.658 1018,370.694 1120,366.92" stroke="#007660" stroke-width="3" stroke-dasharray="2 4" fill="none"/>
+<path d="M814 367.064l6 10h-12Z" fill="#007660"/>
+<path d="M916 365.658l6 10h-12Z" fill="#007660"/>
+<path d="M1018 366.694l6 10h-12Z" fill="#007660"/>
+<path d="M1120 362.92l6 10h-12Z" fill="#007660"/>
+<path d="M628 552l6 10h-12Z" fill="#007660"/>
+<text x="42" y="618" fill="#415971" font-size="18" text-anchor="start" font-weight="400">One random stage shifts by ±10 bpm in the right panel. Each noisy condition averages 50 trials. No Watch data were used.</text>
+<path d="M42 644L1158 644" stroke="#d6e0e8" stroke-width="1"/>
+<text x="42" y="677" fill="#415971" font-size="16" text-anchor="start" font-weight="400">Trinity College Dublin Dataset (doi:10.5281/zenodo.10841412, CC BY 4.0)</text>
+<text x="1158" y="677" fill="#415971" font-size="16" text-anchor="end" font-weight="400">RunLab   /   Biomedical engineering</text>
+</g></svg>

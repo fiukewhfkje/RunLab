@@ -1,0 +1,70 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="700" viewBox="0 0 1200 700" role="img" aria-labelledby="title desc">
+<title id="title">How early do heart-rate proxies place lactate threshold?</title><desc id="desc">Speed error relative to three laboratory definitions   /   Negative bias means a slower estimated threshold.</desc>
+<rect width="1200" height="700" fill="white"/>
+<g font-family="Helvetica Neue,Arial,sans-serif" style="font-variant-numeric:tabular-nums">
+<text x="42" y="54" fill="#152c40" font-size="33" text-anchor="start" font-weight="700">How early do heart-rate proxies place lactate threshold?</text>
+<text x="42" y="90" fill="#415971" font-size="20" text-anchor="start" font-weight="400">Speed error relative to three laboratory definitions   /   Negative bias means a slower estimated threshold.</text>
+<rect x="42" y="126" width="16" height="16" fill="#006da8"/>
+<text x="68" y="140" fill="#152c40" font-size="19" text-anchor="start" font-weight="700">HRDP (HR–speed deflection)</text>
+<rect x="445" y="126" width="16" height="16" fill="#b74700"/>
+<text x="471" y="140" fill="#152c40" font-size="19" text-anchor="start" font-weight="700">85% Tanaka proxy</text>
+<text x="326" y="201" fill="#152c40" font-size="20" text-anchor="start" font-weight="700">Mean absolute error (km/h)</text>
+<text x="770" y="201" fill="#152c40" font-size="20" text-anchor="start" font-weight="700">Signed bias (km/h)</text>
+<path d="M326 218L326 540" stroke="#415971" stroke-width="2"/>
+<text x="326" y="567" fill="#415971" font-size="17" text-anchor="middle" font-weight="400">0</text>
+<path d="M410 218L410 540" stroke="#d6e0e8" stroke-width="1"/>
+<text x="410" y="567" fill="#415971" font-size="17" text-anchor="middle" font-weight="400">1</text>
+<path d="M494 218L494 540" stroke="#d6e0e8" stroke-width="1"/>
+<text x="494" y="567" fill="#415971" font-size="17" text-anchor="middle" font-weight="400">2</text>
+<path d="M578 218L578 540" stroke="#d6e0e8" stroke-width="1"/>
+<text x="578" y="567" fill="#415971" font-size="17" text-anchor="middle" font-weight="400">3</text>
+<path d="M662 218L662 540" stroke="#d6e0e8" stroke-width="1"/>
+<text x="662" y="567" fill="#415971" font-size="17" text-anchor="middle" font-weight="400">4</text>
+<path d="M804 218L804 540" stroke="#d6e0e8" stroke-width="1"/>
+<text x="804" y="567" fill="#415971" font-size="17" text-anchor="middle" font-weight="400">−4</text>
+<path d="M888 218L888 540" stroke="#d6e0e8" stroke-width="1"/>
+<text x="888" y="567" fill="#415971" font-size="17" text-anchor="middle" font-weight="400">−3</text>
+<path d="M972 218L972 540" stroke="#d6e0e8" stroke-width="1"/>
+<text x="972" y="567" fill="#415971" font-size="17" text-anchor="middle" font-weight="400">−2</text>
+<path d="M1056 218L1056 540" stroke="#d6e0e8" stroke-width="1"/>
+<text x="1056" y="567" fill="#415971" font-size="17" text-anchor="middle" font-weight="400">−1</text>
+<path d="M1140 218L1140 540" stroke="#415971" stroke-width="2"/>
+<text x="1140" y="567" fill="#415971" font-size="17" text-anchor="middle" font-weight="400">0</text>
+<text x="42" y="279" fill="#152c40" font-size="20" text-anchor="start" font-weight="700">OBLA 4.0</text>
+<text x="297" y="263" fill="#006da8" font-size="17" text-anchor="end" font-weight="400">n = 251</text>
+<rect x="326" y="247" width="191.604" height="20" fill="#006da8"/>
+<text x="526.604" y="263" fill="#006da8" font-size="18" text-anchor="start" font-weight="700">2.28</text>
+<rect x="952.596" y="247" width="187.404" height="20" fill="#006da8"/>
+<text x="943.596" y="263" fill="#006da8" font-size="18" text-anchor="end" font-weight="700">−2.23</text>
+<text x="297" y="295" fill="#b74700" font-size="17" text-anchor="end" font-weight="400">n = 273</text>
+<rect x="326" y="279" width="291.816" height="20" fill="#b74700"/>
+<text x="626.816" y="295" fill="#b74700" font-size="18" text-anchor="start" font-weight="700">3.47</text>
+<rect x="848.184" y="279" width="291.816" height="20" fill="#b74700"/>
+<text x="839.184" y="295" fill="#b74700" font-size="18" text-anchor="end" font-weight="700">−3.47</text>
+<text x="42" y="384" fill="#152c40" font-size="20" text-anchor="start" font-weight="700">Modified Dmax</text>
+<text x="297" y="368" fill="#006da8" font-size="17" text-anchor="end" font-weight="400">n = 256</text>
+<rect x="326" y="352" width="148.26" height="20" fill="#006da8"/>
+<text x="483.26" y="368" fill="#006da8" font-size="18" text-anchor="start" font-weight="700">1.76</text>
+<rect x="1009.21" y="352" width="130.788" height="20" fill="#006da8"/>
+<text x="1000.21" y="368" fill="#006da8" font-size="18" text-anchor="end" font-weight="700">−1.56</text>
+<text x="297" y="400" fill="#b74700" font-size="17" text-anchor="end" font-weight="400">n = 279</text>
+<rect x="326" y="384" width="234.36" height="20" fill="#b74700"/>
+<text x="569.36" y="400" fill="#b74700" font-size="18" text-anchor="start" font-weight="700">2.79</text>
+<rect x="905.808" y="384" width="234.192" height="20" fill="#b74700"/>
+<text x="896.808" y="400" fill="#b74700" font-size="18" text-anchor="end" font-weight="700">−2.79</text>
+<text x="42" y="489" fill="#152c40" font-size="20" text-anchor="start" font-weight="700">Lab Tlac</text>
+<text x="297" y="473" fill="#006da8" font-size="17" text-anchor="end" font-weight="400">n = 254</text>
+<rect x="326" y="457" width="132.72" height="20" fill="#006da8"/>
+<text x="467.72" y="473" fill="#006da8" font-size="18" text-anchor="start" font-weight="700">1.58</text>
+<rect x="1037.02" y="457" width="102.984" height="20" fill="#006da8"/>
+<text x="1028.02" y="473" fill="#006da8" font-size="18" text-anchor="end" font-weight="700">−1.23</text>
+<text x="297" y="505" fill="#b74700" font-size="17" text-anchor="end" font-weight="400">n = 275</text>
+<rect x="326" y="489" width="208.992" height="20" fill="#b74700"/>
+<text x="543.992" y="505" fill="#b74700" font-size="18" text-anchor="start" font-weight="700">2.49</text>
+<rect x="931.68" y="489" width="208.32" height="20" fill="#b74700"/>
+<text x="922.68" y="505" fill="#b74700" font-size="18" text-anchor="end" font-weight="700">−2.48</text>
+<text x="42" y="618" fill="#415971" font-size="18" text-anchor="start" font-weight="400">Each bar uses tests with both a detected proxy and a valid reference. Counts differ between comparisons.</text>
+<path d="M42 644L1158 644" stroke="#d6e0e8" stroke-width="1"/>
+<text x="42" y="677" fill="#415971" font-size="16" text-anchor="start" font-weight="400">Trinity College Dublin Dataset (doi:10.5281/zenodo.10841412, CC BY 4.0)</text>
+<text x="1158" y="677" fill="#415971" font-size="16" text-anchor="end" font-weight="400">RunLab   /   Biomedical engineering</text>
+</g></svg>

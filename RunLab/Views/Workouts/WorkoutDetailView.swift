@@ -15,6 +15,8 @@ struct WorkoutDetailView: View {
     @State private var document: RunCSV?
     @State private var filename = ""
     @State private var failure: String?
+    @State private var showShareCard = false
+    @State private var showSegmentInspector = false
 
     private var units: UnitPreference { appStore.preferences.units }
 
@@ -32,6 +34,9 @@ struct WorkoutDetailView: View {
                     .toolbar {
                         ToolbarItem(placement: .topBarTrailing) {
                             Menu("Run actions", systemImage: "ellipsis.circle") {
+                                if appStore.analysis(for: run.id) != nil {
+                                    Button("Share Summary Card", systemImage: "photo") { showShareCard = true }
+                                }
                                 Button("Export CSV", systemImage: "square.and.arrow.up") { warnExport = true }
                                 actions(run)
                             }
@@ -49,6 +54,13 @@ struct WorkoutDetailView: View {
         }
         .sheet(isPresented: $matching) {
             SessionMatchSheet(appStore: appStore, sessionID: run?.id ?? sessionID)
+        }
+        .sheet(isPresented: $showShareCard) {
+            if let run, let analysis = appStore.analysis(for: run.id) {
+                RunShareCardSheet(session: run, analysis: analysis, units: units)
+            } else {
+                ContentUnavailableView("Summary Unavailable", systemImage: "photo")
+            }
         }
         .alert("Export workout data?", isPresented: $warnExport) {
             Button("Choose Destination") { if let run { export(run.id) } }
@@ -109,6 +121,24 @@ struct WorkoutDetailView: View {
                     } else if analysis.synchronizedTrace.contains(where: { $0.heartRateBPM != nil || $0.speedMetersPerSecond != nil }) {
                         UnavailableMetricRow(title: "Synchronized telemetry",
                             reason: "The recordings have no shared samples outside signal gaps.")
+                    }
+                    if run.activeDurationSeconds >= 60 {
+                        DisclosureGroup(isExpanded: $showSegmentInspector) {
+                            SegmentInspectorView(
+                                session: run,
+                                analysis: analysis,
+                                profile: appStore.activeProfile,
+                                units: units
+                            )
+                            .padding(.top, RunLabSpacing.sm)
+                        } label: {
+                            Text("Inspect Custom Segment")
+                                .font(.headline)
+                                .foregroundStyle(.primary)
+                                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                                .contentShape(Rectangle())
+                        }
+                        .tint(RunLabTheme.tint)
                     }
                     heading("Physiology & biomechanics")
                     physiology(analysis)
@@ -267,6 +297,20 @@ struct WorkoutDetailView: View {
                             subtitle: "Watch relative to treadmill", provenance: source, quality: quality)
                     }
                 }
+            }
+            if let run = appStore.session(byID: sessionID),
+               case let .available(altVO2, altSource, altQuality, _, _) = VO2MaxEstimator.estimateFlatLegerMercierNes(session: run, profile: appStore.activeProfile) {
+                let teen = altVO2.isTeenExploratory || (appStore.activeProfile.ageYears ?? 18) < 18
+                let range = "\(number(altVO2.lowerBoundMLKgMin))–\(number(altVO2.upperBoundMLKgMin)) mL/kg/min"
+                MetricReadoutCard(
+                    title: "Flat Cross-Check (Léger–Mercier + Nes)",
+                    value: number(altVO2.vo2MaxMLKgMin),
+                    unit: "mL/kg/min",
+                    subtitle: "Flat-only mechanistic model (Dublin 7.89% MAPE) · Range \(range)" + (teen ? " · Teen exploratory" : ""),
+                    accentColor: RunLabTheme.vo2,
+                    provenance: altSource,
+                    quality: teen ? .exploratoryTeen : altQuality
+                )
             }
             if case let .available(v, source, quality, _, _) = analysis.lactateThreshold {
                 MetricReadoutCard(title: "Lactate threshold", value: speed(v.thresholdSpeedMetersPerSecond),

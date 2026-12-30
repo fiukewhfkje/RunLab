@@ -8,6 +8,10 @@ struct DeviceAgreementSectionView: View {
     @Bindable var appStore: RunLabAppStore
     let onSelectSession: (UUID) -> Void
 
+    @State private var reportURL: URL?
+    @State private var reportError: String?
+    private let reportExporter = BMEReportExporter()
+
     private var units: UnitPreference {
         appStore.preferences.units
     }
@@ -17,6 +21,7 @@ struct DeviceAgreementSectionView: View {
             switch appStore.deviceAgreementSummary {
             case .available(let summary, let provenance, let quality, let methodVersion, let note):
                 summaryStrip(summary: summary, provenance: provenance, quality: quality, note: note)
+                pilotProgressCard
                 agreementScatterCard(summary: summary, methodVersion: methodVersion)
                 if !summary.speedBands.isEmpty {
                     speedBandTableCard(summary: summary)
@@ -30,8 +35,114 @@ struct DeviceAgreementSectionView: View {
                     guidance: guidance ?? "Complete at least 2 matched runs with both Apple Watch distance and treadmill or manual console distance.",
                     methodVersion: methodVersion
                 )
+                pilotProgressCard
                 pilotProtocolCard
             }
+        }
+        .onDisappear {
+            if let url = reportURL {
+                reportExporter.cleanup(at: url)
+                reportURL = nil
+            }
+        }
+    }
+
+    private var pilotProgressCard: some View {
+        let progress = reportExporter.pilotProgress(sessions: appStore.activeSessions)
+        return VStack(alignment: .leading, spacing: RunLabSpacing.sm) {
+            HStack(alignment: .top, spacing: RunLabSpacing.sm) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Repeatability Pilot Progress")
+                        .font(.headline)
+                        .foregroundStyle(.primary)
+                    Text("Target: \(progress.targetPerBand) Easy (< 6.0 mph) & \(progress.targetPerBand) Faster (≥ 6.0 mph) matched runs on separate days")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: RunLabSpacing.xs)
+                if progress.isPilotComplete {
+                    Label("Complete", systemImage: "checkmark.seal.fill")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(RunLabTheme.positiveDelta)
+                }
+            }
+
+            let layout = dynamicTypeSize.isAccessibilitySize
+                ? AnyLayout(VStackLayout(alignment: .leading, spacing: RunLabSpacing.sm))
+                : AnyLayout(HStackLayout(spacing: RunLabSpacing.sm))
+            layout {
+                pilotCounterTile(title: "Easy Pace", count: progress.easyRepeatsCount, target: progress.targetPerBand)
+                pilotCounterTile(title: "Faster Pace", count: progress.fastRepeatsCount, target: progress.targetPerBand)
+                pilotCounterTile(title: "Distinct Days", count: progress.distinctDaysCount, target: progress.targetPerBand * 2)
+            }
+
+            if let url = reportURL {
+                ShareLink(item: url) {
+                    Label("Share Ready BME Report (.md)", systemImage: "square.and.arrow.up")
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                }
+                .buttonStyle(RunLabPrimaryButtonStyle())
+            } else {
+                Button {
+                    generatePilotReport()
+                } label: {
+                    Label("Export BME Pilot Report (.md)", systemImage: "doc.richtext")
+                }
+                .buttonStyle(RunLabSecondaryButtonStyle())
+                .disabled(appStore.activeSessions.isEmpty)
+            }
+
+            if let reportError {
+                Text(reportError)
+                    .font(.caption)
+                    .foregroundStyle(RunLabTheme.critical)
+            }
+        }
+        .padding(RunLabSpacing.lg)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .runLabSurface()
+    }
+
+    private func pilotCounterTile(title: String, count: Int, target: Int) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(title)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            Text("\(count) / \(target)")
+                .font(.headline.monospacedDigit())
+                .foregroundStyle(count >= target ? RunLabTheme.positiveDelta : .primary)
+        }
+        .padding(RunLabSpacing.sm)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+            RunLabTheme.surfaceElevated,
+            in: RoundedRectangle(cornerRadius: RunLabRadius.compact, style: .continuous)
+        )
+        .accessibilityElement(children: .combine)
+    }
+
+    private func generatePilotReport() {
+        reportError = nil
+        if let existing = reportURL {
+            reportExporter.cleanup(at: existing)
+            reportURL = nil
+        }
+        do {
+            let markdown = reportExporter.generateMarkdownReport(
+                sessions: appStore.activeSessions,
+                analyses: appStore.analysisBySessionID,
+                agreement: appStore.deviceAgreementSummary,
+                vo2Max: appStore.longitudinalVO2Max,
+                units: units,
+                isDemo: appStore.isDemoMode
+            )
+            reportURL = try reportExporter.exportReportToTemporaryFile(
+                markdown: markdown,
+                isDemo: appStore.isDemoMode
+            )
+        } catch {
+            reportError = error.localizedDescription
         }
     }
 

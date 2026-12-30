@@ -1,0 +1,74 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="700" viewBox="0 0 1200 700" role="img" aria-labelledby="title desc">
+<title id="title">Estimating VO₂ max from submaximal stages</title><desc id="desc">Same 141 adult tests   /   Shorter bars indicate smaller errors or narrower limits of agreement.</desc>
+<rect width="1200" height="700" fill="white"/>
+<g font-family="Helvetica Neue,Arial,sans-serif" style="font-variant-numeric:tabular-nums">
+<text x="42" y="54" fill="#152c40" font-size="33" text-anchor="start" font-weight="700">Estimating VO₂ max from submaximal stages</text>
+<text x="42" y="90" fill="#415971" font-size="20" text-anchor="start" font-weight="400">Same 141 adult tests   /   Shorter bars indicate smaller errors or narrower limits of agreement.</text>
+<rect x="318" y="129" width="16" height="16" fill="#006da8"/>
+<text x="344" y="143" fill="#152c40" font-size="19" text-anchor="start" font-weight="700">Mean absolute error (mL/kg/min)</text>
+<rect x="752" y="129" width="16" height="16" fill="#007660"/>
+<text x="778" y="143" fill="#152c40" font-size="19" text-anchor="start" font-weight="700">95% Bland–Altman width (mL/kg/min)</text>
+<path d="M318 176L318 540" stroke="#415971" stroke-width="2"/>
+<text x="318" y="567" fill="#415971" font-size="17" text-anchor="middle" font-weight="400">0</text>
+<path d="M399 176L399 540" stroke="#d6e0e8" stroke-width="1"/>
+<text x="399" y="567" fill="#415971" font-size="17" text-anchor="middle" font-weight="400">3</text>
+<path d="M480 176L480 540" stroke="#d6e0e8" stroke-width="1"/>
+<text x="480" y="567" fill="#415971" font-size="17" text-anchor="middle" font-weight="400">6</text>
+<path d="M561 176L561 540" stroke="#d6e0e8" stroke-width="1"/>
+<text x="561" y="567" fill="#415971" font-size="17" text-anchor="middle" font-weight="400">9</text>
+<path d="M642 176L642 540" stroke="#d6e0e8" stroke-width="1"/>
+<text x="642" y="567" fill="#415971" font-size="17" text-anchor="middle" font-weight="400">12</text>
+<path d="M752 176L752 540" stroke="#415971" stroke-width="2"/>
+<text x="752" y="567" fill="#415971" font-size="17" text-anchor="middle" font-weight="400">0</text>
+<path d="M809.5 176L809.5 540" stroke="#d6e0e8" stroke-width="1"/>
+<text x="809.5" y="567" fill="#415971" font-size="17" text-anchor="middle" font-weight="400">5</text>
+<path d="M867 176L867 540" stroke="#d6e0e8" stroke-width="1"/>
+<text x="867" y="567" fill="#415971" font-size="17" text-anchor="middle" font-weight="400">10</text>
+<path d="M924.5 176L924.5 540" stroke="#d6e0e8" stroke-width="1"/>
+<text x="924.5" y="567" fill="#415971" font-size="17" text-anchor="middle" font-weight="400">15</text>
+<path d="M982 176L982 540" stroke="#d6e0e8" stroke-width="1"/>
+<text x="982" y="567" fill="#415971" font-size="17" text-anchor="middle" font-weight="400">20</text>
+<path d="M1039.5 176L1039.5 540" stroke="#d6e0e8" stroke-width="1"/>
+<text x="1039.5" y="567" fill="#415971" font-size="17" text-anchor="middle" font-weight="400">25</text>
+<path d="M1097 176L1097 540" stroke="#d6e0e8" stroke-width="1"/>
+<text x="1097" y="567" fill="#415971" font-size="17" text-anchor="middle" font-weight="400">30</text>
+<text x="42" y="207" fill="#152c40" font-size="19" text-anchor="start" font-weight="700">M1   ACSM + Tanaka</text>
+<rect x="318" y="191" width="144.018" height="20" fill="#006da8"/>
+<text x="471.018" y="207" fill="#006da8" font-size="18" text-anchor="start" font-weight="700">5.33</text>
+<rect x="752" y="191" width="309.43" height="20" fill="#007660"/>
+<text x="1070.43" y="207" fill="#007660" font-size="18" text-anchor="start" font-weight="700">26.91</text>
+<text x="42" y="259" fill="#152c40" font-size="19" text-anchor="start" font-weight="700">M2a   ACSM + Gellish</text>
+<rect x="318" y="243" width="141.156" height="20" fill="#006da8"/>
+<text x="468.156" y="259" fill="#006da8" font-size="18" text-anchor="start" font-weight="700">5.23</text>
+<rect x="752" y="243" width="307.832" height="20" fill="#007660"/>
+<text x="1068.83" y="259" fill="#007660" font-size="18" text-anchor="start" font-weight="700">26.77</text>
+<text x="42" y="311" fill="#152c40" font-size="19" text-anchor="start" font-weight="700">S3   Léger + Nes</text>
+<rect x="318" y="295" width="140.994" height="20" fill="#006da8"/>
+<text x="467.994" y="311" fill="#006da8" font-size="18" text-anchor="start" font-weight="700">5.22</text>
+<rect x="752" y="295" width="308.637" height="20" fill="#007660"/>
+<text x="1069.64" y="311" fill="#007660" font-size="18" text-anchor="start" font-weight="700">26.84</text>
+<text x="42" y="363" fill="#152c40" font-size="19" text-anchor="start" font-weight="700">M3a   Léger + Tanaka</text>
+<rect x="318" y="347" width="151.416" height="20" fill="#006da8"/>
+<text x="478.416" y="363" fill="#006da8" font-size="18" text-anchor="start" font-weight="700">5.61</text>
+<rect x="752" y="347" width="301.645" height="20" fill="#007660"/>
+<text x="1062.64" y="363" fill="#007660" font-size="18" text-anchor="start" font-weight="700">26.23</text>
+<text x="42" y="415" fill="#152c40" font-size="19" text-anchor="start" font-weight="700">M5   EB ACSM</text>
+<rect x="318" y="399" width="142.209" height="20" fill="#006da8"/>
+<text x="469.209" y="415" fill="#006da8" font-size="18" text-anchor="start" font-weight="700">5.27</text>
+<rect x="752" y="399" width="296.666" height="20" fill="#007660"/>
+<text x="1057.67" y="415" fill="#007660" font-size="18" text-anchor="start" font-weight="700">25.80</text>
+<text x="42" y="467" fill="#b74700" font-size="19" text-anchor="start" font-weight="700">M7b   Ridge *</text>
+<rect x="318" y="451" width="123.363" height="20" fill="#006da8"/>
+<text x="450.363" y="467" fill="#006da8" font-size="18" text-anchor="start" font-weight="700">4.57</text>
+<rect x="752" y="451" width="265.098" height="20" fill="#007660"/>
+<text x="1026.1" y="467" fill="#007660" font-size="18" text-anchor="start" font-weight="700">23.05</text>
+<text x="42" y="519" fill="#152c40" font-size="19" text-anchor="start" font-weight="700">Model C   Swain</text>
+<rect x="318" y="503" width="290.628" height="20" fill="#006da8"/>
+<text x="617.628" y="519" fill="#006da8" font-size="18" text-anchor="start" font-weight="700">10.76</text>
+<rect x="752" y="503" width="322.299" height="20" fill="#007660"/>
+<text x="1083.3" y="519" fill="#007660" font-size="18" text-anchor="start" font-weight="700">28.03</text>
+<text x="42" y="618" fill="#b74700" font-size="18" text-anchor="start" font-weight="400">* Ridge fails the domain shift check. Synthetic recreational profiles score +9.29 to +12.21 above M1.</text>
+<path d="M42 644L1158 644" stroke="#d6e0e8" stroke-width="1"/>
+<text x="42" y="677" fill="#415971" font-size="16" text-anchor="start" font-weight="400">Trinity College Dublin Dataset (doi:10.5281/zenodo.10841412, CC BY 4.0)</text>
+<text x="1158" y="677" fill="#415971" font-size="16" text-anchor="end" font-weight="400">RunLab   /   Biomedical engineering</text>
+</g></svg>

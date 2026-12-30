@@ -7,6 +7,9 @@ struct BLEProbeSheet: View {
 
     @Environment(\.dismiss) private var dismiss
     @State private var changingReplay = false
+    @State private var exportedLogURL: URL?
+    @State private var exportError: String?
+    private let logExporter = BLERawLogExporter()
 
     private var busy: Bool {
         captureVM.isRecording || captureVM.connectionState.hasActivePeripheral
@@ -87,7 +90,25 @@ struct BLEProbeSheet: View {
                             .font(.footnote)
                             .foregroundStyle(.secondary)
                     }
+                    Button("Export Raw BLE Log (JSONL)", systemImage: "square.and.arrow.up") {
+                        prepareRawLogExport()
+                    }
+                    .frame(minHeight: 44)
+                    .disabled(captureVM.diagnosticPackets.isEmpty && captureVM.parserWarnings.isEmpty && captureVM.featureFlags == nil)
+                    .accessibilityHint("Generates a sanitized JSONL diagnostic file without hardware identifiers.")
+                    if let url = exportedLogURL {
+                        ShareLink(item: url) {
+                            Label("Share Ready BLE Log", systemImage: "doc.badge.arrow.up")
+                                .frame(minHeight: 44)
+                        }
+                    }
+                    if let exportError {
+                        Text(exportError)
+                            .font(.footnote)
+                            .foregroundStyle(RunLabTheme.critical)
+                    }
                     Button("Clear Log", systemImage: "trash", role: .destructive) {
+                        clearExportFile()
                         captureVM.clearDiagnostics()
                     }
                     .frame(minHeight: 44)
@@ -109,6 +130,36 @@ struct BLEProbeSheet: View {
                     Button("Done") { dismiss() }
                 }
             }
+            .onDisappear {
+                clearExportFile()
+            }
+        }
+    }
+
+    private func prepareRawLogExport() {
+        clearExportFile()
+        exportError = nil
+        do {
+            let jsonl = try logExporter.exportJSONL(
+                deviceLabel: captureVM.connectedDeviceName ?? "FTMS Treadmill",
+                featureFlags: captureVM.featureFlags,
+                packets: captureVM.diagnosticPackets,
+                parserWarnings: captureVM.parserWarnings,
+                isReplay: captureVM.isReplayMode
+            )
+            exportedLogURL = try logExporter.exportToTemporaryFile(
+                jsonl: jsonl,
+                isReplay: captureVM.isReplayMode
+            )
+        } catch {
+            exportError = error.localizedDescription
+        }
+    }
+
+    private func clearExportFile() {
+        if let url = exportedLogURL {
+            logExporter.cleanup(at: url)
+            exportedLogURL = nil
         }
     }
 
