@@ -33,13 +33,15 @@ private struct TelemetryTrack {
         var low = Double.infinity
         var high = -Double.infinity
 
+        var crossedPause = false
         for (index, point) in trace.enumerated() {
+            if point.qualityFlag == .paused { crossedPause = true }
             guard !point.isGap, let y = value(point), y.isFinite else {
                 continue
             }
             if let prev = previous {
                 let dt = point.elapsedSeconds - trace[prev].elapsedSeconds
-                if dt >= minimumGapSeconds {
+                if crossedPause || dt >= minimumGapSeconds {
                     edges.insert(prev)
                     if !currentIndices.isEmpty {
                         segmentIndices.append(currentIndices)
@@ -55,6 +57,7 @@ private struct TelemetryTrack {
             segments[index] = segment
             rawValues[index] = y
             currentIndices.append(index)
+            crossedPause = false
             previous = index
             if y < low { low = y }
             if y > high { high = y }
@@ -368,7 +371,7 @@ struct SynchronizedChartsView: View {
                     showTimeAxis: bottomTrackID == "heart",
                     inlineScrubReadout: isSingleTrack && isScrubbing,
                     selectedValue: { point in
-                        guard !gaps.contains(where: { $0.contains(point.elapsedSeconds) }) else { return nil }
+                        guard point.qualityFlag != .paused, !gaps.contains(where: { $0.contains(point.elapsedSeconds) }) else { return nil }
                         return heart.nearestValue(to: point.elapsedSeconds, maxDistance: 15) ?? point.heartRateBPM
                     }
                 )
@@ -429,7 +432,7 @@ struct SynchronizedChartsView: View {
         let hrValue: Double? = {
             guard isScrubbing else { return averageHR }
             guard let point else { return nil }
-            guard !gaps.contains(where: { $0.contains(point.elapsedSeconds) }) else { return nil }
+            guard point.qualityFlag != .paused, !gaps.contains(where: { $0.contains(point.elapsedSeconds) }) else { return nil }
             return heart.nearestValue(to: point.elapsedSeconds, maxDistance: 15) ?? point.heartRateBPM
         }()
         let speedValueMPS = isScrubbing ? point?.speedMetersPerSecond : averageSpeedMPS
@@ -445,14 +448,14 @@ struct SynchronizedChartsView: View {
 
                 if let point {
                     HStack(alignment: .center, spacing: RunLabSpacing.sm) {
-                        let isRealGap = gaps.contains { $0.contains(point.elapsedSeconds) }
+                        let isRealGap = point.qualityFlag == .paused || gaps.contains { $0.contains(point.elapsedSeconds) }
                         Text(RunLabFormatting.formatDuration(seconds: point.elapsedSeconds))
                             .font(.subheadline.weight(.bold))
                             .fontDesign(.rounded)
                             .foregroundStyle(.primary)
                             .accessibilityLabel("Elapsed \(Duration.seconds(point.elapsedSeconds).formatted(.units()))")
                         if isRealGap {
-                            Text("No signal")
+                            Text(point.qualityFlag == .paused ? "Paused" : "No signal")
                                 .font(.caption2.weight(.semibold))
                                 .foregroundStyle(RunLabTheme.warning)
                                 .padding(.horizontal, 6)
@@ -585,7 +588,7 @@ struct SynchronizedChartsView: View {
     ) -> some View {
         let unitSuffix = unit == "%" ? "%" : " \(unit)"
         let scrubPoint = inlineScrubReadout ? selected : nil
-        let isRealGap = scrubPoint.map { point in gaps.contains { $0.contains(point.elapsedSeconds) } } ?? false
+        let isRealGap = scrubPoint.map { point in point.qualityFlag == .paused || gaps.contains { $0.contains(point.elapsedSeconds) } } ?? false
         let scrubVal = scrubPoint.flatMap(selectedValue)
 
         return VStack(alignment: .leading, spacing: RunLabSpacing.xs) {
@@ -622,7 +625,7 @@ struct SynchronizedChartsView: View {
                             .foregroundStyle(.primary)
                             .lineLimit(1)
                         if isRealGap {
-                            Text("No signal")
+                            Text(point.qualityFlag == .paused ? "Paused" : "No signal")
                                 .font(.caption2.weight(.semibold))
                                 .foregroundStyle(RunLabTheme.warning)
                                 .padding(.horizontal, 6)

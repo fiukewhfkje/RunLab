@@ -167,3 +167,11 @@ See [`DatasetCatalogAndErrorFloor.md`](DatasetCatalogAndErrorFloor.md) for the f
 - **Youth economy & steep incline checks:** McMurray et al. (2015, CC0, `N = 947`, ages 5–18, submaximal VO₂ only) and Brill & Kram (2020, CC BY 4.0 / CC0, `N = 10` male mountain runners, 0°–15° incline VO₂/HR) can test youth running-economy scaling and ACSM/Minetti grade math independently.
 
 No PhysioNet or external catalog data listed above have been downloaded or bundled into the repository.
+
+## Workout energy, recovery and pauses
+
+Run detail uses the workout’s HealthKit energy statistics in kcal. Total calories include active and resting energy. When either is missing, RunLab omits the total. It never adds a treadmill estimate to the Watch’s calories.
+
+[One-minute Cardio Recovery](https://developer.apple.com/documentation/healthkit/hkquantitytypeidentifier/heartraterecoveryoneminute) uses peak exercise heart rate as its reference. RunLab displays a single positive HealthKit sample linked to the workout. Missing or ambiguous samples leave the row hidden. Subtracting two readings from the post-workout graph would instead use the finishing heart rate, which can be lower than the peak after a cooldown. Within-run interval recovery stays separate.
+
+The chart preserves elapsed time so a break remains visible. Only recorded Watch pause intervals receive the Paused label. Segment duration and coverage exclude the union of these pauses. Treadmill interruptions still reduce coverage because the runner may have kept moving. A fully paused selection has zero active time and no pace.

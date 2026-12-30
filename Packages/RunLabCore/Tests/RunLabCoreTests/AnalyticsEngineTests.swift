@@ -644,6 +644,37 @@ struct AnalyticsEngineTests {
         }
     }
 
+    @Test func pauseAndSignalLossHaveDifferentCoverage() {
+        var session = run(60)
+        session.healthKitWorkout?.pauseIntervals = [
+            .init(start: date.addingTimeInterval(10), end: date.addingTimeInterval(15)),
+            .init(start: date.addingTimeInterval(12), end: date.addingTimeInterval(15))
+        ]
+        let trace = WorkoutAnalyzer.synchronizedTrace(session: session)
+        #expect(trace[10].qualityFlag == .paused)
+        #expect(trace[14].heartRateBPM == nil)
+        #expect(trace[15].qualityFlag == .good)
+        let active = WorkoutAnalyzer.analyzeSegment(session: session, startElapsedSeconds: 0, endElapsedSeconds: 60)
+        #expect(active.durationSeconds == 55)
+        #expect(active.distanceMeters == 165)
+        #expect(active.averageSpeedMetersPerSecond == 3)
+        #expect(active.sampleCoverageRatio == 1)
+        #expect(!active.hasGap)
+        let paused = WorkoutAnalyzer.analyzeSegment(session: session, startElapsedSeconds: 11, endElapsedSeconds: 14)
+        #expect(paused.durationSeconds == 0)
+        #expect(paused.averageHeartRateBPM == nil)
+        #expect(paused.distanceMeters == nil)
+        #expect(!paused.hasGap)
+        session.treadmillSession?.interruptionIntervals = [
+            .init(start: date.addingTimeInterval(30), end: date.addingTimeInterval(40))
+        ]
+        let mixed = WorkoutAnalyzer.analyzeSegment(session: session, startElapsedSeconds: 0, endElapsedSeconds: 60)
+        #expect(mixed.hasGap)
+        #expect(mixed.sampleCoverageRatio == 45.0 / 55)
+        #expect(mixed.distanceMeters == nil)
+        #expect(WorkoutAnalyzer.synchronizedTrace(session: session)[35].qualityFlag == .gap)
+    }
+
     @Test func interruptionBoundaries() throws {
         for gap in 0...3 {
             var session = run(1000)

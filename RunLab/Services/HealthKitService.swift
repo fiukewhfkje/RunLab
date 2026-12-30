@@ -28,11 +28,14 @@ public actor HealthKitService: HealthKitServiceProtocol {
         let quantityIdentifiers: [HKQuantityTypeIdentifier] = [
             .heartRate,
             .restingHeartRate,
+            .heartRateRecoveryOneMinute,
             .distanceWalkingRunning,
             .stepCount,
             .runningSpeed,
             .runningStrideLength,
             .runningGroundContactTime,
+            .activeEnergyBurned,
+            .basalEnergyBurned,
             .vo2Max
         ]
         for identifier in quantityIdentifiers {
@@ -86,20 +89,22 @@ public actor HealthKitService: HealthKitServiceProtocol {
             return HealthSyncDelta()
         }
 
-        let backfillKey = "runlab.didBackfillGymKitElevationV2"
-        let needsElevationBackfill = anchorData != nil && !UserDefaults.standard.bool(forKey: backfillKey)
-        let initialAnchor = needsElevationBackfill ? nil : Self.unarchiveAnchor(from: anchorData)
+        let needsBackfill = anchorData.map { !$0.starts(with: Self.anchorVersion) } ?? false
+        let initialAnchor = Self.unarchiveAnchor(from: anchorData)
         let runningPredicate = HKQuery.predicateForWorkouts(with: .running)
         let anchorBatch = try await executeAnchoredWorkoutQuery(
             predicate: runningPredicate,
             anchor: initialAnchor
         )
 
+        let workouts = needsBackfill
+            ? try await executeWorkoutSampleQuery(predicate: runningPredicate)
+            : anchorBatch.addedWorkouts
         let syncedAt = Date()
         var workoutRecords: [HealthKitWorkoutRecord] = []
-        workoutRecords.reserveCapacity(anchorBatch.addedWorkouts.count)
+        workoutRecords.reserveCapacity(workouts.count)
 
-        for workout in anchorBatch.addedWorkouts {
+        for workout in workouts {
             let classification = Self.classifyIndoor(workout)
             if classification == .confirmedOutdoor {
                 continue
@@ -124,9 +129,6 @@ public actor HealthKitService: HealthKitServiceProtocol {
         let archivedAnchor = anchorBatch.newAnchor.flatMap(Self.archiveAnchor)
 
         try Task.checkCancellation()
-        if needsElevationBackfill, archivedAnchor != nil {
-            UserDefaults.standard.set(true, forKey: backfillKey)
-        }
         return HealthSyncDelta(
             addedOrUpdatedWorkouts: workoutRecords,
             deletedWorkoutIDs: anchorBatch.deletedWorkoutIDs,
@@ -415,6 +417,33 @@ public actor HealthKitService: HealthKitServiceProtocol {
             return rawElevation
         }()
 
+        let activeKilocalories = Self.positiveFiniteKilocalories(
+            from: workout.statistics(for: HKQuantityType(.activeEnergyBurned))
+        )
+        let basalKilocalories = Self.positiveFiniteKilocalories(
+            from: workout.statistics(for: HKQuantityType(.basalEnergyBurned))
+        )
+        let totalKilocalories: Double? = {
+            guard let activeKilocalories, let basalKilocalories else { return nil }
+            let total = activeKilocalories + basalKilocalories
+            return total.isFinite && total > 0 ? total : nil
+        }()
+
+        let recoverySamples = try? await executeQuantitySampleQuery(
+            quantityType: HKQuantityType(.heartRateRecoveryOneMinute),
+            predicate: associatedPredicate,
+            limit: 2,
+            sortDescriptors: nil
+        )
+        let recovery: Double? = {
+            guard let recoverySamples, recoverySamples.count == 1,
+                  let quantity = recoverySamples.first?.quantity else { return nil }
+            let unit = quantity.is(compatibleWith: hrUnit) ? hrUnit : HKUnit.count()
+            guard quantity.is(compatibleWith: unit) else { return nil }
+            let value = quantity.doubleValue(for: unit)
+            return value.isFinite && value > 0 ? value : nil
+        }()
+
         return HealthKitWorkoutRecord(
             id: workout.uuid,
             startDate: workout.startDate,
@@ -425,6 +454,9 @@ public actor HealthKitService: HealthKitServiceProtocol {
             pauseIntervals: pauseIntervals,
             watchTotalDistanceMeters: watchTotalDistanceMeters,
             elevationAscendedMeters: elevationAscendedMeters,
+            activeKilocalories: activeKilocalories,
+            totalKilocalories: totalKilocalories,
+            cardioRecoveryBPM: recovery,
             watchDistanceSamples: distanceSelection.selectedSamples,
             heartRateSamples: dedupedHR,
             stepCountSamples: stepSelection.selectedSamples,
@@ -570,6 +602,15 @@ public actor HealthKitService: HealthKitServiceProtocol {
         }
     }
 
+    private static func positiveFiniteKilocalories(from statistics: HKStatistics?) -> Double? {
+        guard let value = statistics?.sumQuantity()?.doubleValue(for: .kilocalorie()),
+              value.isFinite,
+              value > 0 else {
+            return nil
+        }
+        return value
+    }
+
     private static func classifyIndoor(_ workout: HKWorkout) -> IndoorClassification {
         guard let isIndoor = workout.metadata?[HKMetadataKeyIndoorWorkout] as? Bool else {
             return .ambiguousNeedsReview
@@ -631,13 +672,16 @@ public actor HealthKitService: HealthKitServiceProtocol {
         )
     }
 
+    private static let anchorVersion = Data("RunLab.workouts.v3:".utf8)
+
     private static func archiveAnchor(_ anchor: HKQueryAnchor) -> Data? {
-        try? NSKeyedArchiver.archivedData(withRootObject: anchor, requiringSecureCoding: true)
+        try? anchorVersion + NSKeyedArchiver.archivedData(withRootObject: anchor, requiringSecureCoding: true)
     }
 
     private static func unarchiveAnchor(from data: Data?) -> HKQueryAnchor? {
         guard let data else { return nil }
-        return try? NSKeyedUnarchiver.unarchivedObject(ofClass: HKQueryAnchor.self, from: data)
+        let archive = data.starts(with: anchorVersion) ? Data(data.dropFirst(anchorVersion.count)) : data
+        return try? NSKeyedUnarchiver.unarchivedObject(ofClass: HKQueryAnchor.self, from: archive)
     }
 }
 #endif

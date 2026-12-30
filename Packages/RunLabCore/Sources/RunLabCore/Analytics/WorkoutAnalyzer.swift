@@ -173,7 +173,9 @@ public enum WorkoutAnalyzer: Sendable {
         let start = startElapsedSeconds.isFinite ? min(limit, max(0, startElapsedSeconds)) : 0
         let end = endElapsedSeconds.isFinite ? max(start, min(limit, endElapsedSeconds)) : start
         let window = TimeIntervalWindow(start: origin.addingTimeInterval(start), end: origin.addingTimeInterval(end))
-        let duration = window.duration
+        let duration = SourceDeduplicator.subtractWindows(
+            from: [window], removing: session.healthKitWorkout?.pauseIntervals ?? []
+        ).reduce(0.0) { $0 + $1.duration }
         var meters = 0.0, speedTime = 0.0, gradeTime = 0.0, gradeSum = 0.0, flat = 0.0
         for span in data.spans where span.end > window.start && span.start < window.end {
             let slice = TimeIntervalWindow(start: max(span.start, window.start), end: min(span.end, window.end))
@@ -217,7 +219,7 @@ public enum WorkoutAnalyzer: Sendable {
                      flatEquivalentDurationSeconds: speed != nil && gradeTime >= duration - 0.000001 ? flat : nil,
                      averageHeartRateBPM: hr, peakHeartRateBPM: peak,
                      efficiencyMetersPerBeat: ratio >= 0.7 ? efficiency : nil,
-                     sampleCoverageRatio: ratio, hasGap: ratio < 0.999999, provenance: .derived)
+                     sampleCoverageRatio: ratio, hasGap: duration > 0 && ratio < 0.999999, provenance: .derived)
     }
 
     public static func synchronizedTrace(session: MatchedRunSession) -> [SynchronizedTracePoint] {
@@ -225,11 +227,14 @@ public enum WorkoutAnalyzer: Sendable {
         let start = session.healthKitWorkout?.startDate ?? session.startDate
         let duration = (session.healthKitWorkout?.endDate ?? session.endDate).timeIntervalSince(start)
         guard duration > 0, duration <= 604800 else { return [] }
-        var index = 0, window = 0
+        let pauses = SourceDeduplicator.mergedWindows(session.healthKitWorkout?.pauseIntervals ?? [])
+        var index = 0, window = 0, pause = 0
         return (0..<Int(ceil(duration))).map { id in
             let time = start.addingTimeInterval(Double(id))
             while index < data.spans.count && data.spans[index].end <= time { index += 1 }
             while window < data.windows.count && data.windows[window].end <= time { window += 1 }
+            while pause < pauses.count && pauses[pause].end <= time { pause += 1 }
+            let paused = pause < pauses.count && pauses[pause].start <= time
             let active = window < data.windows.count && data.windows[window].start <= time
             let step = index < data.spans.count && data.spans[index].start <= time ? data.spans[index] : nil
             let hr = active ? data.readings(max(data.windows[window].start, time.addingTimeInterval(-14)),
@@ -238,7 +243,7 @@ public enum WorkoutAnalyzer: Sendable {
             let cost = step.flatMap { ACSMMetabolicModel.runningVO2(speedMetersPerSecond: $0.speed, inclinePercent: $0.grade) }
             return SynchronizedTracePoint(id: id, elapsedSeconds: Double(id), timestamp: time, heartRateBPM: hr,
                 speedMetersPerSecond: step?.speed, inclinePercent: step?.grade, estimatedVO2MLKgMin: cost,
-                isGap: gap, qualityFlag: gap ? .gap : session.isDemo ? .syntheticDemo : .good)
+                isGap: gap, qualityFlag: paused ? .paused : gap ? .gap : session.isDemo ? .syntheticDemo : .good)
         }
     }
 

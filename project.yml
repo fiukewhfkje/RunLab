@@ -28,7 +28,8 @@ targets:
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
         INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
         INFOPLIST_KEY_UISupportedInterfaceOrientations: UIInterfaceOrientationPortrait
-        INFOPLIST_KEY_NSHealthShareUsageDescription: "RunLab reads your indoor running workouts, heart rate, distance, steps, and outdoor cardio fitness locally on your iPhone to compare Watch and treadmill telemetry. RunLab never writes to Apple Health or uploads your data."
+        INFOPLIST_KEY_NSHealthShareUsageDescription: "RunLab reads your indoor runs, heart rate, cardio recovery, active and resting energy, distance, steps, running metrics, date of birth, and cardio fitness to analyze workouts on this iPhone."
+        INFOPLIST_KEY_NSHealthUpdateUsageDescription: "RunLab saves your indoor running VO2 max estimates to Apple Health Cardio Fitness when enabled."
         INFOPLIST_KEY_NSBluetoothAlwaysUsageDescription: "RunLab connects read-only to FTMS Bluetooth treadmills to record speed, incline, and distance during your indoor run. RunLab never sends commands to control your treadmill."
         MARKETING_VERSION: "0.2.0"
         CURRENT_PROJECT_VERSION: 2

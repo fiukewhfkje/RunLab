@@ -131,9 +131,12 @@ private struct HealthAccessPreviewSheet: View {
     ]
 
     private static let readTypes = [
+        "Active Energy",
         "Cardio Fitness",
+        "Cardio Recovery",
         "Date of Birth",
         "Heart Rate",
+        "Resting Energy",
         "Resting Heart Rate",
         "Running Ground Contact Time",
         "Running Speed",
@@ -232,8 +235,8 @@ private struct HealthAccessPreviewSheet: View {
                     Text("Allow “RunLab” to Read")
                 } footer: {
                     VStack(alignment: .leading, spacing: RunLabSpacing.sm) {
-                        Text("RunLab reads your indoor running workouts, heart rate, distance, steps, and cardio fitness locally on your iPhone.")
-                        Text("Simulated preview — iOS does not re-show the real Apple Health prompt once answered unless the app is deleted and reinstalled.")
+                        Text("RunLab reads your indoor runs, heart rate, cardio recovery, active and resting energy, distance, steps, running metrics, date of birth, and cardio fitness to analyze workouts on this iPhone.")
+                        Text("Preview only. Changes here do not affect your Health permissions.")
                             .foregroundStyle(.tertiary)
                     }
                 }

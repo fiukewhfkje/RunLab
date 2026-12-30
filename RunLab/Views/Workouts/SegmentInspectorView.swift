@@ -183,7 +183,9 @@ struct SegmentInspectorView: View {
         let coveragePct = Int((min(1, max(0, result.sampleCoverageRatio)) * 100).rounded())
         let readoutText = "\(formatTime(result.startOffsetSeconds)) – \(formatTime(result.endOffsetSeconds))"
 
-        return Group {
+        let paused = max(0, result.endOffsetSeconds - result.startOffsetSeconds - result.durationSeconds).rounded()
+        let coverageLabel = result.durationSeconds > 0 ? ", \(coveragePct) percent data" : ""
+        return VStack(alignment: .leading, spacing: RunLabSpacing.xs) {
             if typeSize.isAccessibilitySize {
                 VStack(alignment: .leading, spacing: RunLabSpacing.xs) {
                     Text("\(readoutText) · \(formatTime(result.durationSeconds))")
@@ -195,7 +197,7 @@ struct SegmentInspectorView: View {
                             .font(.caption.weight(.semibold))
                             .fontDesign(.rounded)
                             .foregroundStyle(RunLabTheme.warning)
-                    } else if coveragePct < 100 {
+                    } else if result.durationSeconds > 0 && coveragePct < 100 {
                         Text("\(coveragePct)% data")
                             .font(.caption.weight(.medium))
                             .fontDesign(.rounded)
@@ -218,7 +220,7 @@ struct SegmentInspectorView: View {
                             .font(.caption.weight(.semibold))
                             .fontDesign(.rounded)
                             .foregroundStyle(RunLabTheme.warning)
-                    } else if coveragePct < 100 {
+                    } else if result.durationSeconds > 0 && coveragePct < 100 {
                         Text("\(coveragePct)% data")
                             .font(.caption.weight(.medium))
                             .fontDesign(.rounded)
@@ -226,10 +228,15 @@ struct SegmentInspectorView: View {
                     }
                 }
             }
+            if paused > 0 {
+                Text("Paused · \(formatTime(paused))")
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(.secondary)
+            }
         }
         .accessibilityElement(children: .combine)
         .accessibilityLabel(
-            "Segment \(Duration.seconds(result.startOffsetSeconds).formatted(.units())) to \(Duration.seconds(result.endOffsetSeconds).formatted(.units())), \(coveragePct) percent data\(result.hasGap ? ", signal gap" : "")"
+            "Segment \(Duration.seconds(result.startOffsetSeconds).formatted(.units())) to \(Duration.seconds(result.endOffsetSeconds).formatted(.units())), \(formatTime(result.durationSeconds)) active, \(formatTime(paused)) paused\(coverageLabel)\(result.hasGap ? ", signal gap" : "")"
         )
     }
 
@@ -604,7 +611,7 @@ struct SegmentInspectorView: View {
         var tiles: [MetricTile] = [
             MetricTile(
                 id: "duration",
-                title: "Duration",
+                title: "Active Time",
                 value: formatTime(result.durationSeconds),
                 subtitle: nil,
                 accent: nil

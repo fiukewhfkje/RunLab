@@ -541,6 +541,18 @@ struct WorkoutDetailView: View {
             )
         }
         if let watch = run.healthKitWorkout {
+            if let active = watch.activeKilocalories {
+                rows.append(MetricRow(id: "active_energy", title: "Active Calories", value: number(active, 0),
+                                      unit: "kcal", subtitle: nil, accent: nil))
+            }
+            if let total = watch.totalKilocalories {
+                rows.append(MetricRow(id: "total_energy", title: "Total Calories", value: number(total, 0),
+                                      unit: "kcal", subtitle: "Active + resting", accent: nil))
+            }
+            if let recovery = watch.cardioRecoveryBPM {
+                rows.append(MetricRow(id: "cardio_recovery", title: "Cardio Recovery", value: number(recovery, 0),
+                                      unit: "bpm", subtitle: "Peak to 1 min after finish", accent: nil))
+            }
             let gct = watch.watchGroundContactTimeSamples.map(\.value).filter { $0.isFinite && $0 >= 100 && $0 <= 500 }
             if !gct.isEmpty {
                 let avgGCT = gct.reduce(0, +) / Double(gct.count)

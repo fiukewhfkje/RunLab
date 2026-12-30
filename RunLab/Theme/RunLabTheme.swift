@@ -192,7 +192,7 @@ extension QualityFlag {
         switch self {
         case .exploratoryTeen, .partial, .gap:
             true
-        case .good, .syntheticDemo, .interpolated, .stale, .ambiguous, .insufficientData:
+        case .good, .paused, .syntheticDemo, .interpolated, .stale, .ambiguous, .insufficientData:
             false
         }
     }
@@ -201,6 +201,7 @@ extension QualityFlag {
         switch self {
         case .exploratoryTeen: "exclamationmark.triangle"
         case .partial: "chart.bar.xaxis"
+        case .paused: "pause.fill"
         case .gap: "waveform.path.ecg"
         case .syntheticDemo: "testtube.2"
         case .interpolated: "point.topleft.down.to.point.bottomright.curvepath"
@@ -215,6 +216,8 @@ extension QualityFlag {
         switch self {
         case .exploratoryTeen, .partial, .syntheticDemo, .stale, .interpolated, .ambiguous, .insufficientData:
             RunLabTheme.warning
+        case .paused:
+            .secondary
         case .gap:
             RunLabTheme.critical
         case .good:

@@ -33,6 +33,7 @@ public enum QualityFlag: String, Codable, Sendable, CaseIterable, Hashable {
     case partial = "partial"
     case interpolated = "interpolated"
     case stale = "stale"
+    case paused
     case gap = "gap"
     case ambiguous = "ambiguous"
     case insufficientData = "insufficient_data"
@@ -45,6 +46,7 @@ public enum QualityFlag: String, Codable, Sendable, CaseIterable, Hashable {
         case .partial: "Partial Coverage"
         case .interpolated: "Interpolated"
         case .stale: "Stale Signal"
+        case .paused: "Paused"
         case .gap: "Signal Gap"
         case .ambiguous: "Ambiguous"
         case .insufficientData: "Insufficient Data"
