@@ -67,7 +67,7 @@ struct WorkoutsTabView: View {
                 if runs.isEmpty {
                     RunLabEmptyStateView(
                         title: "No Workouts",
-                        description: "Connect a treadmill or log a console run.",
+                        description: "Connect a treadmill or add a run manually.",
                         onConnectTreadmill: onOpenCapture,
                         onLogManualRun: { adding = true }
                     )
@@ -79,7 +79,7 @@ struct WorkoutsTabView: View {
                     }
                 } else if visible.isEmpty {
                     Section {
-                        ContentUnavailableView("No Matching Runs", systemImage: "line.3.horizontal.decrease.circle")
+                        ContentUnavailableView("No Runs", systemImage: "line.3.horizontal.decrease.circle")
                             .listRowBackground(Color.clear)
                             .listRowSeparator(.hidden)
                     }
@@ -110,7 +110,7 @@ struct WorkoutsTabView: View {
             }
             .toolbar {
                 ToolbarItemGroup(placement: .topBarTrailing) {
-                    Button("Log Console Run", systemImage: "plus") { adding = true }
+                    Button("Add Run", systemImage: "plus") { adding = true }
                     Button("Settings", systemImage: "gearshape", action: onOpenSettings)
                 }
             }
@@ -143,7 +143,7 @@ struct WorkoutsTabView: View {
             } message: { run in
                 Text("Removes \(run.title) locally. Apple Health is unchanged.")
             }
-            .alert("Update Failed", isPresented: .init(
+            .alert("Error", isPresented: .init(
                 get: { failure != nil }, set: { if !$0 { failure = nil } }
             )) {} message: { Text(failure ?? "") }
         }
@@ -247,15 +247,10 @@ struct WorkoutsTabView: View {
                             .fontDesign(.rounded)
                             .foregroundStyle(.primary)
                     } else {
-                        HStack(alignment: .firstTextBaseline, spacing: RunLabSpacing.sm) {
-                            Text(RunLabFormatting.formatDuration(seconds: run.activeDurationSeconds))
-                                .font(.title2.weight(.bold))
-                                .fontDesign(.rounded)
-                                .foregroundStyle(.primary)
-                            Text("No distance")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        }
+                        Text(RunLabFormatting.formatDuration(seconds: run.activeDurationSeconds))
+                            .font(.title2.weight(.bold))
+                            .fontDesign(.rounded)
+                            .foregroundStyle(.primary)
                     }
 
                     metricsStrip(run: run, analysis: analysis, paceSpeed: paceSpeed, hasDistance: primaryDistance != nil)

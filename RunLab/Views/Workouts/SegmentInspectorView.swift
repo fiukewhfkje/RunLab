@@ -174,7 +174,7 @@ struct SegmentInspectorView: View {
                         .fontDesign(.rounded)
                         .foregroundStyle(.primary)
                     if result.hasGap {
-                        Text("Gap · \(coveragePct)% data")
+                        Text("Signal gap · \(coveragePct)%")
                             .font(.caption.weight(.semibold))
                             .fontDesign(.rounded)
                             .foregroundStyle(RunLabTheme.warning)
@@ -197,7 +197,7 @@ struct SegmentInspectorView: View {
                         .foregroundStyle(.secondary)
                     Spacer(minLength: RunLabSpacing.xs)
                     if result.hasGap {
-                        Text("Gap · \(coveragePct)% data")
+                        Text("Signal gap · \(coveragePct)%")
                             .font(.caption.weight(.semibold))
                             .fontDesign(.rounded)
                             .foregroundStyle(RunLabTheme.warning)
@@ -592,34 +592,36 @@ struct SegmentInspectorView: View {
             }
         }()
 
-        return LazyVGrid(columns: columns, alignment: .leading, spacing: RunLabSpacing.sm) {
-            tile(
-                title: "Distance",
-                value: result.distanceMeters.map { RunLabFormatting.formatDistance(meters: $0, units: units) } ?? "—",
-                subtitle: nil,
-                accent: nil
-            )
+        return VStack(spacing: RunLabSpacing.sm) {
+            LazyVGrid(columns: columns, alignment: .leading, spacing: RunLabSpacing.sm) {
+                tile(
+                    title: "Distance",
+                    value: result.distanceMeters.map { RunLabFormatting.formatDistance(meters: $0, units: units) } ?? "—",
+                    subtitle: nil,
+                    accent: nil
+                )
 
-            tile(
-                title: "Pace",
-                value: result.averageSpeedMetersPerSecond.map { RunLabFormatting.formatPace(metersPerSecond: $0, units: units) } ?? "—",
-                subtitle: result.averageSpeedMetersPerSecond.map { RunLabFormatting.formatSpeed(metersPerSecond: $0, units: units) },
-                accent: RunLabTheme.speed
-            )
+                tile(
+                    title: "Pace",
+                    value: result.averageSpeedMetersPerSecond.map { RunLabFormatting.formatPace(metersPerSecond: $0, units: units) } ?? "—",
+                    subtitle: result.averageSpeedMetersPerSecond.map { RunLabFormatting.formatSpeed(metersPerSecond: $0, units: units) },
+                    accent: RunLabTheme.speed
+                )
 
-            tile(
-                title: "Incline",
-                value: result.averageInclinePercent.map { RunLabFormatting.formatGrade(percent: $0) } ?? "—",
-                subtitle: nil,
-                accent: result.averageInclinePercent != nil ? RunLabTheme.incline : nil
-            )
+                tile(
+                    title: "Grade",
+                    value: result.averageInclinePercent.map { RunLabFormatting.formatGrade(percent: $0) } ?? "—",
+                    subtitle: nil,
+                    accent: result.averageInclinePercent != nil ? RunLabTheme.incline : nil
+                )
 
-            tile(
-                title: "Flat-Equiv",
-                value: result.flatEquivalentDurationSeconds.map { formatTime($0) } ?? "—",
-                subtitle: flatEquivalentDelta(result),
-                accent: nil
-            )
+                tile(
+                    title: "Flat-Adj Pace",
+                    value: flatAdjustedPace(result) ?? "—",
+                    subtitle: flatAdjustedPaceDelta(result),
+                    accent: nil
+                )
+            }
 
             tile(
                 title: "Heart Rate",
@@ -627,20 +629,25 @@ struct SegmentInspectorView: View {
                 subtitle: hrDisplay.subtitle,
                 accent: hrDisplay.value != "—" ? RunLabTheme.heartRate : nil
             )
-
-            tile(
-                title: "Efficiency",
-                value: result.efficiencyMetersPerBeat.map { number($0, 2) } ?? "—",
-                subtitle: result.efficiencyMetersPerBeat != nil ? "m/beat" : nil,
-                accent: nil
-            )
         }
     }
 
-    private func flatEquivalentDelta(_ result: SegmentAnalysisResult) -> String? {
-        guard let flat = result.flatEquivalentDurationSeconds else { return nil }
-        let delta = flat - result.durationSeconds
-        return abs(delta) < 0.5 ? "0:00" : RunLabFormatting.formatSignedDurationDelta(seconds: delta)
+    private func flatAdjustedPace(_ result: SegmentAnalysisResult) -> String? {
+        guard let flatSeconds = result.flatEquivalentDurationSeconds,
+              let distance = result.distanceMeters,
+              flatSeconds > 0, distance > 0 else { return nil }
+        return RunLabFormatting.formatPace(metersPerSecond: distance / flatSeconds, units: units)
+    }
+
+    private func flatAdjustedPaceDelta(_ result: SegmentAnalysisResult) -> String? {
+        guard let flatSeconds = result.flatEquivalentDurationSeconds,
+              let distance = result.distanceMeters,
+              flatSeconds > 0, distance > 0 else { return nil }
+        let unitMeters = units == .imperial ? RunLabFormatting.metersPerMile : 1000.0
+        let unitsCovered = distance / unitMeters
+        guard unitsCovered > 0 else { return nil }
+        let deltaPerUnit = (flatSeconds - result.durationSeconds) / unitsCovered
+        return abs(deltaPerUnit) < 0.5 ? "Flat" : "\(RunLabFormatting.formatSignedDurationDelta(seconds: deltaPerUnit))\(units.paceUnitShort)"
     }
 
     private func tile(

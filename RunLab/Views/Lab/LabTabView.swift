@@ -61,8 +61,8 @@ struct LabTabView: View {
                     .accessibilityLabel("Compare runs")
                     .accessibilityHint(
                         appStore.activeSessions.count < 2
-                            ? "Requires at least two recorded runs."
-                            : "Opens side-by-side heart rate and metric comparison."
+                            ? "Add two runs to compare them."
+                            : "Compare heart rate and run metrics."
                     )
 
                     Button(action: onOpenSettings) {
@@ -84,11 +84,11 @@ struct LabTabView: View {
         case .records:
             PersonalRecordsSectionView(appStore: appStore, onSelectSession: onSelectSession)
         case .trends:
-            if appStore.activeSessions.isEmpty {
+            if appStore.activeSessions.isEmpty && appStore.activeOutdoorVO2Samples.isEmpty {
                 ContentUnavailableView(
                     "No Trends Yet",
                     systemImage: "chart.xyaxis.line",
-                    description: Text("Add indoor runs to see trends.")
+                    description: Text("Add an indoor run to see trends.")
                 )
             } else {
                 TrendsAndComparisonSectionView(

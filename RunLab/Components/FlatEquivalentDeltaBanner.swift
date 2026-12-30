@@ -22,28 +22,23 @@ struct FlatEquivalentDeltaBanner: View {
         self.action = action
     }
 
-    private var actualTimeText: String {
-        RunLabFormatting.formatDuration(seconds: result.actualDurationSeconds)
+    private var actualSpeed: Double {
+        result.actualDurationSeconds > 0 ? result.actualDistanceMeters / result.actualDurationSeconds : 0
     }
 
-    private var flatTimeText: String {
-        RunLabFormatting.formatDuration(seconds: result.estimatedFlatDurationSeconds)
+    private var flatSpeed: Double { result.equivalentFlatSpeedMetersPerSecond }
+
+    private func paceText(_ speed: Double) -> String {
+        RunLabFormatting.formatPace(metersPerSecond: speed, units: units)
+            .replacingOccurrences(of: units.paceUnitShort, with: " \(units.paceUnitShort)")
     }
 
     private var deltaText: String {
-        let delta = result.timeDeltaSeconds
-        guard abs(delta) >= 0.5 else { return "Flat run" }
-        let duration = RunLabFormatting.formatDuration(seconds: abs(delta))
-        return delta < 0 ? "\(duration) faster on flat" : "\(duration) slower on flat"
-    }
-
-    private var deltaColor: Color {
-        if result.timeDeltaSeconds <= -0.5 {
-            return RunLabTheme.positiveDelta
-        } else if result.timeDeltaSeconds >= 0.5 {
-            return RunLabTheme.warning
-        }
-        return .secondary
+        guard actualSpeed > 0.1, flatSpeed > 0.1 else { return "—" }
+        let unitMeters = units == .imperial ? RunLabFormatting.metersPerMile : 1000.0
+        let delta = (unitMeters / flatSpeed - unitMeters / actualSpeed).rounded()
+        let duration = delta == 0 ? "0:00" : RunLabFormatting.formatSignedDurationDelta(seconds: delta)
+        return "\(duration) \(units.paceUnitShort)"
     }
 
     private var elevationText: String {
@@ -54,28 +49,15 @@ struct FlatEquivalentDeltaBanner: View {
         RunLabFormatting.formatGrade(percent: result.averageInclinePercent)
     }
 
-    private var distanceText: String {
-        RunLabFormatting.formatDistance(meters: result.actualDistanceMeters, units: units)
-    }
-
-    private var flatPaceText: String {
-        RunLabFormatting.formatPace(
-            metersPerSecond: result.equivalentFlatSpeedMetersPerSecond,
-            units: units
-        )
-    }
-
     private var combinedAccessibilityLabel: String {
         var parts = [
-            "Flat-Equivalent Time comparison",
-            "Actual time \(actualTimeText) over \(distanceText) at \(averageGradeText) average grade",
-            "Estimated flat-equivalent time \(flatTimeText) at \(flatPaceText)",
-            deltaText,
-            "Equivalent elevation gain \(elevationText)",
-            "Source: \(MeasurementProvenance.experimentalEstimate.displayName)"
+            "Estimated flat-adjusted pace \(paceText(flatSpeed))",
+            "Actual pace \(paceText(actualSpeed)) at \(averageGradeText) average grade",
+            "Pace difference \(deltaText)",
+            "Equivalent elevation gain \(elevationText)"
         ]
         if quality.showsWarningPill {
-            parts.append("Quality: \(quality.displayLabel)")
+            parts.append(quality.displayLabel)
         }
         return parts.joined(separator: ". ")
     }
@@ -90,7 +72,7 @@ struct FlatEquivalentDeltaBanner: View {
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(combinedAccessibilityLabel)
             .accessibilityAddTraits(.isButton)
-            .accessibilityHint("Opens flat-equivalent analysis details.")
+            .accessibilityHint("Opens flat-adjusted pace details.")
         } else {
             bannerContent
                 .accessibilityElement(children: .ignore)
@@ -101,29 +83,17 @@ struct FlatEquivalentDeltaBanner: View {
     private var bannerContent: some View {
         VStack(alignment: .leading, spacing: RunLabSpacing.md) {
             ViewThatFits(in: .horizontal) {
-                HStack(spacing: RunLabSpacing.md) {
-                    actualColumn
+                HStack(spacing: RunLabSpacing.sm) {
+                    paceSummary
                     Spacer(minLength: 0)
-                    Image(systemName: "arrow.right").foregroundStyle(.secondary)
-                    Spacer(minLength: 0)
-                    flatColumn
+                    VStack(alignment: .trailing, spacing: RunLabSpacing.xs) {
+                        deltaPill
+                        climb
+                    }
                 }
                 VStack(alignment: .leading, spacing: RunLabSpacing.sm) {
-                    actualColumn
-                    flatColumn
-                }
-            }
-
-            Divider()
-
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: RunLabSpacing.sm) {
-                    summary
-                    Spacer(minLength: 0)
-                    climb
-                }
-                VStack(alignment: .leading, spacing: RunLabSpacing.xs) {
-                    summary
+                    paceSummary
+                    deltaPill
                     climb
                 }
             }
@@ -138,27 +108,25 @@ struct FlatEquivalentDeltaBanner: View {
         .runLabSurface()
     }
 
-    private var actualColumn: some View {
-        time("Actual", duration: actualTimeText)
-    }
-
-    private var flatColumn: some View {
-        time("Estimated Flat", duration: flatTimeText)
-    }
-
-    private func time(_ title: String, duration: String) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(title).font(.subheadline).foregroundStyle(.secondary)
-            Text(duration)
+    private var paceSummary: some View {
+        VStack(alignment: .leading, spacing: RunLabSpacing.xs) {
+            Text("Flat-Adjusted Pace").font(.subheadline.weight(.medium))
+            Text(paceText(flatSpeed))
                 .font(.title2.bold().monospacedDigit())
                 .fontDesign(.rounded)
+            Text("vs \(paceText(actualSpeed)) actual · \(averageGradeText) avg")
+                .font(.caption.monospacedDigit())
+                .foregroundStyle(.secondary)
         }
     }
 
-    private var summary: some View {
+    private var deltaPill: some View {
         Text(deltaText)
             .font(.footnote.bold().monospacedDigit())
-            .foregroundStyle(deltaColor)
+            .foregroundStyle(RunLabTheme.positiveDelta)
+            .padding(.horizontal, RunLabSpacing.sm)
+            .padding(.vertical, RunLabSpacing.xs)
+            .background(RunLabTheme.positiveDelta.opacity(0.12), in: Capsule())
     }
 
     private var climb: some View {

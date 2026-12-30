@@ -94,13 +94,13 @@ struct OverviewTabView: View {
                 Image(systemName: "plus")
             }
             .accessibilityLabel("Add workout")
-            .accessibilityHint("Connect a Bluetooth treadmill or log a manual console run.")
+            .accessibilityHint("Connect a treadmill or log a run.")
 
             Button(action: onOpenSettings) {
                 Image(systemName: "gearshape")
             }
             .accessibilityLabel("Settings")
-            .accessibilityHint("Opens units, profile, Apple Health, and export settings.")
+            .accessibilityHint("Opens app settings.")
         }
     }
 
@@ -112,7 +112,7 @@ struct OverviewTabView: View {
             ContentUnavailableView {
                 Label("No Indoor Runs Found", systemImage: "figure.run")
             } description: {
-                Text("Record an indoor run on Apple Watch, connect a treadmill, or verify permissions in Health → Sharing → Apps → RunLab.")
+                Text("Record an indoor run on Apple Watch or check Apple Health access.")
             } actions: {
                 VStack(spacing: RunLabSpacing.sm) {
                     Button {
@@ -124,12 +124,20 @@ struct OverviewTabView: View {
                                     .controlSize(.small)
                                     .tint(RunLabTheme.onTint)
                             }
-                            Text(appStore.isSyncingHealth ? "Checking…" : "Check Again")
+                            Text(appStore.isSyncingHealth ? "Refreshing…" : "Refresh")
                         }
                         .frame(maxWidth: .infinity)
                     }
                     .buttonStyle(RunLabPrimaryButtonStyle())
                     .disabled(appStore.isSyncingHealth)
+
+                    Button {
+                        RunLabTheme.openAppleHealth()
+                    } label: {
+                        Label("Open Apple Health", systemImage: "heart.fill")
+                            .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(RunLabSecondaryButtonStyle())
 
                     Button(action: onOpenCapture) {
                         Label("Connect Treadmill", systemImage: "dot.radiowaves.left.and.right")
@@ -150,7 +158,7 @@ struct OverviewTabView: View {
             ContentUnavailableView {
                 Label("No Indoor Runs Yet", systemImage: "figure.run")
             } description: {
-                Text("Connect a Bluetooth treadmill or log a run manually.")
+                Text("Connect a treadmill or log a run manually.")
             } actions: {
                 VStack(spacing: RunLabSpacing.sm) {
                     Button(action: onOpenCapture) {
@@ -194,7 +202,7 @@ struct OverviewTabView: View {
         let analysis = appStore.analysis(for: session.id)
 
         return VStack(alignment: .leading, spacing: RunLabSpacing.sm) {
-            sectionHeading("Latest Run")
+            sectionHeading("Latest")
 
             NavigationLink(value: session.id) {
                 VStack(alignment: .leading, spacing: RunLabSpacing.md) {
@@ -265,36 +273,53 @@ struct OverviewTabView: View {
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(latestRunAccessibilityLabel(session: session, analysis: analysis))
             .accessibilityAddTraits(.isButton)
-            .accessibilityHint("Opens full workout telemetry and charts.")
+            .accessibilityHint("Opens workout details.")
         }
     }
 
     private func flatEquivalentFooter(result: FlatEquivalentResult) -> some View {
-        let flatTime = RunLabFormatting.formatDuration(seconds: result.estimatedFlatDurationSeconds)
-        let deltaText = abs(result.timeDeltaSeconds) < 0.5
-            ? "0:00"
-            : RunLabFormatting.formatSignedDurationDelta(seconds: result.timeDeltaSeconds)
-        let deltaColor: Color = result.timeDeltaSeconds <= -0.5
-            ? RunLabTheme.positiveDelta
-            : (result.timeDeltaSeconds >= 0.5 ? RunLabTheme.warning : .secondary)
-        let elevation = RunLabFormatting.formatElevation(meters: result.equivalentElevationGainMeters, units: units)
+        let flatPace = RunLabFormatting.formatPace(
+            metersPerSecond: result.equivalentFlatSpeedMetersPerSecond,
+            units: units
+        )
+        let paceDeltaSeconds = flatPaceDeltaSeconds(for: result)
+        let deltaText = paceDeltaSeconds.map { formatPaceDelta($0) }
+        let deltaColor: Color = {
+            guard let delta = paceDeltaSeconds else { return .secondary }
+            if delta <= -0.5 { return RunLabTheme.positiveDelta }
+            if delta >= 0.5 { return RunLabTheme.warning }
+            return .secondary
+        }()
+        let elevation = RunLabFormatting.formatElevation(
+            meters: result.equivalentElevationGainMeters,
+            units: units
+        )
 
         return adaptiveRow {
             HStack(spacing: RunLabSpacing.sm) {
-                Text("Est. flat: \(flatTime)")
-                    .font(.subheadline.weight(.medium))
-                    .fontDesign(.rounded)
-                    .monospacedDigit()
-                    .foregroundStyle(.primary)
+                HStack(spacing: 5) {
+                    Text("Flat-adj. pace")
+                        .foregroundStyle(.secondary)
+                    Text(flatPace)
+                        .foregroundStyle(.primary)
+                }
+                .font(.subheadline.weight(.medium))
+                .fontDesign(.rounded)
+                .monospacedDigit()
+                .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
+                .minimumScaleFactor(0.85)
 
-                Text(deltaText)
-                    .font(.caption.weight(.bold))
-                    .fontDesign(.rounded)
-                    .monospacedDigit()
-                    .foregroundStyle(deltaColor)
-                    .padding(.horizontal, RunLabSpacing.sm)
-                    .padding(.vertical, 2)
-                    .background(deltaColor.opacity(0.14), in: Capsule())
+                if let deltaText {
+                    Text(deltaText)
+                        .font(.caption.weight(.bold))
+                        .fontDesign(.rounded)
+                        .monospacedDigit()
+                        .foregroundStyle(deltaColor)
+                        .padding(.horizontal, RunLabSpacing.sm)
+                        .padding(.vertical, 2)
+                        .background(deltaColor.opacity(0.14), in: Capsule())
+                        .fixedSize()
+                }
             }
 
             if !dynamicTypeSize.isAccessibilitySize {
@@ -306,6 +331,7 @@ struct OverviewTabView: View {
                 .fontDesign(.rounded)
                 .monospacedDigit()
                 .foregroundStyle(.secondary)
+                .fixedSize()
         }
     }
 
@@ -340,29 +366,39 @@ struct OverviewTabView: View {
 
     // MARK: - Fitness Bento Row
 
-    private var showsVO2MaxCard: Bool {
-        switch appStore.longitudinalVO2Max {
-        case .available:
-            true
-        case .unavailable:
-            appStore.activeProfile.resolvedMaxHeartRate() == nil
+    private var resolvedVO2Max: ResolvedVO2Max? {
+        if let longitudinal = appStore.longitudinalVO2Max.value {
+            return ResolvedVO2Max(estimate: longitudinal, isSingleRunFallback: false)
         }
+        guard appStore.activeProfile.resolvedMaxHeartRate() != nil else { return nil }
+        for session in appStore.activeSessions.prefix(10) {
+            if let single = VO2MaxEstimator.estimateSingleRun(
+                session: session,
+                profile: appStore.activeProfile
+            ).value {
+                return ResolvedVO2Max(estimate: single, isSingleRunFallback: true)
+            }
+        }
+        return nil
     }
 
     private var fitnessSection: some View {
-        VStack(alignment: .leading, spacing: RunLabSpacing.sm) {
+        let vo2Max = resolvedVO2Max
+        let showsVO2MaxCard = vo2Max != nil || appStore.activeProfile.resolvedMaxHeartRate() == nil
+
+        return VStack(alignment: .leading, spacing: RunLabSpacing.sm) {
             sectionHeading("Fitness")
 
             if showsVO2MaxCard {
                 if dynamicTypeSize.isAccessibilitySize {
                     VStack(spacing: RunLabSpacing.md) {
-                        vo2MaxBentoCard
+                        vo2MaxBentoCard(resolved: vo2Max)
                         volumeBentoCard(fullWidth: false)
                     }
                 } else {
                     Grid(horizontalSpacing: RunLabSpacing.md, verticalSpacing: RunLabSpacing.md) {
                         GridRow {
-                            vo2MaxBentoCard
+                            vo2MaxBentoCard(resolved: vo2Max)
                                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                             volumeBentoCard(fullWidth: false)
                                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -376,10 +412,23 @@ struct OverviewTabView: View {
     }
 
     @ViewBuilder
-    private var vo2MaxBentoCard: some View {
-        switch appStore.longitudinalVO2Max {
-        case .available(let estimate, _, _, _, _):
+    private func vo2MaxBentoCard(resolved: ResolvedVO2Max?) -> some View {
+        if let resolved {
+            let estimate = resolved.estimate
             let range = String(format: "%.0f–%.0f", estimate.lowerBoundMLKgMin, estimate.upperBoundMLKgMin)
+            let footnote: String = {
+                if estimate.isTeenExploratory && resolved.isSingleRunFallback {
+                    return "\(range) · 1 run · <18"
+                }
+                if estimate.isTeenExploratory {
+                    return "\(range) · Under 18"
+                }
+                if resolved.isSingleRunFallback {
+                    return "\(range) · 1 run"
+                }
+                return "\(range) range"
+            }()
+
             VStack(alignment: .leading, spacing: RunLabSpacing.xs) {
                 HStack(spacing: 6) {
                     Image(systemName: "waveform.path.ecg")
@@ -405,7 +454,7 @@ struct OverviewTabView: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
 
-                Text(estimate.isTeenExploratory ? "\(range) · Under 18" : "\(range) range")
+                Text(footnote)
                     .font(.caption.weight(.medium))
                     .fontDesign(.rounded)
                     .monospacedDigit()
@@ -416,7 +465,7 @@ struct OverviewTabView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             .runLabSurface()
             .accessibilityElement(children: .combine)
-        case .unavailable:
+        } else {
             VStack(alignment: .leading, spacing: RunLabSpacing.sm) {
                 HStack(spacing: 6) {
                     Image(systemName: "waveform.path.ecg")
@@ -449,7 +498,7 @@ struct OverviewTabView: View {
                     .background(RunLabTheme.tint.opacity(0.14), in: Capsule())
                 }
                 .buttonStyle(.plain)
-                .accessibilityHint("Opens Settings to enter age for VO₂ Max estimates.")
+                .accessibilityHint("Opens Settings to set age.")
             }
             .padding(RunLabSpacing.lg)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -512,14 +561,14 @@ struct OverviewTabView: View {
         .accessibilityElement(children: .combine)
     }
 
-    // MARK: - Race Estimates
+    // MARK: - Race Times
 
     @ViewBuilder
     private var racePredictionsSection: some View {
         if case .available(let predictionSet, _, let quality, _, _) = appStore.racePredictions {
             VStack(alignment: .leading, spacing: RunLabSpacing.sm) {
                 HStack(alignment: .center, spacing: RunLabSpacing.sm) {
-                    sectionHeading("Race Estimates")
+                    sectionHeading("Race Times")
 
                     Spacer(minLength: RunLabSpacing.xs)
 
@@ -538,7 +587,7 @@ struct OverviewTabView: View {
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    .accessibilityHint("Opens finish time ranges and the anchor run.")
+                    .accessibilityHint("Shows time ranges and anchor run.")
                 }
 
                 Button {
@@ -553,7 +602,7 @@ struct OverviewTabView: View {
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(racePredictionsAccessibilityLabel(predictionSet: predictionSet, quality: quality))
                 .accessibilityAddTraits(.isButton)
-                .accessibilityHint("Opens finish time ranges and the anchor run.")
+                .accessibilityHint("Shows time ranges and anchor run.")
             }
         }
     }
@@ -708,6 +757,20 @@ struct OverviewTabView: View {
             : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: RunLabSpacing.sm))
     }
 
+    private func flatPaceDeltaSeconds(for result: FlatEquivalentResult) -> TimeInterval? {
+        guard result.actualDistanceMeters > 0, result.equivalentFlatSpeedMetersPerSecond > 0.1 else {
+            return nil
+        }
+        let unitMeters = units == .imperial ? RunLabFormatting.metersPerMile : 1000.0
+        return result.timeDeltaSeconds / (result.actualDistanceMeters / unitMeters)
+    }
+
+    private func formatPaceDelta(_ seconds: TimeInterval) -> String {
+        abs(seconds) < 0.5
+            ? "0:00\(units.paceUnitShort)"
+            : "\(RunLabFormatting.formatSignedDurationDelta(seconds: seconds))\(units.paceUnitShort)"
+    }
+
     private func pace(for session: MatchedRunSession, analysis: WorkoutAnalysisSnapshot?) -> String? {
         if let speed = analysis?.averageSpeedMetersPerSecond, speed > 0.1 {
             return RunLabFormatting.formatPace(metersPerSecond: speed, units: units)
@@ -771,12 +834,17 @@ struct OverviewTabView: View {
             parts.append(String(format: "Average heart rate %.0f beats per minute", hr))
         }
         if case .available(let result, _, let quality, _, _)? = analysis?.flatEquivalent {
-            let flatTime = RunLabFormatting.formatDuration(seconds: result.estimatedFlatDurationSeconds)
-            let delta = abs(result.timeDeltaSeconds) < 0.5
-                ? "0:00"
-                : RunLabFormatting.formatSignedDurationDelta(seconds: result.timeDeltaSeconds)
+            let flatPace = RunLabFormatting.formatPace(
+                metersPerSecond: result.equivalentFlatSpeedMetersPerSecond,
+                units: units
+            )
+            let delta = flatPaceDeltaSeconds(for: result).map { formatPaceDelta($0) }
             let elevation = RunLabFormatting.formatElevation(meters: result.equivalentElevationGainMeters, units: units)
-            parts.append("Estimated flat-equivalent time \(flatTime), delta \(delta), equivalent climb plus \(elevation)")
+            if let delta {
+                parts.append("Flat-adjusted pace \(flatPace), delta \(delta), climb plus \(elevation)")
+            } else {
+                parts.append("Flat-adjusted pace \(flatPace), climb plus \(elevation)")
+            }
             if quality.showsWarningPill {
                 parts.append("Quality: \(quality.displayLabel)")
             }
@@ -795,14 +863,14 @@ struct OverviewTabView: View {
             return "\(prediction.distance.displayName) \(predicted), range \(optimistic) to \(conservative)"
         }
         var parts: [String] = [
-            "Race estimates",
+            "Race times",
             items.joined(separator: ". "),
             "Source: \(MeasurementProvenance.experimentalEstimate.displayName)"
         ]
         if quality.showsWarningPill {
             parts.append("Quality: \(quality.displayLabel)")
         }
-        parts.append("Inspect anchor and uncertainty bands.")
+        parts.append("Inspect anchor run and time ranges.")
         return parts.joined(separator: ". ")
     }
 
@@ -828,6 +896,11 @@ struct OverviewTabView: View {
         }
         return parts.joined(separator: ". ")
     }
+}
+
+private struct ResolvedVO2Max {
+    let estimate: VO2MaxEstimate
+    let isSingleRunFallback: Bool
 }
 
 private struct InspectedRacePrediction: Identifiable {

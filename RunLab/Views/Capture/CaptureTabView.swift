@@ -15,7 +15,7 @@ extension BLEConnectionState {
 
     var captureStatus: String {
         switch self {
-        case .idle: "Ready to Scan"
+        case .idle: "Ready"
         case .scanning: "Scanning…"
         case .connecting: "Connecting…"
         case .connected: "Connected"
@@ -113,7 +113,7 @@ struct CaptureTabView: View {
                 BLEProbeSheet(captureVM: captureVM, units: units)
             }
             .confirmationDialog(
-                "End Treadmill Run?",
+                "End Run?",
                 isPresented: $showingEndConfirmation,
                 titleVisibility: .visible
             ) {
@@ -127,7 +127,7 @@ struct CaptureTabView: View {
                 }
                 Button("Cancel", role: .cancel) {}
             } message: {
-                Text("Stops recording and saves this session to RunLab.")
+                Text("Saves this run to RunLab.")
             }
             .onAppear {
                 updateIdleTimer()
@@ -168,7 +168,7 @@ struct CaptureTabView: View {
                             .foregroundStyle(.primary)
 
                         HStack(spacing: RunLabSpacing.xs) {
-                            Text(captureVM.isReplayMode ? "Synthetic Replay" : state.captureStatus)
+                            Text(captureVM.isReplayMode ? "Replay" : state.captureStatus)
                                 .font(.subheadline)
                                 .foregroundStyle(.secondary)
 
@@ -222,8 +222,8 @@ struct CaptureTabView: View {
 
                 if captureVM.discoveredDevices.isEmpty {
                     Text(state == .scanning
-                         ? "Looking for nearby Bluetooth treadmills…"
-                         : "Tap Scan to find a Bluetooth FTMS treadmill nearby.")
+                         ? "Searching for treadmills…"
+                         : "Tap Scan to find a nearby treadmill.")
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -241,7 +241,7 @@ struct CaptureTabView: View {
 
                 Divider()
 
-                Toggle("Include all Bluetooth devices", isOn: $captureVM.includeAllBluetoothDevices)
+                Toggle("Show all devices", isOn: $captureVM.includeAllBluetoothDevices)
                     .font(.footnote)
                     .foregroundStyle(.secondary)
                     .frame(minHeight: 44)
@@ -323,7 +323,7 @@ struct CaptureTabView: View {
             }
 
             if captureVM.isSignalStale {
-                Label("Stale signal · Showing last readings", systemImage: "exclamationmark.triangle")
+                Label("Signal paused · Last readings shown", systemImage: "exclamationmark.triangle")
                     .font(.footnote)
                     .foregroundStyle(RunLabTheme.warning)
             }
@@ -357,7 +357,7 @@ struct CaptureTabView: View {
                     .minimumScaleFactor(0.65)
             }
             .frame(maxWidth: .infinity)
-            .padding(.vertical, RunLabSpacing.lg)
+            .padding(.vertical, RunLabSpacing.xl)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("Elapsed Time, \(liveStatusLabel)")
             .accessibilityValue(RunLabFormatting.formatDuration(seconds: captureVM.elapsedSeconds))
@@ -489,7 +489,7 @@ struct CaptureTabView: View {
                 } else if let pendingRecord {
                     SyncStatusBanner(
                         tone: .error,
-                        message: "Recording hasn’t been saved",
+                        message: "Couldn’t save run",
                         detail: saveError,
                         actionTitle: "Retry Save",
                         action: { Task { await save(pendingRecord) } }
@@ -544,7 +544,7 @@ struct CaptureTabView: View {
                     .disabled(captureVM.isSignalStale)
 
                     if captureVM.isSignalStale {
-                        Text("Waiting for fresh treadmill signal")
+                        Text("Signal paused")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
@@ -579,7 +579,7 @@ struct CaptureTabView: View {
 
     private var activeStatusText: String {
         if captureVM.isReplayMode {
-            return "Synthetic Replay"
+            return "Replay"
         }
         if captureVM.isRecording {
             return captureVM.isPaused ? "Paused" : "Recording"
@@ -646,11 +646,11 @@ struct CaptureTabView: View {
         guard !captureVM.isReplayMode else { return nil }
         switch state {
         case .poweredOff:
-            return "Turn on Bluetooth in Settings or Control Center to scan for treadmills."
+            return "Turn on Bluetooth to scan for treadmills."
         case .unauthorized:
-            return "Bluetooth access is required to discover nearby treadmills."
+            return "Allow Bluetooth access in Settings to find treadmills."
         case .unsupported:
-            return "This device does not support Bluetooth treadmill connections."
+            return "Bluetooth isn’t available on this device."
         case .disconnected(let reason?):
             return reason
         default:

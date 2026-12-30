@@ -1,6 +1,9 @@
 import Charts
 import RunLabCore
 import SwiftUI
+#if canImport(UIKit)
+import UIKit
+#endif
 
 private struct TelemetryTrack {
     struct Sample: Identifiable {
@@ -14,7 +17,12 @@ private struct TelemetryTrack {
     let samples: [Sample]
     let range: ClosedRange<Double>?
 
-    init(_ trace: [SynchronizedTracePoint], smooth: Bool = false, value: (SynchronizedTracePoint) -> Double?) {
+    init(
+        _ trace: [SynchronizedTracePoint],
+        smooth: Bool = false,
+        minimumGapSeconds: Double = 10,
+        value: (SynchronizedTracePoint) -> Double?
+    ) {
         var edges = Set<Int>()
         var segments = Array(repeating: 0, count: trace.count)
         var rawValues = Array<Double?>(repeating: nil, count: trace.count)
@@ -27,15 +35,20 @@ private struct TelemetryTrack {
 
         for (index, point) in trace.enumerated() {
             guard !point.isGap, let y = value(point), y.isFinite else {
-                if let previous { edges.insert(previous) }
-                if !currentIndices.isEmpty {
-                    segmentIndices.append(currentIndices)
-                    currentIndices = []
-                }
-                previous = nil
                 continue
             }
-            if previous == nil {
+            if let prev = previous {
+                let dt = point.elapsedSeconds - trace[prev].elapsedSeconds
+                if dt >= minimumGapSeconds {
+                    edges.insert(prev)
+                    if !currentIndices.isEmpty {
+                        segmentIndices.append(currentIndices)
+                        currentIndices = []
+                    }
+                    segment += 1
+                    edges.insert(index)
+                }
+            } else {
                 segment += 1
                 edges.insert(index)
             }
@@ -155,6 +168,7 @@ struct SynchronizedChartsView: View {
     private let averageVO2: Double?
 
     @State private var scrubbedSecond: Double?
+    @State private var isPinnedByTap = false
     @State private var showOxygen = false
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -202,7 +216,7 @@ struct SynchronizedChartsView: View {
             }
         }
         if let start { bands.append(start...maximum) }
-        gaps = bands
+        gaps = bands.filter { $0.upperBound - $0.lowerBound >= 10 }
 
         averageHR = hrCount > 0 ? hrSum / Double(hrCount) : nil
         averageSpeedMPS = spdCount > 0 ? spdSum / Double(spdCount) : nil
@@ -222,15 +236,6 @@ struct SynchronizedChartsView: View {
             return [0, end / 2.0, end]
         }
         return [0, mid1, mid2, end]
-    }
-
-    private var scrubSliderBinding: Binding<Double> {
-        Binding(
-            get: { scrubbedSecond ?? 0 },
-            set: { newValue in
-                scrubbedSecond = min(end, max(0, newValue))
-            }
-        )
     }
 
     private func nearestTracePoint(to target: Double) -> SynchronizedTracePoint? {
@@ -292,7 +297,6 @@ struct SynchronizedChartsView: View {
 
         VStack(alignment: .leading, spacing: RunLabSpacing.md) {
             readoutHeader
-            scrubBar
             Divider()
 
             if heart.range != nil {
@@ -335,7 +339,7 @@ struct SynchronizedChartsView: View {
             if grade.range != nil {
                 track(
                     grade,
-                    "Incline",
+                    "Grade",
                     RunLabTheme.incline,
                     unit: "%",
                     height: 88,
@@ -356,6 +360,9 @@ struct SynchronizedChartsView: View {
         .monospacedDigit()
         .padding(RunLabSpacing.lg)
         .runLabSurface()
+        .sensoryFeedback(.selection, trigger: scrubbedSecond != nil) { _, isActive in
+            isActive
+        }
     }
 
     private func vo2Section(showTimeAxis: Bool) -> some View {
@@ -429,7 +436,7 @@ struct SynchronizedChartsView: View {
         let inclineValue = isScrubbing ? point?.inclinePercent : averageIncline
         let vo2Value = isScrubbing ? point?.estimatedVO2MLKgMin : averageVO2
 
-        return VStack(alignment: .leading, spacing: RunLabSpacing.sm) {
+        return VStack(alignment: .leading, spacing: RunLabSpacing.xs) {
             HStack(alignment: .center, spacing: RunLabSpacing.sm) {
                 if let point {
                     Text(RunLabFormatting.formatDuration(seconds: point.elapsedSeconds))
@@ -438,56 +445,55 @@ struct SynchronizedChartsView: View {
                         .foregroundStyle(.primary)
                         .accessibilityLabel("Elapsed \(Duration.seconds(point.elapsedSeconds).formatted(.units()))")
                     if point.isGap {
-                        Text("Gap")
+                        Text("No signal")
                             .font(.caption2.weight(.semibold))
                             .foregroundStyle(RunLabTheme.warning)
                             .padding(.horizontal, 6)
                             .padding(.vertical, 2)
                             .background(RunLabTheme.warning.opacity(0.14), in: Capsule())
                     }
+                    Spacer(minLength: 0)
+                    if isPinnedByTap {
+                        Button {
+                            scrubbedSecond = nil
+                            isPinnedByTap = false
+                        } label: {
+                            Image(systemName: "xmark.circle.fill")
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Clear selection")
+                    }
                 } else {
-                    Text("Avg")
-                        .font(.caption.weight(.bold))
-                        .fontDesign(.rounded)
-                        .foregroundStyle(.secondary)
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 3)
-                        .background(RunLabTheme.surfaceInset, in: Capsule())
-                        .accessibilityLabel("Workout averages")
+                    Text("Tap or hold chart")
+                        .font(.caption)
+                        .foregroundStyle(.tertiary)
+                    Spacer(minLength: 0)
                 }
-
-                Spacer(minLength: RunLabSpacing.xs)
-
-                Button {
-                    scrubbedSecond = nil
-                } label: {
-                    Text("Reset")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(RunLabTheme.tint)
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 4)
-                        .background(RunLabTheme.tint.opacity(0.12), in: Capsule())
-                }
-                .buttonStyle(.plain)
-                .frame(minHeight: 30)
-                .contentShape(Capsule())
-                .opacity(isScrubbing ? 1 : 0)
-                .disabled(!isScrubbing)
-                .accessibilityHidden(!isScrubbing)
-                .accessibilityLabel("Reset scrubber")
             }
-            .frame(minHeight: 30)
+            .frame(minHeight: 20)
 
+            let visibleCount = (heart.range != nil ? 1 : 0)
+                + (speed.range != nil ? 1 : 0)
+                + (grade.range != nil ? 1 : 0)
+                + (oxygen.range != nil ? 1 : 0)
             let columns = Array(
                 repeating: GridItem(.flexible(), spacing: RunLabSpacing.sm, alignment: .leading),
-                count: typeSize.isAccessibilitySize ? 2 : (oxygen.range != nil ? 4 : 3)
+                count: max(1, typeSize.isAccessibilitySize ? min(2, visibleCount) : visibleCount)
             )
             LazyVGrid(columns: columns, alignment: .leading, spacing: RunLabSpacing.xs) {
-                numericReading("HR", hrValue, "bpm", RunLabTheme.heartRate, "Heart rate", decimals: 0)
-                paceReading("Pace", speedValueMPS, RunLabTheme.speed)
-                numericReading("Incline", inclineValue, "%", RunLabTheme.incline, "Incline", decimals: 1)
+                if heart.range != nil {
+                    numericReading(isScrubbing ? "HR" : "Avg HR", hrValue, "bpm", RunLabTheme.heartRate, "Heart rate", decimals: 0)
+                }
+                if speed.range != nil {
+                    paceReading(isScrubbing ? "Pace" : "Avg Pace", speedValueMPS, RunLabTheme.speed)
+                }
+                if grade.range != nil {
+                    numericReading("Grade", inclineValue, "%", RunLabTheme.incline, "Grade", decimals: 1)
+                }
                 if oxygen.range != nil {
-                    numericReading("VO₂", vo2Value, "mL/kg/min", RunLabTheme.vo2, "Estimated VO₂", decimals: 1)
+                    numericReading(isScrubbing ? "VO₂" : "Avg VO₂", vo2Value, "mL/kg/min", RunLabTheme.vo2, "VO₂ demand", decimals: 1)
                 }
             }
             .accessibilityElement(children: .combine)
@@ -497,35 +503,6 @@ struct SynchronizedChartsView: View {
                 scrubbedSecond = min(end, max(0, base + step))
             }
         }
-    }
-
-    private var scrubBar: some View {
-        HStack(spacing: RunLabSpacing.sm) {
-            Text("0:00")
-                .font(.caption2.weight(.medium))
-                .fontDesign(.rounded)
-                .foregroundStyle(.secondary)
-                .accessibilityHidden(true)
-
-            Slider(value: scrubSliderBinding, in: 0...end)
-                .tint(RunLabTheme.tint)
-                .accessibilityLabel("Timeline scrubber")
-                .accessibilityValue(
-                    scrubbedSecond.map { Duration.seconds($0).formatted(.units()) } ?? "Averages"
-                )
-
-            Text(RunLabFormatting.formatDuration(seconds: end))
-                .font(.caption2.weight(.medium))
-                .fontDesign(.rounded)
-                .foregroundStyle(.secondary)
-                .accessibilityHidden(true)
-        }
-        .padding(.horizontal, RunLabSpacing.sm)
-        .padding(.vertical, 6)
-        .background(
-            RunLabTheme.surfaceInset.opacity(0.65),
-            in: RoundedRectangle(cornerRadius: RunLabRadius.compact, style: .continuous)
-        )
     }
 
     private func numericReading(
@@ -781,8 +758,153 @@ struct SynchronizedChartsView: View {
             }
         }
         .chartLegend(.hidden)
+        .chartOverlay { proxy in
+            GeometryReader { geo in
+                #if canImport(UIKit)
+                HoldScrubOverlay(
+                    onTap: { locationX in
+                        guard let plotFrame = proxy.plotFrame else { return }
+                        let x = locationX - geo[plotFrame].origin.x
+                        if let second = proxy.value(atX: x, as: Double.self) {
+                            let clamped = min(end, max(0, second))
+                            if isPinnedByTap, let current = scrubbedSecond, abs(current - clamped) < max(2, end * 0.03) {
+                                scrubbedSecond = nil
+                                isPinnedByTap = false
+                            } else {
+                                scrubbedSecond = clamped
+                                isPinnedByTap = true
+                            }
+                        }
+                    },
+                    onScrub: { locationX in
+                        guard let plotFrame = proxy.plotFrame else { return }
+                        let x = locationX - geo[plotFrame].origin.x
+                        if let second = proxy.value(atX: x, as: Double.self) {
+                            isPinnedByTap = false
+                            scrubbedSecond = min(end, max(0, second))
+                        }
+                    },
+                    onEnd: {
+                        if !isPinnedByTap {
+                            scrubbedSecond = nil
+                        }
+                    }
+                )
+                #else
+                Color.clear
+                    .contentShape(Rectangle())
+                    .onTapGesture { location in
+                        guard let plotFrame = proxy.plotFrame else { return }
+                        let x = location.x - geo[plotFrame].origin.x
+                        if let second = proxy.value(atX: x, as: Double.self) {
+                            let clamped = min(end, max(0, second))
+                            if isPinnedByTap, let current = scrubbedSecond, abs(current - clamped) < max(2, end * 0.03) {
+                                scrubbedSecond = nil
+                                isPinnedByTap = false
+                            } else {
+                                scrubbedSecond = clamped
+                                isPinnedByTap = true
+                            }
+                        }
+                    }
+                    .gesture(
+                        LongPressGesture(minimumDuration: 0.14)
+                            .sequenced(before: DragGesture(minimumDistance: 0, coordinateSpace: .local))
+                            .onChanged { value in
+                                guard case let .second(true, drag) = value,
+                                      let location = drag?.location,
+                                      let plotFrame = proxy.plotFrame else { return }
+                                let originX = geo[plotFrame].origin.x
+                                let x = location.x - originX
+                                if let second = proxy.value(atX: x, as: Double.self) {
+                                    isPinnedByTap = false
+                                    scrubbedSecond = min(end, max(0, second))
+                                }
+                            }
+                            .onEnded { _ in
+                                if !isPinnedByTap {
+                                    scrubbedSecond = nil
+                                }
+                            }
+                    )
+                #endif
+            }
+        }
         .frame(height: height)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(summaryLabel)
     }
 }
+
+#if canImport(UIKit)
+private struct HoldScrubOverlay: UIViewRepresentable {
+    let onTap: (CGFloat) -> Void
+    let onScrub: (CGFloat) -> Void
+    let onEnd: () -> Void
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(onTap: onTap, onScrub: onScrub, onEnd: onEnd)
+    }
+
+    func makeUIView(context: Context) -> UIView {
+        let view = UIView()
+        view.backgroundColor = .clear
+        let tap = UITapGestureRecognizer(
+            target: context.coordinator,
+            action: #selector(Coordinator.handleTap(_:))
+        )
+        tap.cancelsTouchesInView = false
+        let press = UILongPressGestureRecognizer(
+            target: context.coordinator,
+            action: #selector(Coordinator.handlePress(_:))
+        )
+        press.minimumPressDuration = 0.14
+        press.allowableMovement = 10
+        press.cancelsTouchesInView = false
+        tap.require(toFail: press)
+        view.addGestureRecognizer(press)
+        view.addGestureRecognizer(tap)
+        return view
+    }
+
+    func updateUIView(_ uiView: UIView, context: Context) {
+        context.coordinator.onTap = onTap
+        context.coordinator.onScrub = onScrub
+        context.coordinator.onEnd = onEnd
+    }
+
+    @MainActor
+    final class Coordinator: NSObject {
+        var onTap: (CGFloat) -> Void
+        var onScrub: (CGFloat) -> Void
+        var onEnd: () -> Void
+
+        init(
+            onTap: @escaping (CGFloat) -> Void,
+            onScrub: @escaping (CGFloat) -> Void,
+            onEnd: @escaping () -> Void
+        ) {
+            self.onTap = onTap
+            self.onScrub = onScrub
+            self.onEnd = onEnd
+        }
+
+        @objc func handleTap(_ recognizer: UITapGestureRecognizer) {
+            if recognizer.state == .ended {
+                onTap(recognizer.location(in: recognizer.view).x)
+            }
+        }
+
+        @objc func handlePress(_ recognizer: UILongPressGestureRecognizer) {
+            switch recognizer.state {
+            case .began, .changed:
+                onScrub(recognizer.location(in: recognizer.view).x)
+            case .ended, .cancelled, .failed:
+                onEnd()
+            default:
+                break
+            }
+        }
+    }
+}
+#endif

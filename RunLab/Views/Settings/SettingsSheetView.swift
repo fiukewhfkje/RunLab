@@ -206,7 +206,7 @@ struct SettingsSheetView: View {
                 }
                 Button("Cancel", role: .cancel) {}
             } message: {
-                Text("Permanently removes your saved runs from RunLab only.")
+                Text("This permanently deletes runs from RunLab only.")
             }
             .alert("Export Failed", isPresented: Binding(
                 get: { exportErrorMessage != nil },
@@ -345,10 +345,18 @@ struct SettingsSheetView: View {
                 }
                 .disabled(appStore.isSyncingHealth)
             }
+
+            #if canImport(UIKit)
+            Button {
+                RunLabTheme.openAppleHealth()
+            } label: {
+                Label("Open Apple Health", systemImage: "heart.text.square")
+            }
+            #endif
         } header: {
             Text("Apple Health")
         } footer: {
-            Text("Manage permissions in Health → Sharing → Apps → RunLab.")
+            Text("Manage access in Apple Health.")
         }
     }
 

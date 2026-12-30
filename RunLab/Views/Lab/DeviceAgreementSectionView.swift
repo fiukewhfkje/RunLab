@@ -10,6 +10,7 @@ struct DeviceAgreementSectionView: View {
 
     @State private var reportURL: URL?
     @State private var reportError: String?
+    @State private var selectedPointID: UUID?
     private let reportExporter = BMEReportExporter()
 
     private var units: UnitPreference {
@@ -32,10 +33,11 @@ struct DeviceAgreementSectionView: View {
                     DeviceAgreementAnalyzer.analyze(session: $0).value != nil
                 }
                 ContentUnavailableView {
-                    Label("Need 2 Matched Runs", systemImage: "arrow.left.arrow.right")
+                    Label("Watch vs Belt", systemImage: "arrow.left.arrow.right")
                 } description: {
-                    Text("\(hasMatch ? 1 : 0) of 2 matched runs")
-                    Text("Open an indoor workout and tap Match to pair Watch and treadmill data.")
+                    Text(hasMatch
+                         ? "Match 1 more indoor run with your treadmill to compare distance."
+                         : "Match 2 indoor runs with your treadmill to compare distance.")
                 }
 
                 if !appStore.activeSessions.isEmpty {
@@ -72,19 +74,56 @@ struct DeviceAgreementSectionView: View {
     private func agreementScatterCard(summary: DeviceAgreementSummary) -> some View {
         let xDomain = speedDomain(for: summary.points)
         let yDomain = disagreementDomain(for: summary)
+        let selectedPoint = summary.points.first { $0.id == selectedPointID }
 
         return VStack(alignment: .leading, spacing: RunLabSpacing.md) {
-            let metricsLayout = dynamicTypeSize >= .xxLarge
-                ? AnyLayout(VStackLayout(alignment: .leading, spacing: RunLabSpacing.md))
-                : AnyLayout(HStackLayout(alignment: .lastTextBaseline, spacing: RunLabSpacing.md))
-            metricsLayout {
-                LabReadout("Average gap", value: "\(formatSigned(summary.meanSignedPercent, decimals: 1))%")
-                LabReadout("Average abs. difference", value: String(format: "%.1f%%", summary.meanAbsolutePercent))
-                LabReadout("Matched runs", value: "\(summary.points.count)")
+            if let point = selectedPoint {
+                let speed = RunLabFormatting.speedValue(
+                    metersPerSecond: point.meanSpeedMetersPerSecond,
+                    units: units
+                )
+                HStack(alignment: .center, spacing: RunLabSpacing.sm) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(point.date.formatted(date: .abbreviated, time: .omitted))
+                            .font(.caption.weight(.medium))
+                            .foregroundStyle(.secondary)
+                        Text("\(formatSigned(point.signedDisagreementPercent, decimals: 1))% · \(String(format: "%.1f", speed)) \(units.speedUnitShort)")
+                            .font(.title3.bold().monospacedDigit())
+                            .fontDesign(.rounded)
+                            .foregroundStyle(point.treadmillProvenance.badgeTint)
+                    }
+                    Spacer(minLength: 0)
+                    NavigationLink(value: point.sessionID) {
+                        HStack(spacing: 3) {
+                            Text("View")
+                            Image(systemName: "chevron.right")
+                        }
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(RunLabTheme.tint)
+                    }
+                    Button {
+                        selectedPointID = nil
+                    } label: {
+                        Image(systemName: "xmark.circle.fill")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Clear selection")
+                }
+            } else {
+                let metricsLayout = dynamicTypeSize >= .xxLarge
+                    ? AnyLayout(VStackLayout(alignment: .leading, spacing: RunLabSpacing.md))
+                    : AnyLayout(HStackLayout(alignment: .lastTextBaseline, spacing: RunLabSpacing.md))
+                metricsLayout {
+                    LabReadout("Avg Diff", value: "\(formatSigned(summary.meanSignedPercent, decimals: 1))%")
+                    LabReadout("Avg Spread", value: String(format: "%.1f%%", summary.meanAbsolutePercent))
+                    LabReadout("Matched runs", value: "\(summary.points.count)")
+                }
+                Text("+3% means Watch read 3% farther. Tap a point to inspect.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
             }
-            Text("+3% means your Watch recorded 3% farther than the belt.")
-                .font(.footnote)
-                .foregroundStyle(.secondary)
             Divider()
 
             Chart {
@@ -103,7 +142,7 @@ struct DeviceAgreementSectionView: View {
                         .foregroundStyle(Color.secondary)
                         .lineStyle(StrokeStyle(lineWidth: 1, dash: [5, 4]))
                 }
-                RuleMark(y: .value("Average gap", summary.meanSignedPercent))
+                RuleMark(y: .value("Avg Diff", summary.meanSignedPercent))
                     .foregroundStyle(Color.primary)
                     .lineStyle(StrokeStyle(lineWidth: 1.75))
 
@@ -112,13 +151,25 @@ struct DeviceAgreementSectionView: View {
                         metersPerSecond: point.meanSpeedMetersPerSecond,
                         units: units
                     )
+                    let isSelected = selectedPointID == point.id
+                    if isSelected {
+                        RuleMark(x: .value("Speed", speed))
+                            .foregroundStyle(Color.primary.opacity(0.3))
+                            .lineStyle(StrokeStyle(lineWidth: 1))
+                        PointMark(
+                            x: .value("Speed (\(units.speedUnitShort))", speed),
+                            y: .value("Gap (%)", point.signedDisagreementPercent)
+                        )
+                        .foregroundStyle(point.treadmillProvenance.badgeTint.opacity(0.28))
+                        .symbolSize(160)
+                    }
                     PointMark(
                         x: .value("Speed (\(units.speedUnitShort))", speed),
                         y: .value("Gap (%)", point.signedDisagreementPercent)
                     )
-                    .foregroundStyle(point.treadmillProvenance.badgeTint)
+                    .foregroundStyle(point.treadmillProvenance.badgeTint.opacity(selectedPointID == nil || isSelected ? 1 : 0.35))
                     .symbol(point.treadmillProvenance == .manualInput ? BasicChartSymbolShape.diamond : BasicChartSymbolShape.circle)
-                    .symbolSize(54)
+                    .symbolSize(isSelected ? 78 : 54)
                 }
             }
             .chartXScale(domain: xDomain)
@@ -148,6 +199,35 @@ struct DeviceAgreementSectionView: View {
                     }
                 }
             }
+            .chartGesture { proxy in
+                SpatialTapGesture()
+                    .onEnded { tap in
+                        guard let (tapSpeed, tapGap) = proxy.value(at: tap.location, as: (Double, Double).self) else {
+                            return
+                        }
+                        let xSpan = max(0.5, xDomain.upperBound - xDomain.lowerBound)
+                        let ySpan = max(1.0, yDomain.upperBound - yDomain.lowerBound)
+                        var best: (id: UUID, dist: Double)?
+                        for point in summary.points {
+                            let speed = RunLabFormatting.speedValue(
+                                metersPerSecond: point.meanSpeedMetersPerSecond,
+                                units: units
+                            )
+                            let dx = (speed - tapSpeed) / xSpan
+                            let dy = (point.signedDisagreementPercent - tapGap) / ySpan
+                            let dist = hypot(dx, dy)
+                            if best == nil || dist < best!.dist {
+                                best = (point.id, dist)
+                            }
+                        }
+                        if let hit = best, hit.dist <= 0.16 {
+                            selectedPointID = selectedPointID == hit.id ? nil : hit.id
+                        } else {
+                            selectedPointID = nil
+                        }
+                    }
+            }
+            .sensoryFeedback(.selection, trigger: selectedPointID)
             .frame(height: 184)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(scatterAccessibilitySummary(summary: summary))
@@ -161,11 +241,11 @@ struct DeviceAgreementSectionView: View {
                     legendPointItem(label: sourceLabel(source), color: source.badgeTint, isDiamond: source == .manualInput)
                 }
             }
-            legendLineItem(label: "Average gap", color: .primary, dashed: false)
+            legendLineItem(label: "Avg Diff", color: .primary, dashed: false)
             if summary.upperLimitOfAgreementPercent > summary.lowerLimitOfAgreementPercent {
                 let low = formatSigned(summary.lowerLimitOfAgreementPercent, decimals: 1)
                 let high = formatSigned(summary.upperLimitOfAgreementPercent, decimals: 1)
-                legendLineItem(label: "Typical range  \(low)% to \(high)%", color: .secondary, dashed: true)
+                legendLineItem(label: "Typical range \(low)% to \(high)%", color: .secondary, dashed: true)
             }
         }
         .padding(RunLabSpacing.lg)
@@ -221,8 +301,8 @@ struct DeviceAgreementSectionView: View {
                 VStack(alignment: .leading, spacing: RunLabSpacing.xs) {
                     Text("\(band.label) · \(bandRangeText(for: band.label))").fontWeight(.semibold)
                     LabeledContent("Runs", value: "\(band.sampleCount)")
-                    LabeledContent("Average gap", value: "\(formatSigned(band.meanSignedPercent, decimals: 1))%")
-                    LabeledContent("Average abs. difference", value: String(format: "%.1f%%", band.meanAbsolutePercent))
+                    LabeledContent("Avg Diff", value: "\(formatSigned(band.meanSignedPercent, decimals: 1))%")
+                    LabeledContent("Avg Spread", value: String(format: "%.1f%%", band.meanAbsolutePercent))
                 }
                 .font(.subheadline.monospacedDigit())
                 .accessibilityElement(children: .combine)

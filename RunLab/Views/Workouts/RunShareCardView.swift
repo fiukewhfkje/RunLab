@@ -87,7 +87,7 @@ private struct MiniTraceGeometry {
         if let start = gapStart, maxSecond > start {
             gaps.append(start...maxSecond)
         }
-        self.gapBands = gaps
+        self.gapBands = gaps.filter { $0.upperBound - $0.lowerBound >= 10 }
 
         let hrResult = Self.buildSegments(trace: trace, limit: 220) { $0.heartRateBPM }
         self.heartSegments = hrResult.segments
@@ -215,13 +215,6 @@ struct RunShareCardPoster: View {
     }
 
     private var secondaryPhysiologyItem: (label: String, value: String, provenance: MeasurementProvenance?) {
-        if let efficiency = analysis.efficiency.value {
-            return (
-                "Efficiency",
-                "\(efficiency.metersPerBeat.formatted(.number.precision(.fractionLength(2)))) m/beat",
-                analysis.efficiency.provenance ?? .derived
-            )
-        }
         if let stepLength = analysis.biomechanics.value?.averageStepLengthMeters {
             let scaled = stepLength * (units == .imperial ? RunLabFormatting.feetPerMeter : 1.0)
             return (
@@ -230,14 +223,21 @@ struct RunShareCardPoster: View {
                 .derived
             )
         }
+        if let cadence = analysis.biomechanics.value?.cadenceStepsPerMinute {
+            return (
+                "Cadence",
+                "\(Int(cadence.rounded())) spm",
+                .derived
+            )
+        }
         if let incline = analysis.averageInclinePercent {
             return (
-                "Avg Incline",
+                "Avg Grade",
                 RunLabFormatting.formatGrade(percent: incline),
                 .treadmillMeasured
             )
         }
-        return ("Efficiency", "—", nil)
+        return ("Avg Grade", "—", nil)
     }
 
     private var thirdPhysiologyItem: (label: String, value: String, accent: Color, provenance: MeasurementProvenance?) {
@@ -376,18 +376,31 @@ struct RunShareCardPoster: View {
     }
 
     private func flatEquivalentStrip(_ result: FlatEquivalentResult) -> some View {
-        let isFaster = result.timeDeltaSeconds <= -0.5
-        let isSlower = result.timeDeltaSeconds >= 0.5
-        let deltaText = abs(result.timeDeltaSeconds) < 0.5
+        let unitMeters = units == .imperial ? RunLabFormatting.metersPerMile : 1000.0
+        let actualSpeed = result.actualDurationSeconds > 0
+            ? result.actualDistanceMeters / result.actualDurationSeconds
+            : 0
+        let flatSpeed = result.equivalentFlatSpeedMetersPerSecond > 0.1
+            ? result.equivalentFlatSpeedMetersPerSecond
+            : (result.estimatedFlatDurationSeconds > 0 ? result.actualDistanceMeters / result.estimatedFlatDurationSeconds : 0)
+        let actualPaceText = RunLabFormatting.formatPace(metersPerSecond: actualSpeed, units: units)
+        let flatPaceText = RunLabFormatting.formatPace(metersPerSecond: flatSpeed, units: units)
+
+        let paceDelta: Double = (actualSpeed > 0.1 && flatSpeed > 0.1)
+            ? (unitMeters / flatSpeed) - (unitMeters / actualSpeed)
+            : 0
+        let isFaster = paceDelta <= -0.5
+        let isSlower = paceDelta >= 0.5
+        let deltaText = abs(paceDelta) < 0.5
             ? "0:00"
-            : RunLabFormatting.formatSignedDurationDelta(seconds: result.timeDeltaSeconds)
+            : "\(RunLabFormatting.formatSignedDurationDelta(seconds: paceDelta))\(units.paceUnitShort)"
         let deltaColor = isFaster
             ? RunShareCardPalette.positiveDelta
             : (isSlower ? RunShareCardPalette.warning : RunShareCardPalette.textSecondary)
 
         return VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .center, spacing: 6) {
-                Text("FLAT-EQUIVALENT")
+                Text("FLAT-ADJUSTED PACE")
                     .font(.system(size: 10, weight: .bold))
                     .tracking(0.55)
                     .foregroundStyle(RunShareCardPalette.textSecondary)
@@ -403,7 +416,7 @@ struct RunShareCardPoster: View {
             }
 
             HStack(alignment: .center, spacing: 8) {
-                Text(RunLabFormatting.formatDuration(seconds: result.actualDurationSeconds))
+                Text(actualPaceText)
                     .font(.system(size: 18, weight: .semibold))
                     .foregroundStyle(RunShareCardPalette.textSecondary)
 
@@ -411,7 +424,7 @@ struct RunShareCardPoster: View {
                     .font(.system(size: 11, weight: .bold))
                     .foregroundStyle(RunShareCardPalette.textTertiary)
 
-                Text(RunLabFormatting.formatDuration(seconds: result.estimatedFlatDurationSeconds))
+                Text(flatPaceText)
                     .font(.system(size: 18, weight: .bold))
                     .foregroundStyle(RunShareCardPalette.textPrimary)
 
@@ -624,7 +637,7 @@ struct RunShareCardPoster: View {
             if let vo2 = analysis.vo2Max.value {
                 HStack(spacing: 8) {
                     HStack(spacing: 5) {
-                        Text("VO₂ Max Estimate")
+                        Text("VO₂ Max")
                             .font(.system(size: 11, weight: .bold))
                         Text("\(vo2.vo2MaxMLKgMin.formatted(.number.precision(.fractionLength(1)))) mL/kg/min")
                             .font(.system(size: 11, weight: .semibold))
@@ -635,7 +648,7 @@ struct RunShareCardPoster: View {
                     .background(RunShareCardPalette.vo2.opacity(0.14), in: Capsule())
 
                     if vo2.isTeenExploratory {
-                        Text("Exploratory (under 18)")
+                        Text("Exploratory (<18)")
                             .font(.system(size: 10, weight: .semibold))
                             .foregroundStyle(RunShareCardPalette.warning)
                             .padding(.horizontal, 8)
@@ -751,7 +764,7 @@ struct RunShareCardSheet: View {
                             #endif
                         } else if renderFailed {
                             HStack(spacing: RunLabSpacing.md) {
-                                Label("Render failed", systemImage: "exclamationmark.triangle")
+                                Label("Couldn't render image", systemImage: "exclamationmark.triangle")
                                     .font(.subheadline.weight(.medium))
                                     .foregroundStyle(RunLabTheme.warning)
                                 Spacer()

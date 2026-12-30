@@ -18,20 +18,20 @@ struct RacePredictionDetailSheet: View {
                         predictionRangeRow(prediction)
                     }
                 } header: {
-                    Text("Finish Time Range")
+                    Text("Time Ranges")
                 } footer: {
                     if quality.showsWarningPill {
                         Text(quality.displayLabel)
                             .font(.footnote)
                             .foregroundStyle(.secondary)
                     } else {
-                        Text("Optimistic to conservative estimate per distance.")
+                        Text("Fast to conservative range.")
                             .font(.footnote)
                             .foregroundStyle(.secondary)
                     }
                 }
 
-                Section("Based On") {
+                Section("Anchor Run") {
                     VStack(alignment: .leading, spacing: RunLabSpacing.xs) {
                         Text(predictionSet.anchorDescription)
                             .font(.subheadline.weight(.medium))
@@ -46,7 +46,7 @@ struct RacePredictionDetailSheet: View {
                         onOpenAnchorSession(predictionSet.anchorSessionID)
                     } label: {
                         HStack {
-                            Text("Open Anchor Run")
+                            Text("View Run")
                                 .font(.subheadline.weight(.medium))
                             Spacer()
                             Image(systemName: "chevron.right")
@@ -58,13 +58,13 @@ struct RacePredictionDetailSheet: View {
                         .contentShape(Rectangle())
                     }
                     .tint(RunLabTheme.tint)
-                    .accessibilityHint("Opens the run recorded \(predictionSet.anchorDate.formatted(date: .abbreviated, time: .shortened)).")
+                    .accessibilityHint("Opens the anchor run.")
                 }
             }
             #if os(iOS)
             .listStyle(.insetGrouped)
             #endif
-            .navigationTitle("Race Estimates")
+            .navigationTitle("Race Times")
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
             #endif
@@ -126,10 +126,11 @@ struct RacePredictionDetailSheet: View {
 
             GeometryReader { geometry in
                 let width = max(1, geometry.size.width)
-                let trackHeight: CGFloat = 8
+                let trackHeight: CGFloat = 6
                 let dotDiameter: CGFloat = 14
                 let usableWidth = max(1, width - dotDiameter)
                 let dotX = dotDiameter / 2 + fraction * usableWidth
+                let centerStop = max(0.08, min(0.92, fraction))
 
                 ZStack(alignment: .leading) {
                     Capsule(style: .continuous)
@@ -140,9 +141,9 @@ struct RacePredictionDetailSheet: View {
                         .fill(
                             LinearGradient(
                                 stops: [
-                                    .init(color: RunLabTheme.speed.opacity(0.28), location: 0),
-                                    .init(color: RunLabTheme.speed.opacity(0.95), location: max(0.05, min(0.95, fraction))),
-                                    .init(color: RunLabTheme.speed.opacity(0.28), location: 1)
+                                    .init(color: RunLabTheme.speed.opacity(0.22), location: 0),
+                                    .init(color: RunLabTheme.speed.opacity(0.92), location: centerStop),
+                                    .init(color: RunLabTheme.speed.opacity(0.22), location: 1)
                                 ],
                                 startPoint: .leading,
                                 endPoint: .trailing
@@ -155,9 +156,9 @@ struct RacePredictionDetailSheet: View {
                         .frame(width: dotDiameter, height: dotDiameter)
                         .overlay {
                             Circle()
-                                .strokeBorder(RunLabTheme.surfacePrimary, lineWidth: 2.5)
+                                .strokeBorder(RunLabTheme.surfacePrimary, lineWidth: 2)
                         }
-                        .shadow(color: RunLabTheme.speed.opacity(0.35), radius: 3, y: 1)
+                        .shadow(color: RunLabTheme.speed.opacity(0.3), radius: 3, y: 1)
                         .position(x: dotX, y: geometry.size.height / 2)
                 }
             }
@@ -178,7 +179,7 @@ struct RacePredictionDetailSheet: View {
                     .foregroundStyle(.secondary)
             }
         }
-        .padding(.vertical, RunLabSpacing.xs)
+        .padding(.vertical, RunLabSpacing.sm)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(
             "\(prediction.distance.displayName): estimate \(predicted), pace \(pace), range \(optimistic) to \(conservative)."

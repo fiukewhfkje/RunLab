@@ -107,7 +107,7 @@ public actor HealthKitService: HealthKitServiceProtocol {
 
         let vo2Samples: [OutdoorVO2MaxSample]
         do {
-            vo2Samples = try await fetchOutdoorVO2Max(limit: 20)
+            vo2Samples = try await fetchOutdoorVO2Max(limit: HKObjectQueryNoLimit)
         } catch {
             vo2Samples = []
         }
@@ -162,7 +162,7 @@ public actor HealthKitService: HealthKitServiceProtocol {
     }
 
     public func fetchOutdoorVO2Max(limit: Int) async throws -> [OutdoorVO2MaxSample] {
-        guard isHealthDataAvailable, limit > 0 else {
+        guard isHealthDataAvailable, limit >= 0 else {
             return []
         }
 

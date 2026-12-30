@@ -15,7 +15,7 @@ struct WorkoutDetailView: View {
     @State private var document: RunCSV?
     @State private var filename = ""
     @State private var failure: String?
-    @State private var failureTitle = "Action Failed"
+    @State private var failureTitle = "Error"
     @State private var showShareCard = false
     @State private var showSegmentInspector = false
     @State private var confirmDelete = false
@@ -48,6 +48,11 @@ struct WorkoutDetailView: View {
                                     }
                                 }
                                 actions(run)
+                                if run.healthKitWorkout != nil {
+                                    Button("Open Apple Health", systemImage: "heart.text.square") {
+                                        RunLabTheme.openAppleHealth()
+                                    }
+                                }
                                 Button("Export CSV", systemImage: "doc.text") {
                                     export(run.id)
                                 }
@@ -110,7 +115,7 @@ struct WorkoutDetailView: View {
                         try await appStore.deleteSession(id: run.id)
                         dismiss()
                     } catch {
-                        failureTitle = "Delete Failed"
+                        failureTitle = "Error"
                         failure = error.localizedDescription
                     }
                 }
@@ -122,7 +127,7 @@ struct WorkoutDetailView: View {
         .fileExporter(isPresented: $exporting, document: document, contentType: .commaSeparatedText,
                       defaultFilename: filename) { result in
             if case .failure(let error) = result {
-                failureTitle = "Export Failed"
+                failureTitle = "Error"
                 failure = error.localizedDescription
             }
         }
@@ -140,7 +145,7 @@ struct WorkoutDetailView: View {
             filename = url.deletingPathExtension().lastPathComponent
             exporting = true
         } catch {
-            failureTitle = "Export Failed"
+            failureTitle = "Error"
             failure = error.localizedDescription
         }
     }
@@ -178,9 +183,9 @@ struct WorkoutDetailView: View {
                         SynchronizedChartsView(trace: analysis.synchronizedTrace, intervals: intervals, units: units)
                     }
 
-                    if hasSecondaryMetrics(analysis) {
+                    if hasSecondaryMetrics(analysis, run: run) {
                         heading("Metrics")
-                        metricsCard(analysis)
+                        metricsCard(analysis, run: run)
                     }
 
                     if !intervals.isEmpty {
@@ -242,21 +247,16 @@ struct WorkoutDetailView: View {
                     .foregroundStyle(.primary)
                     .padding(.vertical, 2)
             } else {
-                HStack(alignment: .firstTextBaseline, spacing: RunLabSpacing.sm) {
-                    Text(time(run.activeDurationSeconds))
-                        .font(.largeTitle.bold())
-                        .fontDesign(.rounded)
-                        .foregroundStyle(.primary)
-                    Text("No distance")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                }
-                .padding(.vertical, 2)
+                Text(time(run.activeDurationSeconds))
+                    .font(.largeTitle.bold())
+                    .fontDesign(.rounded)
+                    .foregroundStyle(.primary)
+                    .padding(.vertical, 2)
             }
 
             Divider()
 
-            heroStatStrip(run: run, analysis: analysis, avgSpeed: avgSpeed)
+            heroStatStrip(run: run, analysis: analysis, avgSpeed: avgSpeed, includeTime: primaryDistance != nil)
 
             if let watch = run.healthKitWorkout?.watchTotalDistanceMeters,
                let belt = run.treadmillSession,
@@ -326,11 +326,12 @@ struct WorkoutDetailView: View {
     }
 
     @ViewBuilder
-    private func heroStatStrip(run: MatchedRunSession, analysis: WorkoutAnalysisSnapshot?, avgSpeed: Double?) -> some View {
+    private func heroStatStrip(run: MatchedRunSession, analysis: WorkoutAnalysisSnapshot?, avgSpeed: Double?, includeTime: Bool) -> some View {
         let stats: [(label: String, value: String, tint: Color)] = {
-            var items: [(String, String, Color)] = [
-                ("Time", time(run.activeDurationSeconds), .primary)
-            ]
+            var items: [(String, String, Color)] = []
+            if includeTime {
+                items.append(("Time", time(run.activeDurationSeconds), .primary))
+            }
             if let avgSpeed {
                 items.append(("Pace", RunLabFormatting.formatPace(metersPerSecond: avgSpeed, units: units), .primary))
             }
@@ -441,22 +442,36 @@ struct WorkoutDetailView: View {
         let unit: String?
         let subtitle: String?
         let accent: Color?
+        var isPlaceholder: Bool = false
     }
 
-    private func secondaryMetricRows(_ analysis: WorkoutAnalysisSnapshot) -> [MetricRow] {
+    private func secondaryMetricRows(_ analysis: WorkoutAnalysisSnapshot, run: MatchedRunSession) -> [MetricRow] {
         var rows: [MetricRow] = []
 
-        if case let .available(v, _, _, _, _) = analysis.vo2Max {
+        let runVO2 = analysis.vo2Max.value ?? VO2MaxEstimator.estimateSingleRun(session: run, profile: appStore.activeProfile).value
+        if let v = runVO2 {
             let teen = v.isTeenExploratory || (appStore.activeProfile.ageYears ?? 18) < 18
-            let range = "\(number(v.lowerBoundMLKgMin))–\(number(v.upperBoundMLKgMin))"
+            let subtitle: String? = teen ? "Exploratory (<18)" : (v.stageCount == 1 ? "Single-run est." : nil)
             rows.append(
                 MetricRow(
                     id: "vo2max",
                     title: "VO₂ Max",
                     value: number(v.vo2MaxMLKgMin),
                     unit: "mL/kg/min",
-                    subtitle: teen ? "\(range) · Exploratory (under 18)" : "Range \(range)",
+                    subtitle: subtitle,
                     accent: RunLabTheme.vo2
+                )
+            )
+        } else if appStore.activeProfile.resolvedMaxHeartRate() == nil {
+            rows.append(
+                MetricRow(
+                    id: "vo2max_missing_age",
+                    title: "VO₂ Max",
+                    value: "Add age in Settings",
+                    unit: nil,
+                    subtitle: nil,
+                    accent: .secondary,
+                    isPlaceholder: true
                 )
             )
         }
@@ -469,18 +484,6 @@ struct WorkoutDetailView: View {
                     unit: nil,
                     subtitle: "\(number(v.earlyHalfMeanHRBPM, 0)) → \(number(v.lateHalfMeanHRBPM, 0)) bpm",
                     accent: RunLabTheme.heartRate
-                )
-            )
-        }
-        if case let .available(v, _, _, _, _) = analysis.efficiency {
-            rows.append(
-                MetricRow(
-                    id: "efficiency",
-                    title: "Efficiency",
-                    value: number(v.metersPerBeat, 2),
-                    unit: "m/beat",
-                    subtitle: nil,
-                    accent: nil
                 )
             )
         }
@@ -508,27 +511,15 @@ struct WorkoutDetailView: View {
                 )
             }
         }
-        if case let .available(v, _, _, _, _) = analysis.lactateThreshold {
-            rows.append(
-                MetricRow(
-                    id: "threshold",
-                    title: "Est. Threshold",
-                    value: RunLabFormatting.formatPace(metersPerSecond: v.thresholdSpeedMetersPerSecond, units: units),
-                    unit: nil,
-                    subtitle: "\(number(v.thresholdHeartRateBPM, 0)) bpm",
-                    accent: RunLabTheme.speed
-                )
-            )
-        }
         return rows
     }
 
-    private func hasSecondaryMetrics(_ analysis: WorkoutAnalysisSnapshot) -> Bool {
-        !secondaryMetricRows(analysis).isEmpty
+    private func hasSecondaryMetrics(_ analysis: WorkoutAnalysisSnapshot, run: MatchedRunSession) -> Bool {
+        !secondaryMetricRows(analysis, run: run).isEmpty
     }
 
-    private func metricsCard(_ analysis: WorkoutAnalysisSnapshot) -> some View {
-        let rows = secondaryMetricRows(analysis)
+    private func metricsCard(_ analysis: WorkoutAnalysisSnapshot, run: MatchedRunSession) -> some View {
+        let rows = secondaryMetricRows(analysis, run: run)
         return VStack(spacing: 0) {
             ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
                 if index > 0 {
@@ -552,7 +543,7 @@ struct WorkoutDetailView: View {
                         .foregroundStyle(.primary)
                     HStack(alignment: .firstTextBaseline, spacing: RunLabSpacing.xs) {
                         Text(row.value)
-                            .font(.headline.weight(.bold))
+                            .font(row.isPlaceholder ? .subheadline.weight(.medium) : .headline.weight(.bold))
                             .fontDesign(.rounded)
                             .foregroundStyle(row.accent ?? .primary)
                         if let unit = row.unit {
@@ -585,7 +576,7 @@ struct WorkoutDetailView: View {
                     Spacer(minLength: RunLabSpacing.sm)
                     HStack(alignment: .firstTextBaseline, spacing: RunLabSpacing.xs) {
                         Text(row.value)
-                            .font(.headline.weight(.bold))
+                            .font(row.isPlaceholder ? .subheadline.weight(.medium) : .headline.weight(.bold))
                             .fontDesign(.rounded)
                             .foregroundStyle(row.accent ?? .primary)
                         if let unit = row.unit {

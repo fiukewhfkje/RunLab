@@ -6,6 +6,13 @@ import UIKit
 #endif
 
 enum RunLabTheme {
+    @MainActor static func openAppleHealth() {
+        #if canImport(UIKit)
+        guard let url = URL(string: "x-apple-health://") else { return }
+        UIApplication.shared.open(url)
+        #endif
+    }
+
     // MARK: - Surfaces & Chrome
 
     static let canvasBackground = adaptiveColor(

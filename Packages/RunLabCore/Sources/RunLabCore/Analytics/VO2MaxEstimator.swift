@@ -269,6 +269,53 @@ public enum VO2MaxEstimator: Sendable {
         return estimateFromStages(progression, profile: profile, isDemo: session.isDemo)
     }
 
+    public static func estimateSingleRun(session: MatchedRunSession, profile: UserPhysiologyProfile) -> MetricAvailability<VO2MaxEstimate> {
+        let multi = estimate(session: session, profile: profile)
+        if multi.isAvailable { return multi }
+
+        guard let target = profile.resolvedMaxHeartRate() else { return refused("Add age in Settings for VO₂ max.") }
+        guard session.activeDurationSeconds >= 480 else { return refused("At least 8 active minutes are needed.") }
+        let data = RunData(session)
+        guard let dist = data.distance, dist > 0, data.seconds >= 480 else {
+            return refused("Distance and at least 8 minutes of running data are needed.")
+        }
+        let speedMPS = dist / data.seconds
+        guard speedMPS > 2.235 else { return refused("Average speed is below the running model’s range.") }
+        guard let avgHR = data.hearts.map(\.bpm).runMean, avgHR >= 110, avgHR <= target.bpm * 0.95 else {
+            return refused("Average heart rate is missing or outside the model’s range.")
+        }
+
+        let cost: Double
+        if let grade = data.grade {
+            guard let runningCost = ACSMMetabolicModel.runningVO2(speedMetersPerSecond: speedMPS, inclinePercent: grade) else {
+                return refused("Speed or incline is outside the running model’s range.")
+            }
+            cost = runningCost
+        } else {
+            cost = 2.209 + 3.1633 * (speedMPS * 3.6)
+        }
+
+        let rhr = min(100, max(35, profile.restingHeartRateBPM ?? 60))
+        guard target.bpm > rhr + 20 else { return refused("Check resting and maximum heart rates in Settings.") }
+        let hrr = (avgHR - rhr) / (target.bpm - rhr)
+        guard hrr >= 0.40, hrr <= 0.98 else { return refused("Heart rate reserve is outside the model’s range.") }
+        let vo2Max = 3.5 + (cost - 3.5) / hrr
+        guard (20...90).contains(vo2Max), vo2Max.isFinite else { return refused("Estimate outside the model’s range.") }
+
+        let slope = (cost - 3.5) / max(1, avgHR - rhr)
+        let standardError = 5.0
+        let value = VO2MaxEstimate(vo2MaxMLKgMin: vo2Max,
+            lowerBoundMLKgMin: max(15, vo2Max - 1.96 * standardError),
+            upperBoundMLKgMin: min(95, vo2Max + 1.96 * standardError),
+            standardErrorMLKgMin: standardError, assumedMaxHeartRateBPM: target.bpm,
+            maxHeartRateSource: target.sourceDescription, slopeVO2PerBPM: slope, interceptVO2: 3.5 - slope * rhr,
+            rSquared: 0, heartRateSpanBPM: 0, stageCount: 1, pooledSessionCount: 1, stages: [],
+            isTeenExploratory: target.isTeen)
+        return .available(value: value, provenance: .experimentalEstimate,
+            quality: session.isDemo ? .syntheticDemo : target.isTeen ? .exploratoryTeen : .good,
+            methodVersion: "vo2_steady_hrr_v1", note: "Single-run steady-pace estimate.")
+    }
+
     public static func estimateRobust(session: MatchedRunSession, profile: UserPhysiologyProfile) -> MetricAvailability<VO2MaxEstimate> {
         var progression: [VO2MaxStagePoint] = []
         for stage in extractSteadyStages(from: session) where stage.speedKmh > 8.04 && stage.meanHeartRateBPM >= 110 {

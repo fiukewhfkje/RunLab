@@ -226,7 +226,7 @@ public enum WorkoutAnalyzer: Sendable {
             while window < data.windows.count && data.windows[window].end <= time { window += 1 }
             let active = window < data.windows.count && data.windows[window].start <= time
             let step = index < data.spans.count && data.spans[index].start <= time ? data.spans[index] : nil
-            let hr = active ? data.readings(max(data.windows[window].start, time.addingTimeInterval(-4)),
+            let hr = active ? data.readings(max(data.windows[window].start, time.addingTimeInterval(-14)),
                                            time.addingTimeInterval(1)).last?.bpm : nil
             let gap = !active || (session.treadmillSession?.samples.isEmpty == false && step == nil) || (session.healthKitWorkout != nil && hr == nil)
             let cost = step.flatMap { ACSMMetabolicModel.runningVO2(speedMetersPerSecond: $0.speed, inclinePercent: $0.grade) }
