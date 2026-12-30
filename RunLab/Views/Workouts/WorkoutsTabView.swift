@@ -92,6 +92,7 @@ struct WorkoutsTabView: View {
                         } header: {
                             Text(group.month, format: .dateTime.month(.wide).year())
                                 .font(.subheadline.weight(.semibold))
+                                .fontDesign(.rounded)
                                 .foregroundStyle(.secondary)
                                 .textCase(nil)
                         }
@@ -123,23 +124,11 @@ struct WorkoutsTabView: View {
                 await appStore.syncHealthKit(forceFullRefresh: false)
             }
             .onAppear {
-                if let id = selectedSessionID, path.last != id {
-                    path = [id]
-                }
+                consumeDeepLink()
             }
             .onChange(of: selectedSessionID) { _, newValue in
-                if let id = newValue {
-                    if path.last != id {
-                        path = [id]
-                    }
-                } else if !path.isEmpty {
-                    path = []
-                }
-            }
-            .onChange(of: path) { _, newPath in
-                if selectedSessionID != newPath.last {
-                    selectedSessionID = newPath.last
-                }
+                guard newValue != nil else { return }
+                consumeDeepLink()
             }
             .onChange(of: ambiguousCount) {
                 if ambiguousCount == 0 && filter == .review { filter = .all }
@@ -158,6 +147,12 @@ struct WorkoutsTabView: View {
                 get: { failure != nil }, set: { if !$0 { failure = nil } }
             )) {} message: { Text(failure ?? "") }
         }
+    }
+
+    private func consumeDeepLink() {
+        guard let id = selectedSessionID else { return }
+        path = [id]
+        selectedSessionID = nil
     }
 
     private func groupedByMonth(_ runs: [MatchedRunSession]) -> [(month: Date, sessions: [MatchedRunSession])] {
@@ -183,6 +178,7 @@ struct WorkoutsTabView: View {
                             if option == .review {
                                 Text("\(ambiguousCount)")
                                     .font(.caption2.weight(.bold))
+                                    .fontDesign(.rounded)
                                     .padding(.horizontal, 5)
                                     .padding(.vertical, 1)
                                     .background(
@@ -231,27 +227,30 @@ struct WorkoutsTabView: View {
 
         return VStack(alignment: .leading, spacing: RunLabSpacing.sm) {
             NavigationLink(value: run.id) {
-                VStack(alignment: .leading, spacing: 4) {
+                VStack(alignment: .leading, spacing: 6) {
                     HStack(alignment: .firstTextBaseline, spacing: RunLabSpacing.sm) {
                         Text(run.title)
-                            .font(.headline)
+                            .font(.subheadline.weight(.semibold))
                             .foregroundStyle(.primary)
                             .lineLimit(1)
                         sourceCue(run)
                         Spacer(minLength: RunLabSpacing.xs)
                         Text(run.startDate, format: .dateTime.month(.abbreviated).day())
-                            .font(.caption)
+                            .font(.caption.weight(.medium))
+                            .fontDesign(.rounded)
                             .foregroundStyle(.secondary)
                     }
 
                     if let distance = primaryDistance {
                         Text(RunLabFormatting.formatDistance(meters: distance.value, units: appStore.preferences.units))
-                            .font(.title3.weight(.bold))
+                            .font(.title2.weight(.bold))
+                            .fontDesign(.rounded)
                             .foregroundStyle(.primary)
                     } else {
                         HStack(alignment: .firstTextBaseline, spacing: RunLabSpacing.sm) {
                             Text(RunLabFormatting.formatDuration(seconds: run.activeDurationSeconds))
-                                .font(.title3.weight(.bold))
+                                .font(.title2.weight(.bold))
+                                .fontDesign(.rounded)
                                 .foregroundStyle(.primary)
                             Text("No distance")
                                 .font(.caption)
@@ -261,7 +260,7 @@ struct WorkoutsTabView: View {
 
                     metricsStrip(run: run, analysis: analysis, paceSpeed: paceSpeed, hasDistance: primaryDistance != nil)
                 }
-                .padding(.vertical, 2)
+                .padding(.vertical, 4)
             }
             .accessibilityElement(children: .combine)
             .accessibilityHint("Opens workout details.")
@@ -351,6 +350,7 @@ struct WorkoutsTabView: View {
                 }
             }
             .font(.subheadline.weight(.medium))
+            .fontDesign(.rounded)
             .foregroundStyle(.secondary)
         } else {
             HStack(spacing: 6) {
@@ -372,6 +372,7 @@ struct WorkoutsTabView: View {
                 }
             }
             .font(.subheadline.weight(.medium))
+            .fontDesign(.rounded)
             .foregroundStyle(.secondary)
             .lineLimit(1)
             .minimumScaleFactor(0.85)

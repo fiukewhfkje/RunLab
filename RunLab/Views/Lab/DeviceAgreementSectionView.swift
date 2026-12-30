@@ -74,12 +74,14 @@ struct DeviceAgreementSectionView: View {
         let yDomain = disagreementDomain(for: summary)
 
         return VStack(alignment: .leading, spacing: RunLabSpacing.md) {
-            Group {
-                LabeledContent("Average gap", value: "\(formatSigned(summary.meanSignedPercent, decimals: 1))%")
-                LabeledContent("Average abs. difference", value: String(format: "%.1f%%", summary.meanAbsolutePercent))
-                LabeledContent("Matched runs", value: "\(summary.points.count)")
+            let metricsLayout = dynamicTypeSize >= .xxLarge
+                ? AnyLayout(VStackLayout(alignment: .leading, spacing: RunLabSpacing.md))
+                : AnyLayout(HStackLayout(alignment: .lastTextBaseline, spacing: RunLabSpacing.md))
+            metricsLayout {
+                LabReadout("Average gap", value: "\(formatSigned(summary.meanSignedPercent, decimals: 1))%")
+                LabReadout("Average abs. difference", value: String(format: "%.1f%%", summary.meanAbsolutePercent))
+                LabReadout("Matched runs", value: "\(summary.points.count)")
             }
-            .font(.subheadline.monospacedDigit())
             Text("+3% means your Watch recorded 3% farther than the belt.")
                 .font(.footnote)
                 .foregroundStyle(.secondary)
@@ -87,6 +89,13 @@ struct DeviceAgreementSectionView: View {
 
             Chart {
                 if summary.upperLimitOfAgreementPercent > summary.lowerLimitOfAgreementPercent {
+                    RectangleMark(
+                        xStart: .value("Speed", xDomain.lowerBound),
+                        xEnd: .value("Speed", xDomain.upperBound),
+                        yStart: .value("Lower range", summary.lowerLimitOfAgreementPercent),
+                        yEnd: .value("Upper range", summary.upperLimitOfAgreementPercent)
+                    )
+                    .foregroundStyle(RunLabTheme.speed.opacity(0.08))
                     RuleMark(y: .value("Upper range", summary.upperLimitOfAgreementPercent))
                         .foregroundStyle(Color.secondary)
                         .lineStyle(StrokeStyle(lineWidth: 1, dash: [5, 4]))
@@ -109,7 +118,7 @@ struct DeviceAgreementSectionView: View {
                     )
                     .foregroundStyle(point.treadmillProvenance.badgeTint)
                     .symbol(point.treadmillProvenance == .manualInput ? BasicChartSymbolShape.diamond : BasicChartSymbolShape.circle)
-                    .symbolSize(36)
+                    .symbolSize(54)
                 }
             }
             .chartXScale(domain: xDomain)
@@ -118,28 +127,28 @@ struct DeviceAgreementSectionView: View {
             .chartYAxisLabel("Gap (%)")
             .chartXAxis {
                 AxisMarks(values: .automatic(desiredCount: 4)) { value in
-                    AxisTick()
                     AxisValueLabel {
                         if let v = value.as(Double.self) {
                             Text(String(format: "%.1f", v))
                                 .font(.caption2.monospacedDigit())
+                                .foregroundStyle(.secondary)
                         }
                     }
                 }
             }
             .chartYAxis {
                 AxisMarks(values: .automatic(desiredCount: 4)) { value in
-                    AxisGridLine()
-                    AxisTick()
+                    AxisGridLine().foregroundStyle(Color.primary.opacity(0.06))
                     AxisValueLabel {
                         if let v = value.as(Double.self) {
                             Text("\(formatSigned(v, decimals: 1))%")
                                 .font(.caption2.monospacedDigit())
+                                .foregroundStyle(.secondary)
                         }
                     }
                 }
             }
-            .frame(height: 240)
+            .frame(height: 184)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(scatterAccessibilitySummary(summary: summary))
 
@@ -258,9 +267,7 @@ struct DeviceAgreementSectionView: View {
         let beltText = RunLabFormatting.formatDistance(meters: point.treadmillDistanceMeters, units: units)
         let deltaText = "\(formatSigned(point.signedDisagreementPercent, decimals: 1))%"
 
-        return Button {
-            onSelectSession(point.sessionID)
-        } label: {
+        return NavigationLink(value: point.sessionID) {
             HStack(alignment: .center, spacing: RunLabSpacing.md) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(title)
@@ -281,6 +288,7 @@ struct DeviceAgreementSectionView: View {
 
                 Text(deltaText)
                     .font(.headline.weight(.bold).monospacedDigit())
+                    .fontDesign(.rounded)
                     .foregroundStyle(.primary)
 
                 Image(systemName: "chevron.right")

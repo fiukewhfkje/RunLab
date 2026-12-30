@@ -257,6 +257,34 @@ struct RunCompareView: View {
                         }
                     }
                     .font(.footnote.monospacedDigit())
+                    .fontDesign(.rounded)
+
+                    Grid(alignment: .leading, horizontalSpacing: RunLabSpacing.md, verticalSpacing: RunLabSpacing.sm) {
+                        GridRow {
+                            Text("Run A").foregroundStyle(RunLabTheme.speed)
+                            Text("Run B").foregroundStyle(RunLabTheme.heartRate)
+                            Text("B − A")
+                        }
+                        .font(.caption.weight(.semibold))
+                        .accessibilityHidden(true)
+                        ForEach(rows) { row in
+                            Divider().gridCellUnsizedAxes(.horizontal)
+                            GridRow {
+                                Text(row.label).font(.subheadline.weight(.semibold))
+                                    .gridCellColumns(3)
+                                    .accessibilityHidden(true)
+                            }
+                            GridRow(alignment: .firstTextBaseline) {
+                                Text(row.runAFormatted).foregroundStyle(RunLabTheme.speed)
+                                Text(row.runBFormatted).foregroundStyle(RunLabTheme.heartRate)
+                                Text(row.deltaFormatted).bold()
+                            }
+                            .accessibilityElement(children: .ignore)
+                            .accessibilityLabel(metricDescription(row))
+                        }
+                    }
+                    .font(.footnote.monospacedDigit())
+                    .fontDesign(.rounded)
                 }
                 VStack(alignment: .leading, spacing: RunLabSpacing.md) {
                     ForEach(rows) { row in
@@ -290,6 +318,7 @@ struct RunCompareView: View {
             Spacer(minLength: RunLabSpacing.xs)
             Text(value)
                 .font(.footnote.weight(.semibold).monospacedDigit())
+                .fontDesign(.rounded)
                 .foregroundStyle(tint)
         }
     }
@@ -306,20 +335,25 @@ private struct OverlayHeartRateSample: Identifiable {
 
 private struct HeartRateOverlayChartCard: View {
     private let accessibilitySummary: String
-    private let hasA: Bool
-    private let hasB: Bool
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    private let averageA: String?
+    private let averageB: String?
+    private let latestA: String?
+    private let latestB: String?
     private let combinedSamples: [OverlayHeartRateSample]
     private let yDomain: ClosedRange<Double>
 
     init(analysisA: WorkoutAnalysisSnapshot, analysisB: WorkoutAnalysisSnapshot) {
         let valuesA = analysisA.synchronizedTrace.compactMap(Self.validBPM)
         let valuesB = analysisB.synchronizedTrace.compactMap(Self.validBPM)
-        hasA = !valuesA.isEmpty
-        hasB = !valuesB.isEmpty
+        averageA = Self.averageText(valuesA)
+        averageB = Self.averageText(valuesB)
         accessibilitySummary = Self.summarySentence(label: "Run A", bpms: valuesA)
             + " " + Self.summarySentence(label: "Run B", bpms: valuesB)
         let builtA = Self.buildSamples(from: analysisA.synchronizedTrace, runLabel: "Run A")
         let builtB = Self.buildSamples(from: analysisB.synchronizedTrace, runLabel: "Run B")
+        latestA = builtA.last?.id
+        latestB = builtB.last?.id
         let combined = builtA + builtB
         self.combinedSamples = combined
 
@@ -344,6 +378,11 @@ private struct HeartRateOverlayChartCard: View {
         return bpm
     }
 
+    private static func averageText(_ values: [Double]) -> String? {
+        guard !values.isEmpty else { return nil }
+        return String(format: "%.0f bpm", values.reduce(0, +) / Double(values.count))
+    }
+
     private static func summarySentence(label: String, bpms: [Double]) -> String {
         guard !bpms.isEmpty else {
             return "\(label) has no heart rate trace."
@@ -366,37 +405,60 @@ private struct HeartRateOverlayChartCard: View {
 
                 if !combinedSamples.isEmpty {
                     HStack(spacing: RunLabSpacing.md) {
-                        if hasA { legendSwatch(label: "A", color: RunLabTheme.speed) }
-                        if hasB { legendSwatch(label: "B", color: RunLabTheme.heartRate) }
+                        if averageA != nil { legendSwatch(label: "A", color: RunLabTheme.speed) }
+                        if averageB != nil { legendSwatch(label: "B", color: RunLabTheme.heartRate) }
                     }
                     .accessibilityHidden(true)
                 }
             }
 
-            Group {
+            VStack(alignment: .leading, spacing: RunLabSpacing.md) {
                 if combinedSamples.isEmpty {
                     Text("No heart rate data.")
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                         .padding(.vertical, RunLabSpacing.sm)
                 } else {
+                    let layout = dynamicTypeSize >= .xxLarge
+                        ? AnyLayout(VStackLayout(alignment: .leading, spacing: RunLabSpacing.md))
+                        : AnyLayout(HStackLayout(spacing: RunLabSpacing.xl))
+                    layout {
+                        LabReadout("Run A average", value: averageA ?? "—").foregroundStyle(RunLabTheme.speed)
+                        LabReadout("Run B average", value: averageB ?? "—").foregroundStyle(RunLabTheme.heartRate)
+                    }
+                    .accessibilityHidden(true)
                     Chart {
                         ForEach(combinedSamples) { sample in
-                            if sample.isSingleton {
+                            if sample.runLabel == "Run A" && !sample.isSingleton {
+                                AreaMark(
+                                    x: .value("Elapsed (%)", sample.elapsedPercent),
+                                    yStart: .value("HR (bpm)", yDomain.lowerBound),
+                                    yEnd: .value("HR (bpm)", sample.bpm),
+                                    series: .value("Segment", sample.seriesKey)
+                                )
+                                .interpolationMethod(.catmullRom)
+                                .foregroundStyle(LinearGradient(
+                                    colors: [RunLabTheme.speed.opacity(0.26), RunLabTheme.speed.opacity(0)],
+                                    startPoint: .top, endPoint: .bottom
+                                ))
+                            }
+                            if sample.isSingleton || sample.id == latestA || sample.id == latestB {
                                 PointMark(
                                     x: .value("Elapsed (%)", sample.elapsedPercent),
                                     y: .value("HR (bpm)", sample.bpm)
                                 )
                                 .foregroundStyle(by: .value("Run", sample.runLabel))
-                                .symbolSize(24)
-                            } else {
+                                .symbolSize(48)
+                            }
+                            if !sample.isSingleton {
                                 LineMark(
                                     x: .value("Elapsed (%)", sample.elapsedPercent),
                                     y: .value("HR (bpm)", sample.bpm),
                                     series: .value("Segment", sample.seriesKey)
                                 )
                                 .foregroundStyle(by: .value("Run", sample.runLabel))
-                                .lineStyle(StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round, dash: sample.runLabel == "Run B" ? [6, 4] : []))
+                                .interpolationMethod(.catmullRom)
+                                .lineStyle(StrokeStyle(lineWidth: 2.5, lineCap: .round, lineJoin: .round, dash: sample.runLabel == "Run B" ? [6, 4] : []))
                             }
                         }
                     }
@@ -405,34 +467,34 @@ private struct HeartRateOverlayChartCard: View {
                         "Run B": RunLabTheme.heartRate
                     ])
                     .chartLegend(.hidden)
-                    .chartXScale(domain: 0...100)
+                    .chartXScale(domain: 0.0...100.0, range: .plotDimension(padding: 5))
                     .chartYScale(domain: yDomain)
                     .chartXAxisLabel("Run progress")
                     .chartYAxisLabel("bpm")
                     .chartXAxis {
-                        AxisMarks(values: [0, 25, 50, 75, 100]) { value in
-                            AxisTick()
+                        AxisMarks(values: [0.0, 25, 50, 75, 100]) { value in
                             AxisValueLabel {
                                 if let pct = value.as(Double.self) {
                                     Text(String(format: "%.0f%%", pct))
                                         .font(.caption2.monospacedDigit())
+                                        .foregroundStyle(.secondary)
                                 }
                             }
                         }
                     }
                     .chartYAxis {
                         AxisMarks(values: .automatic(desiredCount: 4)) { value in
-                            AxisGridLine()
-                            AxisTick()
+                            AxisGridLine().foregroundStyle(Color.primary.opacity(0.06))
                             AxisValueLabel {
                                 if let bpm = value.as(Double.self) {
                                     Text(String(format: "%.0f", bpm))
                                         .font(.caption2.monospacedDigit())
+                                        .foregroundStyle(.secondary)
                                 }
                             }
                         }
                     }
-                    .frame(height: 216)
+                    .frame(height: 184)
                     .accessibilityElement(children: .ignore)
                     .accessibilityLabel(accessibilitySummary)
                 }
@@ -449,7 +511,7 @@ private struct HeartRateOverlayChartCard: View {
                 path.move(to: CGPoint(x: 0, y: 1))
                 path.addLine(to: CGPoint(x: 26, y: 1))
             }
-            .stroke(color, style: StrokeStyle(lineWidth: 2, dash: label == "B" ? [6, 4] : []))
+            .stroke(color, style: StrokeStyle(lineWidth: 2.5, lineCap: .round, dash: label == "B" ? [6, 4] : []))
             .frame(width: 26, height: 2)
             Text(label)
                 .font(.caption.weight(.semibold))

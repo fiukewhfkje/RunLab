@@ -161,7 +161,7 @@ struct WorkoutDetailView: View {
         let analysis = appStore.analysis(for: run.id)
         let canMatch = !run.isMatched && !appStore.matchCandidates(for: run).isEmpty
         return ScrollView {
-            LazyVStack(alignment: .leading, spacing: RunLabSpacing.lg) {
+            VStack(alignment: .leading, spacing: RunLabSpacing.lg) {
                 heroSummary(run, analysis: analysis, canMatch: canMatch)
 
                 warningsBanner(run)
@@ -201,7 +201,8 @@ struct WorkoutDetailView: View {
 
     private func heading(_ title: String) -> some View {
         Text(title)
-            .font(.headline)
+            .font(.title3.weight(.bold))
+            .fontDesign(.rounded)
             .foregroundStyle(.primary)
             .accessibilityAddTraits(.isHeader)
             .padding(.top, RunLabSpacing.xs)
@@ -220,7 +221,7 @@ struct WorkoutDetailView: View {
         }()
 
         return VStack(alignment: .leading, spacing: RunLabSpacing.md) {
-            VStack(alignment: .leading, spacing: 3) {
+            VStack(alignment: .leading, spacing: 4) {
                 HStack(alignment: .firstTextBaseline, spacing: RunLabSpacing.sm) {
                     Text(run.title)
                         .font(.headline)
@@ -237,16 +238,20 @@ struct WorkoutDetailView: View {
             if let primary = primaryDistance {
                 Text(distance(primary.value))
                     .font(.largeTitle.bold())
+                    .fontDesign(.rounded)
                     .foregroundStyle(.primary)
+                    .padding(.vertical, 2)
             } else {
                 HStack(alignment: .firstTextBaseline, spacing: RunLabSpacing.sm) {
                     Text(time(run.activeDurationSeconds))
                         .font(.largeTitle.bold())
+                        .fontDesign(.rounded)
                         .foregroundStyle(.primary)
                     Text("No distance")
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                 }
+                .padding(.vertical, 2)
             }
 
             Divider()
@@ -270,6 +275,7 @@ struct WorkoutDetailView: View {
                     if case let .available(v, _, _, _, _) = analysis?.deviceAgreement {
                         Text("Watch \(signed(v.signedDisagreementPercent)) vs Belt")
                             .font(.caption.weight(.semibold))
+                            .fontDesign(.rounded)
                             .foregroundStyle(abs(v.signedDisagreementPercent) <= 3 ? RunLabTheme.positiveDelta : RunLabTheme.warning)
                             .accessibilityLabel("Watch is \(signed(v.signedDisagreementPercent)) compared to belt")
                     }
@@ -288,10 +294,11 @@ struct WorkoutDetailView: View {
                 }
                 .buttonStyle(RunLabSecondaryButtonStyle())
             }
+
+            Divider()
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(RunLabSpacing.lg)
-        .runLabSurface(elevated: true)
+        .padding(.top, RunLabSpacing.xs)
     }
 
     private func sourceLabel(_ run: MatchedRunSession) -> some View {
@@ -370,6 +377,7 @@ struct WorkoutDetailView: View {
                 .foregroundStyle(.secondary)
             Text(value)
                 .font(.headline.weight(.semibold))
+                .fontDesign(.rounded)
                 .foregroundStyle(tint)
                 .lineLimit(1)
                 .minimumScaleFactor(0.75)
@@ -381,7 +389,9 @@ struct WorkoutDetailView: View {
     private func comparison(_ title: String, _ meters: Double) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(title).font(.caption).foregroundStyle(.secondary)
-            Text(distance(meters)).font(.subheadline.weight(.semibold))
+            Text(distance(meters))
+                .font(.subheadline.weight(.semibold))
+                .fontDesign(.rounded)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .combine)
@@ -543,6 +553,7 @@ struct WorkoutDetailView: View {
                     HStack(alignment: .firstTextBaseline, spacing: RunLabSpacing.xs) {
                         Text(row.value)
                             .font(.headline.weight(.bold))
+                            .fontDesign(.rounded)
                             .foregroundStyle(row.accent ?? .primary)
                         if let unit = row.unit {
                             Text(unit)
@@ -553,6 +564,7 @@ struct WorkoutDetailView: View {
                     if let subtitle = row.subtitle {
                         Text(subtitle)
                             .font(.caption)
+                            .fontDesign(.rounded)
                             .foregroundStyle(.secondary)
                     }
                 }
@@ -566,6 +578,7 @@ struct WorkoutDetailView: View {
                         if let subtitle = row.subtitle {
                             Text(subtitle)
                                 .font(.caption)
+                                .fontDesign(.rounded)
                                 .foregroundStyle(.secondary)
                         }
                     }
@@ -573,6 +586,7 @@ struct WorkoutDetailView: View {
                     HStack(alignment: .firstTextBaseline, spacing: RunLabSpacing.xs) {
                         Text(row.value)
                             .font(.headline.weight(.bold))
+                            .fontDesign(.rounded)
                             .foregroundStyle(row.accent ?? .primary)
                         if let unit = row.unit {
                             Text(unit)
@@ -600,15 +614,19 @@ struct WorkoutDetailView: View {
                     VStack(alignment: .leading, spacing: 4) {
                         Text("#\(interval.id) · \(time(interval.durationSeconds))")
                             .font(.subheadline.weight(.bold))
+                            .fontDesign(.rounded)
                             .foregroundStyle(.primary)
                         Text(RunLabFormatting.formatPace(metersPerSecond: interval.meanSpeedMetersPerSecond, units: units))
                             .font(.subheadline)
+                            .fontDesign(.rounded)
                         Text("\(bpm(interval.meanHeartRateBPM)) / \(bpm(interval.peakHeartRateBPM)) bpm")
                             .font(.subheadline)
+                            .fontDesign(.rounded)
                             .foregroundStyle(RunLabTheme.heartRate)
                         if interval.heartRateRecovery30sBPM != nil || interval.heartRateRecovery60sBPM != nil {
                             Text("HRR \(hrrValue(interval.heartRateRecovery30sBPM)) / \(hrrValue(interval.heartRateRecovery60sBPM))")
                                 .font(.caption)
+                                .fontDesign(.rounded)
                                 .foregroundStyle(.secondary)
                         }
                     }
@@ -637,23 +655,28 @@ struct WorkoutDetailView: View {
                         GridRow {
                             Text("\(interval.id)")
                                 .font(.subheadline.weight(.bold))
+                                .fontDesign(.rounded)
                                 .foregroundStyle(RunLabTheme.speed)
                             Text(time(interval.durationSeconds))
                                 .font(.subheadline.weight(.medium))
+                                .fontDesign(.rounded)
                                 .foregroundStyle(.primary)
                             Text(RunLabFormatting.formatPace(metersPerSecond: interval.meanSpeedMetersPerSecond, units: units))
                                 .font(.subheadline)
+                                .fontDesign(.rounded)
                                 .foregroundStyle(.primary)
                                 .lineLimit(1)
                                 .minimumScaleFactor(0.8)
                             Text("\(bpm(interval.meanHeartRateBPM)) / \(bpm(interval.peakHeartRateBPM))")
                                 .font(.subheadline)
+                                .fontDesign(.rounded)
                                 .foregroundStyle(RunLabTheme.heartRate)
                                 .lineLimit(1)
                                 .minimumScaleFactor(0.8)
                             if showHRR {
                                 Text("\(hrrValue(interval.heartRateRecovery30sBPM)) / \(hrrValue(interval.heartRateRecovery60sBPM))")
                                     .font(.caption)
+                                    .fontDesign(.rounded)
                                     .foregroundStyle(.secondary)
                                     .lineLimit(1)
                                     .minimumScaleFactor(0.8)

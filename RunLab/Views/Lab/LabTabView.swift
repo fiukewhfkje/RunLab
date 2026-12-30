@@ -45,6 +45,9 @@ struct LabTabView: View {
                 .padding(.vertical, RunLabSpacing.md)
             }
             .background(RunLabTheme.canvasBackground.ignoresSafeArea())
+            .navigationDestination(for: UUID.self) { id in
+                WorkoutDetailView(appStore: appStore, sessionID: id)
+            }
             .navigationTitle("Lab")
             .navigationBarTitleDisplayMode(.large)
             .toolbar {
@@ -79,18 +82,7 @@ struct LabTabView: View {
     private var sectionContent: some View {
         switch selectedSection {
         case .records:
-            if appStore.activeSessions.isEmpty {
-                ContentUnavailableView(
-                    "No PRs Yet",
-                    systemImage: "stopwatch",
-                    description: Text("Log or sync an indoor run to see your records.")
-                )
-            } else {
-                PersonalRecordsSectionView(
-                    appStore: appStore,
-                    onSelectSession: onSelectSession
-                )
-            }
+            PersonalRecordsSectionView(appStore: appStore, onSelectSession: onSelectSession)
         case .trends:
             if appStore.activeSessions.isEmpty {
                 ContentUnavailableView(

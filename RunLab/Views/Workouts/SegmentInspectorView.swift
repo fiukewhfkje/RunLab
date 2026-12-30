@@ -88,9 +88,9 @@ struct SegmentInspectorView: View {
         Binding(
             get: { clampedStart },
             set: { proposed in
-                let snapped = (proposed / stepSeconds).rounded() * stepSeconds
+                let rounded = proposed.rounded()
                 let maxAllowed = max(0, clampedEnd - minimumSpan)
-                startSeconds = min(max(0, snapped), maxAllowed)
+                startSeconds = min(max(0, rounded), maxAllowed)
             }
         )
     }
@@ -99,11 +99,9 @@ struct SegmentInspectorView: View {
         Binding(
             get: { clampedEnd },
             set: { proposed in
-                let snapped = proposed >= totalDuration - (stepSeconds * 0.5)
-                    ? totalDuration
-                    : (proposed / stepSeconds).rounded() * stepSeconds
+                let rounded = proposed >= totalDuration - 0.5 ? totalDuration : proposed.rounded()
                 let minAllowed = min(totalDuration, clampedStart + minimumSpan)
-                endSeconds = max(minAllowed, min(totalDuration, snapped))
+                endSeconds = max(minAllowed, min(totalDuration, rounded))
             }
         )
     }
@@ -172,34 +170,41 @@ struct SegmentInspectorView: View {
             if typeSize.isAccessibilitySize {
                 VStack(alignment: .leading, spacing: RunLabSpacing.xs) {
                     Text("\(readoutText) · \(formatTime(result.durationSeconds))")
-                        .font(.headline)
+                        .font(.headline.weight(.bold))
+                        .fontDesign(.rounded)
                         .foregroundStyle(.primary)
                     if result.hasGap {
                         Text("Gap · \(coveragePct)% data")
                             .font(.caption.weight(.semibold))
+                            .fontDesign(.rounded)
                             .foregroundStyle(RunLabTheme.warning)
                     } else if coveragePct < 100 {
                         Text("\(coveragePct)% data")
-                            .font(.caption)
+                            .font(.caption.weight(.medium))
+                            .fontDesign(.rounded)
                             .foregroundStyle(.secondary)
                     }
                 }
             } else {
                 HStack(alignment: .center, spacing: RunLabSpacing.sm) {
                     Text(readoutText)
-                        .font(.headline)
+                        .font(.headline.weight(.bold))
+                        .fontDesign(.rounded)
                         .foregroundStyle(.primary)
                     Text(formatTime(result.durationSeconds))
-                        .font(.subheadline)
+                        .font(.subheadline.weight(.medium))
+                        .fontDesign(.rounded)
                         .foregroundStyle(.secondary)
                     Spacer(minLength: RunLabSpacing.xs)
                     if result.hasGap {
                         Text("Gap · \(coveragePct)% data")
                             .font(.caption.weight(.semibold))
+                            .fontDesign(.rounded)
                             .foregroundStyle(RunLabTheme.warning)
                     } else if coveragePct < 100 {
                         Text("\(coveragePct)% data")
-                            .font(.caption)
+                            .font(.caption.weight(.medium))
+                            .fontDesign(.rounded)
                             .foregroundStyle(.secondary)
                     }
                 }
@@ -221,6 +226,7 @@ struct SegmentInspectorView: View {
                     } label: {
                         Text(preset.title)
                             .font(.caption.weight(.semibold))
+                            .fontDesign(.rounded)
                             .foregroundStyle(active ? RunLabTheme.onTint : Color.primary)
                             .padding(.horizontal, RunLabSpacing.md)
                             .padding(.vertical, 6)
@@ -300,17 +306,17 @@ struct SegmentInspectorView: View {
                 // Highlight selected border
                 let selectionRect = CGRect(
                     x: startX,
-                    y: 1,
-                    width: max(2, endX - startX),
-                    height: size.height - 2
+                    y: 1.5,
+                    width: max(3, endX - startX),
+                    height: size.height - 3
                 )
                 context.stroke(
-                    Path(roundedRect: selectionRect, cornerRadius: 6),
+                    Path(roundedRect: selectionRect, cornerRadius: 8),
                     with: .color(RunLabTheme.tint),
                     lineWidth: 2
                 )
             }
-            .frame(height: 56)
+            .frame(height: 68)
             .background(
                 RunLabTheme.surfacePrimary,
                 in: RoundedRectangle(cornerRadius: RunLabRadius.compact, style: .continuous)
@@ -327,7 +333,8 @@ struct SegmentInspectorView: View {
                 Spacer()
                 Text(formatTime(totalDuration))
             }
-            .font(.caption2)
+            .font(.caption2.weight(.medium))
+            .fontDesign(.rounded)
             .foregroundStyle(.secondary)
             .accessibilityHidden(true)
         }
@@ -350,15 +357,33 @@ struct SegmentInspectorView: View {
                 }
                 continue
             }
-            low = min(low, y)
-            high = max(high, y)
             current.append(TimelinePoint(elapsed: point.elapsedSeconds, value: y))
         }
         if !current.isEmpty {
             segments.append(current)
         }
+
+        // Light 3-point moving-average smoothing strictly inside contiguous non-gap segments
+        let smoothedSegments: [[TimelinePoint]] = segments.map { seg in
+            guard seg.count >= 3 else { return seg }
+            var out = seg
+            for i in 1..<(seg.count - 1) {
+                out[i] = TimelinePoint(
+                    elapsed: seg[i].elapsed,
+                    value: (seg[i - 1].value + seg[i].value + seg[i + 1].value) / 3.0
+                )
+            }
+            return out
+        }
+
+        for seg in smoothedSegments {
+            for pt in seg {
+                low = min(low, pt.value)
+                high = max(high, pt.value)
+            }
+        }
         let range = low <= high ? low...high : nil
-        return (segments, range)
+        return (smoothedSegments, range)
     }
 
     private func drawMiniLine(
@@ -370,13 +395,13 @@ struct SegmentInspectorView: View {
         color: Color,
         xFor: (Double) -> CGFloat
     ) {
-        let pad: CGFloat = 7
+        let pad: CGFloat = 8
         let usableHeight = max(1, size.height - pad * 2)
         let rawSpan = range.upperBound - range.lowerBound
         let lower: Double
         let upper: Double
         if rawSpan >= minimumSpan {
-            let margin = rawSpan * 0.1
+            let margin = rawSpan * 0.12
             lower = range.lowerBound - margin
             upper = range.upperBound + margin
         } else {
@@ -388,21 +413,51 @@ struct SegmentInspectorView: View {
 
         for segment in segments {
             guard segment.count >= 2 else { continue }
-            var path = Path()
-            for (index, pt) in segment.enumerated() {
+            let points: [CGPoint] = segment.map { pt in
                 let x = xFor(pt.elapsed)
                 let fraction = min(1, max(0, (pt.value - lower) / span))
                 let y = size.height - pad - CGFloat(fraction) * usableHeight
-                if index == 0 {
-                    path.move(to: CGPoint(x: x, y: y))
-                } else {
-                    path.addLine(to: CGPoint(x: x, y: y))
-                }
+                return CGPoint(x: x, y: y)
             }
+
+            // Smooth Catmull-Rom cubic Bezier path
+            var linePath = Path()
+            linePath.move(to: points[0])
+            for i in 0..<(points.count - 1) {
+                let p0 = points[max(0, i - 1)]
+                let p1 = points[i]
+                let p2 = points[i + 1]
+                let p3 = points[min(points.count - 1, i + 2)]
+                let c1 = CGPoint(
+                    x: p1.x + (p2.x - p0.x) / 6.0,
+                    y: min(size.height - pad, max(pad, p1.y + (p2.y - p0.y) / 6.0))
+                )
+                let c2 = CGPoint(
+                    x: p2.x - (p3.x - p1.x) / 6.0,
+                    y: min(size.height - pad, max(pad, p2.y - (p3.y - p1.y) / 6.0))
+                )
+                linePath.addCurve(to: p2, control1: c1, control2: c2)
+            }
+
+            var fillPath = linePath
+            if let last = points.last, let first = points.first {
+                fillPath.addLine(to: CGPoint(x: last.x, y: size.height))
+                fillPath.addLine(to: CGPoint(x: first.x, y: size.height))
+                fillPath.closeSubpath()
+                context.fill(
+                    fillPath,
+                    with: .linearGradient(
+                        Gradient(colors: [color.opacity(0.24), color.opacity(0.0)]),
+                        startPoint: CGPoint(x: 0, y: pad),
+                        endPoint: CGPoint(x: 0, y: size.height)
+                    )
+                )
+            }
+
             context.stroke(
-                path,
-                with: .color(color.opacity(0.9)),
-                style: StrokeStyle(lineWidth: 1.6, lineCap: .round, lineJoin: .round)
+                linePath,
+                with: .color(color.opacity(0.95)),
+                style: StrokeStyle(lineWidth: 2.0, lineCap: .round, lineJoin: .round)
             )
         }
     }
@@ -473,7 +528,8 @@ struct SegmentInspectorView: View {
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(.secondary)
                     Text(formatTime(value))
-                        .font(.subheadline.weight(.semibold))
+                        .font(.subheadline.weight(.bold))
+                        .fontDesign(.rounded)
                         .foregroundStyle(.primary)
                 }
 
@@ -488,7 +544,7 @@ struct SegmentInspectorView: View {
             }
 
             if let sliderRange, sliderRange.upperBound > sliderRange.lowerBound {
-                Slider(value: sliderBinding, in: sliderRange, step: stepSeconds)
+                Slider(value: sliderBinding, in: sliderRange)
                     .tint(RunLabTheme.tint)
                     .accessibilityLabel(title)
                     .accessibilityValue(Duration.seconds(value).formatted(.units()))
@@ -598,13 +654,15 @@ struct SegmentInspectorView: View {
                 .font(.caption.weight(.medium))
                 .foregroundStyle(.secondary)
             Text(value)
-                .font(.headline.weight(.bold))
+                .font(.title3.weight(.bold))
+                .fontDesign(.rounded)
                 .foregroundStyle(value == "—" ? Color.secondary : (accent ?? Color.primary))
                 .lineLimit(1)
                 .minimumScaleFactor(0.75)
             if let subtitle {
                 Text(subtitle)
-                    .font(.caption2)
+                    .font(.caption2.weight(.medium))
+                    .fontDesign(.rounded)
                     .foregroundStyle(.secondary)
             }
         }

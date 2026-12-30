@@ -14,19 +14,24 @@ private struct TelemetryTrack {
     let samples: [Sample]
     let range: ClosedRange<Double>?
 
-    init(_ trace: [SynchronizedTracePoint], value: (SynchronizedTracePoint) -> Double?) {
+    init(_ trace: [SynchronizedTracePoint], smooth: Bool = false, value: (SynchronizedTracePoint) -> Double?) {
         var edges = Set<Int>()
         var segments = Array(repeating: 0, count: trace.count)
-        var segmentCounts: [Int: Int] = [:]
+        var rawValues = Array<Double?>(repeating: nil, count: trace.count)
+        var segmentIndices: [[Int]] = []
+        var currentIndices: [Int] = []
         var segment = 0
         var previous: Int?
-        var minimum: Int?
-        var maximum: Int?
         var low = Double.infinity
         var high = -Double.infinity
+
         for (index, point) in trace.enumerated() {
             guard !point.isGap, let y = value(point), y.isFinite else {
                 if let previous { edges.insert(previous) }
+                if !currentIndices.isEmpty {
+                    segmentIndices.append(currentIndices)
+                    currentIndices = []
+                }
                 previous = nil
                 continue
             }
@@ -35,19 +40,54 @@ private struct TelemetryTrack {
                 edges.insert(index)
             }
             segments[index] = segment
-            segmentCounts[segment, default: 0] += 1
+            rawValues[index] = y
+            currentIndices.append(index)
             previous = index
-            if y < low {
-                low = y
-                minimum = index
-            }
-            if y > high {
-                high = y
-                maximum = index
-            }
+            if y < low { low = y }
+            if y > high { high = y }
         }
         if let previous { edges.insert(previous) }
+        if !currentIndices.isEmpty {
+            segmentIndices.append(currentIndices)
+        }
         range = low <= high ? low...high : nil
+
+        // Light 3-point moving-average smoothing strictly inside contiguous non-gap segments
+        var displayValues = rawValues
+        var segmentCounts: [Int: Int] = [:]
+        var minimum: Int?
+        var maximum: Int?
+        var displayLow = Double.infinity
+        var displayHigh = -Double.infinity
+
+        for indices in segmentIndices {
+            let count = indices.count
+            if let first = indices.first {
+                segmentCounts[segments[first]] = count
+            }
+            if smooth && count >= 3 {
+                for pos in 1..<(count - 1) {
+                    let prevIdx = indices[pos - 1]
+                    let currIdx = indices[pos]
+                    let nextIdx = indices[pos + 1]
+                    if let p = rawValues[prevIdx], let c = rawValues[currIdx], let n = rawValues[nextIdx] {
+                        displayValues[currIdx] = (p + c + n) / 3.0
+                    }
+                }
+            }
+            for idx in indices {
+                if let y = displayValues[idx] {
+                    if y < displayLow {
+                        displayLow = y
+                        minimum = idx
+                    }
+                    if y > displayHigh {
+                        displayHigh = y
+                        maximum = idx
+                    }
+                }
+            }
+        }
 
         let limit = 360
         if edges.count < limit, let minimum { edges.insert(minimum) }
@@ -58,14 +98,42 @@ private struct TelemetryTrack {
             if indices.count <= count { return indices }
             return (0..<count).map { indices[$0 * (indices.count - 1) / max(1, count - 1)] }
         }
-        let indices = evenlySpaced(edges.sorted(), count: limit) + evenlySpaced(pool, count: extra)
-        samples = indices.sorted().compactMap { index in
+        let chosen = evenlySpaced(edges.sorted(), count: limit) + evenlySpaced(pool, count: extra)
+        samples = chosen.sorted().compactMap { index in
             let point = trace[index]
-            guard let y = value(point) else { return nil }
+            guard let y = displayValues[index] else { return nil }
             let seg = segments[index]
-            return Sample(id: index, second: point.elapsedSeconds, value: y, segment: seg,
-                          isSingleton: segmentCounts[seg] == 1)
+            return Sample(
+                id: index,
+                second: point.elapsedSeconds,
+                value: y,
+                segment: seg,
+                isSingleton: segmentCounts[seg] == 1
+            )
         }
+    }
+
+    func nearestValue(to targetSecond: Double, maxDistance: Double = 3.0) -> Double? {
+        guard !samples.isEmpty else { return nil }
+        var low = 0
+        var high = samples.count - 1
+        while low < high {
+            let mid = (low + high) / 2
+            if samples[mid].second < targetSecond {
+                low = mid + 1
+            } else {
+                high = mid
+            }
+        }
+        let candidate: Sample
+        if low == 0 {
+            candidate = samples[0]
+        } else {
+            let prev = samples[low - 1]
+            let curr = samples[low]
+            candidate = abs(prev.second - targetSecond) <= abs(curr.second - targetSecond) ? prev : curr
+        }
+        return abs(candidate.second - targetSecond) <= maxDistance ? candidate.value : nil
     }
 }
 
@@ -89,17 +157,18 @@ struct SynchronizedChartsView: View {
     @State private var scrubbedSecond: Double?
     @State private var showOxygen = false
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     init(trace: [SynchronizedTracePoint], intervals: [DetectedInterval], units: UnitPreference) {
         self.trace = trace
         self.intervals = intervals
         self.units = units
-        heart = TelemetryTrack(trace) { $0.heartRateBPM }
-        speed = TelemetryTrack(trace) { point in
+        heart = TelemetryTrack(trace, smooth: true) { $0.heartRateBPM }
+        speed = TelemetryTrack(trace, smooth: true) { point in
             point.speedMetersPerSecond.map { RunLabFormatting.speedValue(metersPerSecond: $0, units: units) }
         }
-        grade = TelemetryTrack(trace) { $0.inclinePercent }
-        oxygen = TelemetryTrack(trace) { $0.estimatedVO2MLKgMin }
+        grade = TelemetryTrack(trace, smooth: false) { $0.inclinePercent }
+        oxygen = TelemetryTrack(trace, smooth: true) { $0.estimatedVO2MLKgMin }
         let maximum = max(1, trace.last?.elapsedSeconds ?? 0)
         end = maximum
 
@@ -155,6 +224,15 @@ struct SynchronizedChartsView: View {
         return [0, mid1, mid2, end]
     }
 
+    private var scrubSliderBinding: Binding<Double> {
+        Binding(
+            get: { scrubbedSecond ?? 0 },
+            set: { newValue in
+                scrubbedSecond = min(end, max(0, newValue))
+            }
+        )
+    }
+
     private func nearestTracePoint(to target: Double) -> SynchronizedTracePoint? {
         guard !trace.isEmpty else { return nil }
         var low = 0
@@ -185,7 +263,7 @@ struct SynchronizedChartsView: View {
         var lower: Double
         var upper: Double
         if rawSpan >= minimumSpan {
-            let pad = rawSpan * 0.1
+            let pad = rawSpan * 0.12
             lower = rawMin - pad
             upper = rawMax + pad
         } else {
@@ -203,13 +281,6 @@ struct SynchronizedChartsView: View {
         return lower...upper
     }
 
-    private var selection: Binding<Double?> {
-        Binding(get: { scrubbedSecond }, set: { second in
-            guard let second else { return }
-            scrubbedSecond = min(end, max(0, second))
-        })
-    }
-
     var body: some View {
         let bottomTrackID: String? = {
             if showOxygen && oxygen.range != nil { return "oxygen" }
@@ -221,64 +292,132 @@ struct SynchronizedChartsView: View {
 
         VStack(alignment: .leading, spacing: RunLabSpacing.md) {
             readoutHeader
+            scrubBar
             Divider()
 
             if heart.range != nil {
-                track(heart, "Heart Rate", RunLabTheme.heartRate,
-                      unit: "bpm", height: 124, minimumSpan: 20, floorAtZero: false, work: true,
-                      showTimeAxis: bottomTrackID == "heart",
-                      selectedValue: { $0.isGap ? nil : $0.heartRateBPM })
+                track(
+                    heart,
+                    "Heart Rate",
+                    RunLabTheme.heartRate,
+                    unit: "bpm",
+                    height: 136,
+                    minimumSpan: 20,
+                    floorAtZero: false,
+                    interpolation: .catmullRom,
+                    work: true,
+                    showTimeAxis: bottomTrackID == "heart",
+                    selectedValue: { point in
+                        guard !point.isGap, point.heartRateBPM != nil else { return nil }
+                        return heart.nearestValue(to: point.elapsedSeconds) ?? point.heartRateBPM
+                    }
+                )
             }
             if speed.range != nil {
-                track(speed, "Speed", RunLabTheme.speed,
-                      unit: units.speedUnitShort, height: 124,
-                      minimumSpan: units == .imperial ? 1.0 : 1.5,
-                      floorAtZero: false, work: true,
-                      showTimeAxis: bottomTrackID == "speed",
-                      selectedValue: { point in
-                          guard !point.isGap else { return nil }
-                          return point.speedMetersPerSecond.map {
-                              RunLabFormatting.speedValue(metersPerSecond: $0, units: units)
-                          }
-                      })
+                track(
+                    speed,
+                    "Speed",
+                    RunLabTheme.speed,
+                    unit: units.speedUnitShort,
+                    height: 136,
+                    minimumSpan: units == .imperial ? 1.0 : 1.5,
+                    floorAtZero: false,
+                    interpolation: .catmullRom,
+                    work: true,
+                    showTimeAxis: bottomTrackID == "speed",
+                    selectedValue: { point in
+                        guard !point.isGap, let mps = point.speedMetersPerSecond else { return nil }
+                        let raw = RunLabFormatting.speedValue(metersPerSecond: mps, units: units)
+                        return speed.nearestValue(to: point.elapsedSeconds) ?? raw
+                    }
+                )
             }
             if grade.range != nil {
-                track(grade, "Incline", RunLabTheme.incline,
-                      unit: "%", height: 80, minimumSpan: 2.0, floorAtZero: true,
-                      showTimeAxis: bottomTrackID == "grade",
-                      selectedValue: { $0.isGap ? nil : $0.inclinePercent })
+                track(
+                    grade,
+                    "Incline",
+                    RunLabTheme.incline,
+                    unit: "%",
+                    height: 88,
+                    minimumSpan: 2.0,
+                    floorAtZero: true,
+                    interpolation: .stepEnd,
+                    showTimeAxis: bottomTrackID == "grade",
+                    selectedValue: { point in
+                        guard !point.isGap else { return nil }
+                        return point.inclinePercent
+                    }
+                )
             }
             if oxygen.range != nil {
-                DisclosureGroup(isExpanded: $showOxygen) {
-                    plot(oxygen, title: "VO₂ Demand", unit: "mL/kg/min",
-                         color: RunLabTheme.vo2, height: 96, minimumSpan: 10, floorAtZero: false,
-                         work: false, showTimeAxis: bottomTrackID == "oxygen",
-                         selectedValue: { $0.isGap ? nil : $0.estimatedVO2MLKgMin })
-                    .padding(.top, RunLabSpacing.xs)
-                } label: {
-                    HStack(spacing: 6) {
-                        Circle()
-                            .fill(RunLabTheme.vo2)
-                            .frame(width: 7, height: 7)
-                            .accessibilityHidden(true)
-                        Text("VO₂ Demand")
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(.primary)
-                        if let range = oxygen.range {
-                            Text("\(range.lowerBound.formatted(.number.precision(.fractionLength(0...1))))–\(range.upperBound.formatted(.number.precision(.fractionLength(0...1)))) mL/kg/min")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                                .lineLimit(1)
-                        }
-                    }
-                    .frame(minHeight: 44)
-                }
-                .tint(RunLabTheme.vo2)
+                vo2Section(showTimeAxis: bottomTrackID == "oxygen")
             }
         }
         .monospacedDigit()
         .padding(RunLabSpacing.lg)
         .runLabSurface()
+    }
+
+    private func vo2Section(showTimeAxis: Bool) -> some View {
+        VStack(alignment: .leading, spacing: RunLabSpacing.xs) {
+            Button {
+                if reduceMotion {
+                    showOxygen.toggle()
+                } else {
+                    withAnimation(.snappy(duration: 0.24)) {
+                        showOxygen.toggle()
+                    }
+                }
+            } label: {
+                HStack(spacing: 8) {
+                    Circle()
+                        .fill(RunLabTheme.vo2)
+                        .frame(width: 8, height: 8)
+                        .accessibilityHidden(true)
+                    Text("VO₂ Demand")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(.primary)
+                    if let range = oxygen.range {
+                        Text("\(range.lowerBound.formatted(.number.precision(.fractionLength(0...1))))–\(range.upperBound.formatted(.number.precision(.fractionLength(0...1)))) mL/kg/min")
+                            .font(.caption.weight(.medium))
+                            .fontDesign(.rounded)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
+                    Spacer(minLength: RunLabSpacing.xs)
+                    Image(systemName: "chevron.right")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                        .rotationEffect(.degrees(showOxygen ? 90 : 0))
+                        .accessibilityHidden(true)
+                }
+                .frame(minHeight: 40)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityHint(showOxygen ? "Hides VO₂ demand chart." : "Shows VO₂ demand chart.")
+
+            if showOxygen {
+                plot(
+                    oxygen,
+                    title: "VO₂ Demand",
+                    unit: "mL/kg/min",
+                    color: RunLabTheme.vo2,
+                    height: 100,
+                    minimumSpan: 10,
+                    floorAtZero: false,
+                    interpolation: .catmullRom,
+                    work: false,
+                    showTimeAxis: showTimeAxis,
+                    selectedValue: { point in
+                        guard !point.isGap, point.estimatedVO2MLKgMin != nil else { return nil }
+                        return oxygen.nearestValue(to: point.elapsedSeconds) ?? point.estimatedVO2MLKgMin
+                    }
+                )
+                .padding(.top, 2)
+                .transition(.opacity)
+            }
+        }
     }
 
     private var readoutHeader: some View {
@@ -295,35 +434,49 @@ struct SynchronizedChartsView: View {
                 if let point {
                     Text(RunLabFormatting.formatDuration(seconds: point.elapsedSeconds))
                         .font(.subheadline.weight(.bold))
+                        .fontDesign(.rounded)
                         .foregroundStyle(.primary)
                         .accessibilityLabel("Elapsed \(Duration.seconds(point.elapsedSeconds).formatted(.units()))")
                     if point.isGap {
                         Text("Gap")
                             .font(.caption2.weight(.semibold))
                             .foregroundStyle(RunLabTheme.warning)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 2)
+                            .background(RunLabTheme.warning.opacity(0.14), in: Capsule())
                     }
                 } else {
                     Text("Avg")
-                        .font(.subheadline.weight(.bold))
+                        .font(.caption.weight(.bold))
+                        .fontDesign(.rounded)
                         .foregroundStyle(.secondary)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 3)
+                        .background(RunLabTheme.surfaceInset, in: Capsule())
                         .accessibilityLabel("Workout averages")
                 }
 
                 Spacer(minLength: RunLabSpacing.xs)
 
-                Button("Reset") {
+                Button {
                     scrubbedSecond = nil
+                } label: {
+                    Text("Reset")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(RunLabTheme.tint)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 4)
+                        .background(RunLabTheme.tint.opacity(0.12), in: Capsule())
                 }
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(RunLabTheme.tint)
-                .frame(minWidth: 44, minHeight: 44, alignment: .trailing)
-                .contentShape(Rectangle())
+                .buttonStyle(.plain)
+                .frame(minHeight: 30)
+                .contentShape(Capsule())
                 .opacity(isScrubbing ? 1 : 0)
                 .disabled(!isScrubbing)
                 .accessibilityHidden(!isScrubbing)
                 .accessibilityLabel("Reset scrubber")
             }
-            .frame(minHeight: 44)
+            .frame(minHeight: 30)
 
             let columns = Array(
                 repeating: GridItem(.flexible(), spacing: RunLabSpacing.sm, alignment: .leading),
@@ -341,9 +494,38 @@ struct SynchronizedChartsView: View {
             .accessibilityAdjustableAction { direction in
                 let base = selected?.elapsedSeconds ?? 0
                 let step = direction == .increment ? 1.0 : -1.0
-                selection.wrappedValue = base + step
+                scrubbedSecond = min(end, max(0, base + step))
             }
         }
+    }
+
+    private var scrubBar: some View {
+        HStack(spacing: RunLabSpacing.sm) {
+            Text("0:00")
+                .font(.caption2.weight(.medium))
+                .fontDesign(.rounded)
+                .foregroundStyle(.secondary)
+                .accessibilityHidden(true)
+
+            Slider(value: scrubSliderBinding, in: 0...end)
+                .tint(RunLabTheme.tint)
+                .accessibilityLabel("Timeline scrubber")
+                .accessibilityValue(
+                    scrubbedSecond.map { Duration.seconds($0).formatted(.units()) } ?? "Averages"
+                )
+
+            Text(RunLabFormatting.formatDuration(seconds: end))
+                .font(.caption2.weight(.medium))
+                .fontDesign(.rounded)
+                .foregroundStyle(.secondary)
+                .accessibilityHidden(true)
+        }
+        .padding(.horizontal, RunLabSpacing.sm)
+        .padding(.vertical, 6)
+        .background(
+            RunLabTheme.surfaceInset.opacity(0.65),
+            in: RoundedRectangle(cornerRadius: RunLabRadius.compact, style: .continuous)
+        )
     }
 
     private func numericReading(
@@ -358,11 +540,12 @@ struct SynchronizedChartsView: View {
         let spokenValue = formatted.map { unit.isEmpty ? $0 : "\($0) \(unit)" } ?? "unavailable"
         return VStack(alignment: .leading, spacing: 1) {
             Text(name)
-                .font(.caption2)
+                .font(.caption2.weight(.medium))
                 .foregroundStyle(.secondary)
             HStack(alignment: .firstTextBaseline, spacing: 2) {
                 Text(formatted ?? "—")
-                    .font(.subheadline.weight(.bold))
+                    .font(.callout.weight(.bold))
+                    .fontDesign(.rounded)
                     .foregroundStyle(formatted != nil ? color : .secondary)
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)
@@ -389,11 +572,12 @@ struct SynchronizedChartsView: View {
 
         return VStack(alignment: .leading, spacing: 1) {
             Text(name)
-                .font(.caption2)
+                .font(.caption2.weight(.medium))
                 .foregroundStyle(.secondary)
             HStack(alignment: .firstTextBaseline, spacing: 2) {
                 Text(formatted?.number ?? "—")
-                    .font(.subheadline.weight(.bold))
+                    .font(.callout.weight(.bold))
+                    .fontDesign(.rounded)
                     .foregroundStyle(formatted != nil ? color : .secondary)
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)
@@ -416,30 +600,42 @@ struct SynchronizedChartsView: View {
         height: CGFloat,
         minimumSpan: Double,
         floorAtZero: Bool,
+        interpolation: InterpolationMethod,
         work: Bool = false,
         showTimeAxis: Bool = false,
         selectedValue: @escaping (SynchronizedTracePoint) -> Double?
     ) -> some View {
         VStack(alignment: .leading, spacing: RunLabSpacing.xs) {
-            HStack(alignment: .center, spacing: 6) {
+            HStack(alignment: .center, spacing: 8) {
                 Circle()
                     .fill(color)
-                    .frame(width: 7, height: 7)
+                    .frame(width: 8, height: 8)
                     .accessibilityHidden(true)
                 Text(label)
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(.primary)
                 if let range = data.range {
                     Text("\(range.lowerBound.formatted(.number.precision(.fractionLength(0...1))))–\(range.upperBound.formatted(.number.precision(.fractionLength(0...1)))) \(unit)")
-                        .font(.caption)
+                        .font(.caption.weight(.medium))
+                        .fontDesign(.rounded)
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                 }
                 Spacer(minLength: 0)
             }
-            plot(data, title: label, unit: unit, color: color, height: height,
-                 minimumSpan: minimumSpan, floorAtZero: floorAtZero,
-                 work: work, showTimeAxis: showTimeAxis, selectedValue: selectedValue)
+            plot(
+                data,
+                title: label,
+                unit: unit,
+                color: color,
+                height: height,
+                minimumSpan: minimumSpan,
+                floorAtZero: floorAtZero,
+                interpolation: interpolation,
+                work: work,
+                showTimeAxis: showTimeAxis,
+                selectedValue: selectedValue
+            )
         }
     }
 
@@ -451,6 +647,7 @@ struct SynchronizedChartsView: View {
         height: CGFloat,
         minimumSpan: Double,
         floorAtZero: Bool,
+        interpolation: InterpolationMethod,
         work: Bool,
         showTimeAxis: Bool,
         selectedValue: @escaping (SynchronizedTracePoint) -> Double?
@@ -474,71 +671,97 @@ struct SynchronizedChartsView: View {
         return Chart {
             if work {
                 ForEach(intervals) { interval in
-                    RectangleMark(xStart: .value("Start", interval.startOffsetSeconds),
-                                  xEnd: .value("End", interval.endOffsetSeconds))
-                        .foregroundStyle(RunLabTheme.speed.opacity(0.09))
+                    RectangleMark(
+                        xStart: .value("Start", interval.startOffsetSeconds),
+                        xEnd: .value("End", interval.endOffsetSeconds)
+                    )
+                    .foregroundStyle(RunLabTheme.speed.opacity(0.08))
                 }
             }
             ForEach(gaps.indices, id: \.self) { i in
-                RectangleMark(xStart: .value("Gap start", gaps[i].lowerBound),
-                              xEnd: .value("Gap end", gaps[i].upperBound))
-                    .foregroundStyle(Color.secondary.opacity(0.20))
+                RectangleMark(
+                    xStart: .value("Gap start", gaps[i].lowerBound),
+                    xEnd: .value("Gap end", gaps[i].upperBound)
+                )
+                .foregroundStyle(Color.secondary.opacity(0.16))
             }
             ForEach(data.samples) { sample in
-                if !sample.isSingleton {
+                if sample.isSingleton {
+                    PointMark(
+                        x: .value("Time", sample.second),
+                        y: .value("Value", sample.value)
+                    )
+                    .foregroundStyle(color)
+                    .symbolSize(28)
+                } else {
                     AreaMark(
                         x: .value("Time", sample.second),
                         yStart: .value("Base", yDomain.lowerBound),
                         yEnd: .value("Value", sample.value),
                         series: .value("Segment", sample.segment)
                     )
+                    .interpolationMethod(interpolation)
                     .foregroundStyle(
                         LinearGradient(
-                            colors: [color.opacity(0.18), color.opacity(0.01)],
+                            colors: [color.opacity(0.28), color.opacity(0.0)],
                             startPoint: .top,
                             endPoint: .bottom
                         )
                     )
-                }
-                if sample.isSingleton {
-                    PointMark(x: .value("Time", sample.second), y: .value("Value", sample.value))
-                        .foregroundStyle(color)
-                        .symbolSize(24)
-                } else {
+
                     LineMark(
                         x: .value("Time", sample.second),
                         y: .value("Value", sample.value),
                         series: .value("Segment", sample.segment)
                     )
+                    .interpolationMethod(interpolation)
                     .foregroundStyle(color)
-                    .lineStyle(StrokeStyle(lineWidth: 1.9, lineJoin: .round))
+                    .lineStyle(StrokeStyle(lineWidth: 2.5, lineCap: .round, lineJoin: .round))
                 }
             }
             if let scrubPoint {
                 RuleMark(x: .value("Time", scrubPoint.elapsedSeconds))
-                    .foregroundStyle(Color.primary.opacity(0.65))
-                    .lineStyle(StrokeStyle(lineWidth: 1))
+                    .foregroundStyle(Color.primary.opacity(0.45))
+                    .lineStyle(StrokeStyle(lineWidth: 1.25))
                 if let scrubY {
-                    PointMark(x: .value("Time", scrubPoint.elapsedSeconds), y: .value("Value", scrubY))
-                        .foregroundStyle(RunLabTheme.surfacePrimary)
-                        .symbolSize(64)
-                    PointMark(x: .value("Time", scrubPoint.elapsedSeconds), y: .value("Value", scrubY))
-                        .foregroundStyle(color)
-                        .symbolSize(34)
+                    PointMark(
+                        x: .value("Time", scrubPoint.elapsedSeconds),
+                        y: .value("Value", scrubY)
+                    )
+                    .foregroundStyle(color.opacity(0.28))
+                    .symbolSize(140)
+
+                    PointMark(
+                        x: .value("Time", scrubPoint.elapsedSeconds),
+                        y: .value("Value", scrubY)
+                    )
+                    .foregroundStyle(RunLabTheme.surfacePrimary)
+                    .symbolSize(76)
+
+                    PointMark(
+                        x: .value("Time", scrubPoint.elapsedSeconds),
+                        y: .value("Value", scrubY)
+                    )
+                    .foregroundStyle(color)
+                    .symbolSize(36)
                 }
             }
         }
         .chartXScale(domain: 0...end, range: .plotDimension(startPadding: 4, endPadding: 4))
         .chartYScale(domain: yDomain)
+        .chartPlotStyle { plotArea in
+            plotArea.clipped()
+        }
         .chartYAxis {
             AxisMarks(position: .trailing, values: .automatic(desiredCount: 3)) { value in
-                AxisGridLine(stroke: StrokeStyle(lineWidth: 0.6, dash: [3, 3]))
-                    .foregroundStyle(Color.primary.opacity(0.10))
+                AxisGridLine(stroke: StrokeStyle(lineWidth: 0.75))
+                    .foregroundStyle(Color.primary.opacity(0.06))
                 AxisValueLabel {
                     if let number = value.as(Double.self) {
                         Text(number.formatted(.number.precision(.fractionLength(0...1))))
                             .font(.caption2)
-                            .foregroundStyle(.secondary)
+                            .fontDesign(.rounded)
+                            .foregroundStyle(.secondary.opacity(0.85))
                     }
                 }
             }
@@ -550,14 +773,14 @@ struct SynchronizedChartsView: View {
                         if let second = value.as(Double.self) {
                             Text(RunLabFormatting.formatDuration(seconds: second))
                                 .font(.caption2)
-                                .foregroundStyle(.secondary)
+                                .fontDesign(.rounded)
+                                .foregroundStyle(.secondary.opacity(0.85))
                         }
                     }
                 }
             }
         }
         .chartLegend(.hidden)
-        .chartXSelection(value: selection)
         .frame(height: height)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(summaryLabel)

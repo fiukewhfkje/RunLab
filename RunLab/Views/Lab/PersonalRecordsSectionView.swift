@@ -33,7 +33,8 @@ struct PersonalRecordsSectionView: View {
         VStack(alignment: .leading, spacing: RunLabSpacing.md) {
             Text("Total Distance").font(.subheadline).foregroundStyle(.secondary)
             Text(RunLabFormatting.formatDistance(meters: stats.totalDistanceMeters, units: units))
-                .font(.title.weight(.bold).monospacedDigit())
+                .font(.title.bold().monospacedDigit())
+                .fontDesign(.rounded)
                 .foregroundStyle(.primary)
                 .accessibilityLabel("Total indoor distance: \(RunLabFormatting.formatDistance(meters: stats.totalDistanceMeters, units: units)).")
 
@@ -61,7 +62,8 @@ struct PersonalRecordsSectionView: View {
                 .font(.caption2)
                 .foregroundStyle(.secondary)
             Text(value)
-                .font(.subheadline.weight(.semibold).monospacedDigit())
+                .font(.headline.bold().monospacedDigit())
+                .fontDesign(.rounded)
                 .foregroundStyle(.primary)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -71,115 +73,59 @@ struct PersonalRecordsSectionView: View {
 
     private var recordsListCard: some View {
         let records = recordsByCategory
-        let achieved = PersonalRecordCategory.allCases.compactMap { records[$0] }
-        let missing = PersonalRecordCategory.allCases.filter { records[$0] == nil }
-
+        let categories: [PersonalRecordCategory] = [
+            .fastestMile, .fastest5K, .fastest10K, .longestDistance, .greatestElevationGain
+        ]
         return VStack(alignment: .leading, spacing: RunLabSpacing.md) {
             Text("Personal Records").font(.headline).accessibilityAddTraits(.isHeader)
-            if !achieved.isEmpty {
-                VStack(spacing: 0) {
-                    ForEach(achieved, id: \.category) { record in
-                        if record.category != achieved.first?.category { Divider() }
+            VStack(spacing: 0) {
+                ForEach(categories) { category in
+                    if category != categories.first { Divider() }
+                    if let record = records[category] {
                         achievedRecordRow(record)
-                    }
-                }
-                .padding(.horizontal, RunLabSpacing.md)
-                .runLabSurface()
-            }
-            if !missing.isEmpty {
-                DisclosureGroup {
-                    ForEach(missing) { category in
+                    } else {
                         unachievedRecordRow(for: category)
                     }
-                } label: {
-                    Text("Not yet recorded (\(missing.count))")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                        .frame(minHeight: 44)
                 }
             }
-        }
-    }
-
-    private func recordLabel(_ category: PersonalRecordCategory) -> some View {
-        HStack(spacing: RunLabSpacing.xs) {
-            Text(shortName(for: category))
-            if category == .fastestFlatEquivalent5K {
-                Text("Est.").font(.caption).foregroundStyle(.secondary)
-            }
+            .padding(.horizontal, RunLabSpacing.lg)
+            .runLabSurface()
         }
     }
 
     private func achievedRecordRow(_ record: PersonalRecord) -> some View {
         let formattedDate = record.date.formatted(date: .abbreviated, time: .omitted)
         let pace = derivedPace(for: record)
+        let stacked = dynamicTypeSize >= .xxLarge
+        let layout = stacked
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: RunLabSpacing.xs))
+            : AnyLayout(HStackLayout(spacing: RunLabSpacing.sm))
 
-        return Button {
-            onSelectSession(record.sessionID)
-        } label: {
-            Group {
-                if dynamicTypeSize.isAccessibilitySize {
-                    VStack(alignment: .leading, spacing: RunLabSpacing.xs) {
-                        HStack {
-                            recordLabel(record.category)
-                                .font(.subheadline.weight(.semibold))
-                                .foregroundStyle(.primary)
-                            Spacer()
-                            Image(systemName: "chevron.right")
-                                .font(.caption.weight(.semibold))
-                                .foregroundStyle(.tertiary)
-                                .accessibilityHidden(true)
-                        }
+        return NavigationLink(value: record.sessionID) {
+            HStack(spacing: RunLabSpacing.md) {
+                Image(systemName: symbolName(for: record.category))
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(record.category == .greatestElevationGain ? RunLabTheme.incline : RunLabTheme.speed)
+                    .frame(width: 24)
+                layout {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(shortName(for: record.category)).font(.subheadline.weight(.semibold))
+                        Text(formattedDate).font(.caption).foregroundStyle(.secondary)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    VStack(alignment: stacked ? .leading : .trailing, spacing: 2) {
                         Text(record.formattedPrimary)
-                            .font(.headline.weight(.bold).monospacedDigit())
-                            .foregroundStyle(.primary)
-                        HStack(spacing: RunLabSpacing.sm) {
-                            if let pace {
-                                Text(pace)
-                                    .font(.caption.monospacedDigit())
-                                    .foregroundStyle(.secondary)
-                            }
-                            Text(formattedDate)
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
+                            .font(.headline.bold().monospacedDigit())
+                            .fontDesign(.rounded)
+                        if let pace {
+                            Text(pace).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
                         }
                     }
-                } else {
-                    HStack(alignment: .center, spacing: RunLabSpacing.md) {
-                        Image(systemName: symbolName(for: record.category))
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(accentColor(for: record.category))
-                            .frame(width: 24, alignment: .center)
-                            .accessibilityHidden(true)
-
-                        VStack(alignment: .leading, spacing: 1) {
-                            recordLabel(record.category)
-                                .font(.subheadline.weight(.semibold))
-                                .foregroundStyle(.primary)
-                            Text(formattedDate)
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        }
-
-                        Spacer(minLength: RunLabSpacing.xs)
-
-                        VStack(alignment: .trailing, spacing: 1) {
-                            Text(record.formattedPrimary)
-                                .font(.headline.weight(.bold).monospacedDigit())
-                                .foregroundStyle(.primary)
-                            if let pace {
-                                Text(pace)
-                                    .font(.caption2.monospacedDigit())
-                                    .foregroundStyle(.secondary)
-                            }
-                        }
-
-                        Image(systemName: "chevron.right")
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(.tertiary)
-                            .accessibilityHidden(true)
-                    }
+                    .layoutPriority(1)
                 }
+                Image(systemName: "chevron.right")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.tertiary)
             }
             .padding(.vertical, RunLabSpacing.md)
             .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
@@ -202,7 +148,7 @@ struct PersonalRecordsSectionView: View {
                 .frame(width: 24, alignment: .center)
                 .accessibilityHidden(true)
 
-            recordLabel(category)
+            Text(shortName(for: category))
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
 
@@ -223,52 +169,34 @@ struct PersonalRecordsSectionView: View {
         switch record.category {
         case .fastestMile:
             return RunLabFormatting.formatPace(metersPerSecond: RunLabFormatting.metersPerMile / record.value, units: units)
-        case .fastest5K, .fastestFlatEquivalent5K:
+        case .fastest5K:
             return RunLabFormatting.formatPace(metersPerSecond: 5000.0 / record.value, units: units)
         case .fastest10K:
             return RunLabFormatting.formatPace(metersPerSecond: 10000.0 / record.value, units: units)
-        case .highestSpeed10Min:
-            return RunLabFormatting.formatPace(metersPerSecond: record.value, units: units)
         case .longestDistance, .greatestElevationGain:
-            return nil
+            guard let speed = appStore.analysis(for: record.sessionID)?.averageSpeedMetersPerSecond,
+                  speed.isFinite, speed > 0.1 else { return nil }
+            return RunLabFormatting.formatPace(metersPerSecond: speed, units: units)
+        default: return nil
         }
     }
 
     private func shortName(for category: PersonalRecordCategory) -> String {
         switch category {
-        case .fastestMile: "Mile"
+        case .fastestMile: "1 Mile"
         case .fastest5K: "5K"
         case .fastest10K: "10K"
-        case .fastestFlatEquivalent5K: "Flat-equivalent 5K"
-        case .highestSpeed10Min: "Fastest 10 min"
         case .longestDistance: "Longest Run"
         case .greatestElevationGain: "Biggest Climb"
+        default: category.displayName
         }
     }
 
     private func symbolName(for category: PersonalRecordCategory) -> String {
         switch category {
-        case .fastestMile, .fastest5K, .fastest10K:
-            "stopwatch"
-        case .fastestFlatEquivalent5K:
-            "arrow.left.and.right"
-        case .highestSpeed10Min:
-            "speedometer"
-        case .longestDistance:
-            "ruler"
-        case .greatestElevationGain:
-            "mountain.2"
-        }
-    }
-
-    private func accentColor(for category: PersonalRecordCategory) -> Color {
-        switch category {
-        case .fastestMile, .fastest5K, .fastest10K, .highestSpeed10Min:
-            RunLabTheme.speed
-        case .fastestFlatEquivalent5K, .longestDistance:
-            RunLabTheme.speed
-        case .greatestElevationGain:
-            RunLabTheme.incline
+        case .longestDistance: "ruler"
+        case .greatestElevationGain: "mountain.2"
+        default: "stopwatch"
         }
     }
 }

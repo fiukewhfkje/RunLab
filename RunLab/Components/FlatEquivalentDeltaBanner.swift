@@ -34,7 +34,7 @@ struct FlatEquivalentDeltaBanner: View {
         let delta = result.timeDeltaSeconds
         guard abs(delta) >= 0.5 else { return "Flat run" }
         let duration = RunLabFormatting.formatDuration(seconds: abs(delta))
-        return delta < 0 ? "\(duration) faster on flat ground" : "\(duration) slower on flat ground"
+        return delta < 0 ? "\(duration) faster on flat" : "\(duration) slower on flat"
     }
 
     private var deltaColor: Color {
@@ -143,13 +143,15 @@ struct FlatEquivalentDeltaBanner: View {
     }
 
     private var flatColumn: some View {
-        time("Estimated flat", duration: flatTimeText)
+        time("Estimated Flat", duration: flatTimeText)
     }
 
     private func time(_ title: String, duration: String) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(title).font(.subheadline).foregroundStyle(.secondary)
-            Text(duration).font(.title2.bold().monospacedDigit())
+            Text(duration)
+                .font(.title2.bold().monospacedDigit())
+                .fontDesign(.rounded)
         }
     }
 

@@ -9,23 +9,23 @@ enum RunLabTheme {
     // MARK: - Surfaces & Chrome
 
     static let canvasBackground = adaptiveColor(
-        dark: rgb(0x0B, 0x0D, 0x11),
+        dark: rgb(0x00, 0x00, 0x00),
         light: systemGroupedBackground
     )
 
     static let surfacePrimary = adaptiveColor(
-        dark: rgb(0x14, 0x18, 0x21),
+        dark: rgb(0x1C, 0x1C, 0x1E),
         light: secondarySystemGroupedBackground
     )
 
     static let surfaceElevated = adaptiveColor(
-        dark: rgb(0x1B, 0x21, 0x2E),
+        dark: rgb(0x22, 0x22, 0x25),
         light: secondarySystemGroupedBackground
     )
 
     static let surfaceInset = adaptiveColor(
-        dark: rgb(0x1B, 0x21, 0x2E),
-        light: rgb(0xEA, 0xEC, 0xF0)
+        dark: rgb(0x2C, 0x2C, 0x2E),
+        light: rgb(0xEF, 0xEF, 0xF4)
     )
 
     static let hairlineBorder = adaptiveColor(
@@ -166,8 +166,8 @@ enum RunLabSpacing {
 }
 
 enum RunLabRadius {
-    static let compact: CGFloat = 12
-    static let card: CGFloat = 16
+    static let compact: CGFloat = 14
+    static let card: CGFloat = 20
 }
 
 extension AppearancePreference {
@@ -248,11 +248,8 @@ private struct RunLabSurfaceModifier: ViewModifier {
         content
             .background {
                 shape.fill(elevated ? RunLabTheme.surfaceElevated : RunLabTheme.surfacePrimary)
-                    .shadow(color: elevated && colorScheme == .light ? Color.black.opacity(0.06) : .clear,
+                    .shadow(color: elevated && colorScheme == .light ? Color.black.opacity(0.05) : .clear,
                             radius: 10, y: 3)
-            }
-            .overlay {
-                shape.strokeBorder(RunLabTheme.hairlineBorder, lineWidth: 1)
             }
     }
 }
@@ -263,17 +260,17 @@ struct RunLabPrimaryButtonStyle: ButtonStyle {
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .font(.subheadline.weight(.semibold))
+            .font(.headline.weight(.semibold))
             .foregroundStyle(RunLabTheme.onTint)
             .padding(.horizontal, RunLabSpacing.lg)
             .multilineTextAlignment(.center)
             .padding(.vertical, RunLabSpacing.sm)
-            .frame(minHeight: 48)
+            .frame(minHeight: 50)
             .background(
                 RunLabTheme.tint.opacity(isEnabled ? 1.0 : 0.4),
-                in: RoundedRectangle(cornerRadius: RunLabRadius.compact, style: .continuous)
+                in: Capsule()
             )
-            .contentShape(RoundedRectangle(cornerRadius: RunLabRadius.compact, style: .continuous))
+            .contentShape(Capsule())
             .scaleEffect(configuration.isPressed && !reduceMotion ? 0.98 : 1)
             .opacity(configuration.isPressed ? 0.85 : 1)
             .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: configuration.isPressed)
@@ -285,22 +282,15 @@ struct RunLabSecondaryButtonStyle: ButtonStyle {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     func makeBody(configuration: Configuration) -> some View {
-        let shape = RoundedRectangle(cornerRadius: RunLabRadius.compact, style: .continuous)
         configuration.label
-            .font(.subheadline.weight(.medium))
+            .font(.headline.weight(.semibold))
             .foregroundStyle(isEnabled ? Color.primary : Color.secondary)
             .padding(.horizontal, RunLabSpacing.lg)
             .multilineTextAlignment(.center)
             .padding(.vertical, RunLabSpacing.sm)
-            .frame(minHeight: 48)
-            .background(
-                RunLabTheme.surfaceElevated,
-                in: shape
-            )
-            .overlay {
-                shape.strokeBorder(RunLabTheme.hairlineBorder, lineWidth: 1)
-            }
-            .contentShape(shape)
+            .frame(minHeight: 50)
+            .background(RunLabTheme.surfaceInset, in: Capsule())
+            .contentShape(Capsule())
             .scaleEffect(configuration.isPressed && !reduceMotion ? 0.98 : 1)
             .opacity(configuration.isPressed ? 0.85 : 1)
             .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: configuration.isPressed)

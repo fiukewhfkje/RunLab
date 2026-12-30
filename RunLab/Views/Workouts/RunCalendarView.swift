@@ -22,9 +22,11 @@ struct RunCalendarView<Row: View>: View {
                         monthButton(-1)
                         VStack(spacing: 2) {
                             Text(month, format: .dateTime.month(.wide).year())
-                                .font(.headline)
+                                .font(.headline.weight(.bold))
+                                .fontDesign(.rounded)
                             Text(summary(runs))
-                                .font(.caption)
+                                .font(.caption.weight(.medium))
+                                .fontDesign(.rounded)
                                 .foregroundStyle(.secondary)
                         }
                         .frame(maxWidth: .infinity)
@@ -63,6 +65,7 @@ struct RunCalendarView<Row: View>: View {
                 } header: {
                     Text("\(day.formatted(.dateTime.month(.abbreviated).day())) · \(summary(selected))")
                         .font(.caption.weight(.semibold))
+                        .fontDesign(.rounded)
                         .foregroundStyle(.secondary)
                         .textCase(nil)
                 }
@@ -89,28 +92,29 @@ struct RunCalendarView<Row: View>: View {
                     let isToday = calendar.isDateInToday(date)
 
                     Button { self.selection = date } label: {
-                        VStack(spacing: 2) {
+                        VStack(spacing: 3) {
                             Text("\(index + 1)")
-                                .font(.callout.weight(hasRuns || isToday ? .semibold : .regular))
+                                .font(.callout.weight(hasRuns || isToday || isSelected ? .bold : .regular))
+                                .fontDesign(.rounded)
                                 .foregroundStyle(
                                     isSelected
                                         ? RunLabTheme.onTint
-                                        : (hasRuns ? Color.primary : Color.secondary)
+                                        : (hasRuns ? Color.primary : (isToday ? RunLabTheme.tint : Color.secondary))
                                 )
                                 .lineLimit(1)
                                 .minimumScaleFactor(0.6)
-                                .frame(width: 32, height: 32)
+                                .frame(width: 34, height: 34)
                                 .background {
                                     if isSelected {
                                         Circle()
                                             .fill(RunLabTheme.tint)
                                     } else if isToday {
                                         Circle()
-                                            .strokeBorder(RunLabTheme.tint, lineWidth: 1.5)
+                                            .strokeBorder(RunLabTheme.tint, lineWidth: 1.75)
                                     }
                                 }
                             Circle()
-                                .fill(hasRuns ? RunLabTheme.tint : Color.clear)
+                                .fill(hasRuns ? (isSelected ? RunLabTheme.tint.opacity(0.6) : RunLabTheme.tint) : Color.clear)
                                 .frame(width: 5, height: 5)
                         }
                         .frame(maxWidth: .infinity, minHeight: 44)

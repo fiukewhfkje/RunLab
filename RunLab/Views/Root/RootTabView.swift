@@ -20,6 +20,8 @@ struct RootTabView: View {
     @State private var selectedTab: RootTab = .overview
     @State private var selectedWorkoutID: UUID?
     @State private var showingSettings: Bool = false
+    @State private var previewAfterSettings = false
+    @State private var previewingOnboarding = false
     @State private var showingManualEntry: Bool = false
 
     var body: some View {
@@ -100,12 +102,25 @@ struct RootTabView: View {
             .tabItem { Label("Lab", systemImage: "waveform.path.ecg") }
             .tag(RootTab.lab)
         }
-        .sheet(isPresented: $showingSettings) {
+        .sheet(isPresented: $showingSettings, onDismiss: {
+            guard previewAfterSettings else { return }
+            previewAfterSettings = false
+            previewingOnboarding = true
+        }) {
             SettingsSheetView(
                 appStore: appStore,
                 localStore: localStore,
-                healthAvailable: healthService.isHealthDataAvailable
+                healthAvailable: healthService.isHealthDataAvailable,
+                onPreviewOnboarding: {
+                    previewAfterSettings = true
+                    showingSettings = false
+                }
             )
+        }
+        .fullScreenCover(isPresented: $previewingOnboarding) {
+            OnboardingSheetView(healthService: healthService, isPreview: true) {
+                previewingOnboarding = false
+            }
         }
         .sheet(isPresented: $showingManualEntry) {
             ManualConsoleEntrySheet(appStore: appStore, existingSessionID: nil)

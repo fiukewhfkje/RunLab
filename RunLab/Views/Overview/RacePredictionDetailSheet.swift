@@ -92,10 +92,14 @@ struct RacePredictionDetailSheet: View {
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(.primary)
                     Text(predicted)
-                        .font(.title3.bold().monospacedDigit())
+                        .font(.title2.weight(.bold))
+                        .fontDesign(.rounded)
+                        .monospacedDigit()
                         .foregroundStyle(.primary)
                     Text(pace)
-                        .font(.caption.monospacedDigit())
+                        .font(.caption.weight(.medium))
+                        .fontDesign(.rounded)
+                        .monospacedDigit()
                         .foregroundStyle(RunLabTheme.speed)
                 }
             } else {
@@ -107,46 +111,70 @@ struct RacePredictionDetailSheet: View {
                     Spacer(minLength: RunLabSpacing.xs)
 
                     Text(predicted)
-                        .font(.headline.bold().monospacedDigit())
+                        .font(.title3.weight(.bold))
+                        .fontDesign(.rounded)
+                        .monospacedDigit()
                         .foregroundStyle(.primary)
 
                     Text(pace)
-                        .font(.caption.monospacedDigit())
+                        .font(.caption.weight(.medium))
+                        .fontDesign(.rounded)
+                        .monospacedDigit()
                         .foregroundStyle(RunLabTheme.speed)
                 }
             }
 
             GeometryReader { geometry in
                 let width = max(1, geometry.size.width)
-                let dotDiameter: CGFloat = 10
+                let trackHeight: CGFloat = 8
+                let dotDiameter: CGFloat = 14
                 let usableWidth = max(1, width - dotDiameter)
                 let dotX = dotDiameter / 2 + fraction * usableWidth
 
                 ZStack(alignment: .leading) {
                     Capsule(style: .continuous)
-                        .fill(RunLabTheme.speed.opacity(0.24))
-                        .frame(width: width, height: 6)
+                        .fill(RunLabTheme.surfaceInset)
+                        .frame(width: width, height: trackHeight)
+
+                    Capsule(style: .continuous)
+                        .fill(
+                            LinearGradient(
+                                stops: [
+                                    .init(color: RunLabTheme.speed.opacity(0.28), location: 0),
+                                    .init(color: RunLabTheme.speed.opacity(0.95), location: max(0.05, min(0.95, fraction))),
+                                    .init(color: RunLabTheme.speed.opacity(0.28), location: 1)
+                                ],
+                                startPoint: .leading,
+                                endPoint: .trailing
+                            )
+                        )
+                        .frame(width: width, height: trackHeight)
 
                     Circle()
                         .fill(RunLabTheme.speed)
                         .frame(width: dotDiameter, height: dotDiameter)
                         .overlay {
                             Circle()
-                                .strokeBorder(RunLabTheme.surfacePrimary, lineWidth: 1.5)
+                                .strokeBorder(RunLabTheme.surfacePrimary, lineWidth: 2.5)
                         }
+                        .shadow(color: RunLabTheme.speed.opacity(0.35), radius: 3, y: 1)
                         .position(x: dotX, y: geometry.size.height / 2)
                 }
             }
-            .frame(height: 14)
+            .frame(height: 16)
             .accessibilityHidden(true)
 
             HStack(spacing: RunLabSpacing.sm) {
                 Text(optimistic)
-                    .font(.caption.monospacedDigit())
+                    .font(.caption)
+                    .fontDesign(.rounded)
+                    .monospacedDigit()
                     .foregroundStyle(.secondary)
                 Spacer(minLength: RunLabSpacing.xs)
                 Text(conservative)
-                    .font(.caption.monospacedDigit())
+                    .font(.caption)
+                    .fontDesign(.rounded)
+                    .monospacedDigit()
                     .foregroundStyle(.secondary)
             }
         }

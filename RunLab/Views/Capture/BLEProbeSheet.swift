@@ -101,7 +101,12 @@ struct BLEProbeSheet: View {
                 if !captureVM.parserWarnings.isEmpty {
                     Section("Parser Warnings") {
                         ForEach(captureVM.parserWarnings, id: \.self) { warning in
-                            Label(warning, systemImage: "exclamationmark.triangle")
+                            Label {
+                                Text(warning)
+                            } icon: {
+                                Image(systemName: "exclamationmark.triangle")
+                                    .foregroundStyle(RunLabTheme.warning)
+                            }
                         }
                     }
                 }
@@ -156,6 +161,9 @@ struct BLEProbeSheet: View {
                 }
             }
             .monospacedDigit()
+            #if os(iOS)
+            .listStyle(.insetGrouped)
+            #endif
             .navigationTitle("BLE Probe")
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)

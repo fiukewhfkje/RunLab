@@ -3,6 +3,7 @@ import SwiftUI
 
 struct OnboardingSheetView: View {
     let healthService: HealthKitService
+    var isPreview = false
     let onAuthorized: () -> Void
 
     @State private var isRequesting = false
@@ -13,17 +14,29 @@ struct OnboardingSheetView: View {
             ScrollView {
                 VStack(spacing: RunLabSpacing.lg) {
                     Image(systemName: "figure.run")
-                        .font(.largeTitle.weight(.semibold))
-                        .imageScale(.large)
+                        .font(.system(size: 36, weight: .semibold))
                         .foregroundStyle(RunLabTheme.tint)
+                        .frame(width: 72, height: 72)
+                        .background(RunLabTheme.tint.opacity(0.14), in: Circle())
                         .accessibilityHidden(true)
-                    Text("RunLab")
-                        .font(.largeTitle.bold())
-                        .accessibilityAddTraits(.isHeader)
-                    Text("Your indoor runs, in one place")
-                        .font(.title2.weight(.semibold))
-                    Text("RunLab reads indoor workouts and heart rate from Apple Health. Your data stays on this iPhone.")
-                        .foregroundStyle(.secondary)
+                    VStack(spacing: RunLabSpacing.sm) {
+                        Text("RunLab")
+                            .font(.largeTitle.bold())
+                            .fontDesign(.rounded)
+                            .accessibilityAddTraits(.isHeader)
+                        Text("Indoor treadmill analytics for Apple Watch.")
+                            .foregroundStyle(.secondary)
+                    }
+                    VStack(alignment: .leading, spacing: RunLabSpacing.xl) {
+                        Label("Indoor Workouts", systemImage: "applewatch")
+                        Label("Heart Rate Telemetry", systemImage: "heart.fill")
+                        Label("100% Private on iPhone", systemImage: "lock.fill")
+                    }
+                    .font(.headline.bold())
+                    .labelStyle(.titleAndIcon)
+                    .foregroundStyle(.primary, RunLabTheme.tint)
+                    .multilineTextAlignment(.leading)
+                    .padding(.vertical, RunLabSpacing.xxl)
                     if requestFailed {
                         Text("Couldn't open Apple Health permissions. Try again or check Screen Time / Health restrictions.")
                             .font(.callout)
@@ -36,6 +49,15 @@ struct OnboardingSheetView: View {
                 .frame(maxWidth: .infinity, minHeight: geometry.size.height)
             }
             .scrollBounceBehavior(.basedOnSize)
+        }
+        .safeAreaInset(edge: .top, spacing: 0) {
+            if isPreview {
+                Button("Close", action: onAuthorized)
+                    .frame(minHeight: 44)
+                    .padding(.horizontal, RunLabSpacing.xl)
+                    .frame(maxWidth: .infinity, alignment: .trailing)
+                    .background(RunLabTheme.canvasBackground)
+            }
         }
         .safeAreaInset(edge: .bottom) {
             Button {

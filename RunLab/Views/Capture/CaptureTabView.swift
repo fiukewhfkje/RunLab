@@ -36,11 +36,15 @@ struct CaptureTabView: View {
     let onOpenSettings: () -> Void
 
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @ScaledMetric(relativeTo: .largeTitle) private var elapsedHeroSize: CGFloat = 60
+    @ScaledMetric(relativeTo: .title) private var telemetryValueSize: CGFloat = 30
     @State private var showingProbe = false
     @State private var showingEndConfirmation = false
     @State private var saving = false
     @State private var pendingRecord: TreadmillSessionRecord?
     @State private var saveError: String?
+    @State private var livePulse = false
 
     private var units: UnitPreference { appStore.preferences.units }
     private var state: BLEConnectionState { captureVM.connectionState }
@@ -143,10 +147,18 @@ struct CaptureTabView: View {
     // MARK: - Disconnected / Scanner State
 
     private var scannerCard: some View {
-        VStack(alignment: .leading, spacing: RunLabSpacing.md) {
+        VStack(alignment: .leading, spacing: RunLabSpacing.lg) {
             rowLayout {
-                HStack(spacing: RunLabSpacing.sm) {
-                    statusDot
+                HStack(spacing: RunLabSpacing.md) {
+                    ZStack {
+                        Circle()
+                            .fill(scannerIconTint.opacity(0.14))
+                            .frame(width: 44, height: 44)
+                        Image(systemName: scannerSymbolName)
+                            .font(.body.weight(.semibold))
+                            .foregroundStyle(scannerIconTint)
+                    }
+                    .accessibilityHidden(true)
 
                     VStack(alignment: .leading, spacing: 2) {
                         Text(captureVM.isReplayMode
@@ -214,6 +226,8 @@ struct CaptureTabView: View {
                          : "Tap Scan to find a Bluetooth FTMS treadmill nearby.")
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.vertical, RunLabSpacing.xs)
                 } else {
                     VStack(spacing: 0) {
                         ForEach(Array(captureVM.discoveredDevices.enumerated()), id: \.element.id) { index, device in
@@ -240,7 +254,7 @@ struct CaptureTabView: View {
         }
         .padding(RunLabSpacing.lg)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .runLabSurface()
+        .runLabSurface(elevated: true)
     }
 
     private func discoveredDeviceRow(_ device: DiscoveredTreadmill) -> some View {
@@ -325,76 +339,124 @@ struct CaptureTabView: View {
         let incline = captureVM.latestInclinePercent
         let distance = captureVM.cumulativeDistanceMeters
         let isDerivedDistance = distance != nil && captureVM.distanceProvenance == .derived
-        let columns = Array(
-            repeating: GridItem(.flexible(), spacing: RunLabSpacing.md, alignment: .topLeading),
-            count: typeSize.isAccessibilitySize ? 1 : 2
-        )
+        let speedText = speed.map { RunLabFormatting.formatSpeed(metersPerSecond: $0, units: units) } ?? "—"
+        let paceText = speed.map { RunLabFormatting.formatPace(metersPerSecond: $0, units: units) } ?? "—"
+        let inclineText = incline.map { RunLabFormatting.formatGrade(percent: $0) } ?? "—"
+        let distanceText = distance.map { RunLabFormatting.formatDistance(meters: $0, units: units) } ?? "—"
 
-        return VStack(spacing: RunLabSpacing.xl) {
-            VStack(spacing: RunLabSpacing.xs) {
-                Text("Elapsed Time")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
+        return VStack(spacing: RunLabSpacing.lg) {
+            VStack(spacing: RunLabSpacing.sm) {
+                liveStatusPill
 
                 Text(RunLabFormatting.formatDuration(seconds: captureVM.elapsedSeconds))
-                    .font(.largeTitle.bold().monospacedDigit())
+                    .font(.system(size: elapsedHeroSize, weight: .bold, design: .rounded))
+                    .monospacedDigit()
+                    .contentTransition(.numericText())
                     .foregroundStyle(.primary)
                     .lineLimit(typeSize.isAccessibilitySize ? nil : 1)
-                    .minimumScaleFactor(0.75)
+                    .minimumScaleFactor(0.65)
             }
             .frame(maxWidth: .infinity)
-            .padding(.vertical, RunLabSpacing.sm)
+            .padding(.vertical, RunLabSpacing.lg)
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel("Elapsed Time")
+            .accessibilityLabel("Elapsed Time, \(liveStatusLabel)")
             .accessibilityValue(RunLabFormatting.formatDuration(seconds: captureVM.elapsedSeconds))
 
-            Divider()
-
-            LazyVGrid(columns: columns, spacing: RunLabSpacing.xl) {
-                reading(
-                    "Speed",
-                    speed.map { RunLabFormatting.formatSpeed(metersPerSecond: $0, units: units) } ?? "—",
-                    color: RunLabTheme.speed
-                )
-                reading(
-                    "Pace",
-                    speed.map { RunLabFormatting.formatPace(metersPerSecond: $0, units: units) } ?? "—"
-                )
-                reading(
-                    "Incline",
-                    incline.map { RunLabFormatting.formatGrade(percent: $0) } ?? "—",
-                    color: RunLabTheme.incline
-                )
-                reading(
-                    "Distance",
-                    distance.map { RunLabFormatting.formatDistance(meters: $0, units: units) } ?? "—",
-                    caption: isDerivedDistance ? "From speed" : nil
-                )
+            if typeSize.isAccessibilitySize {
+                VStack(spacing: RunLabSpacing.md) {
+                    telemetryTile("Speed", speedText, color: RunLabTheme.speed, symbol: "gauge.with.dots.needle.67percent")
+                    telemetryTile("Pace", paceText, color: .primary, symbol: "timer")
+                    telemetryTile("Incline", inclineText, color: RunLabTheme.incline, symbol: "arrow.up.right")
+                    telemetryTile(
+                        "Distance",
+                        distanceText,
+                        color: .primary,
+                        symbol: "ruler",
+                        caption: isDerivedDistance ? "From speed" : nil
+                    )
+                }
+            } else {
+                Grid(horizontalSpacing: RunLabSpacing.md, verticalSpacing: RunLabSpacing.md) {
+                    GridRow {
+                        telemetryTile("Speed", speedText, color: RunLabTheme.speed, symbol: "gauge.with.dots.needle.67percent")
+                        telemetryTile("Pace", paceText, color: .primary, symbol: "timer")
+                    }
+                    GridRow {
+                        telemetryTile("Incline", inclineText, color: RunLabTheme.incline, symbol: "arrow.up.right")
+                        telemetryTile(
+                            "Distance",
+                            distanceText,
+                            color: .primary,
+                            symbol: "ruler",
+                            caption: isDerivedDistance ? "From speed" : nil
+                        )
+                    }
+                }
             }
         }
-        .padding(RunLabSpacing.lg)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .runLabSurface(elevated: true)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Live Telemetry")
     }
 
-    private func reading(
+    private var liveStatusPill: some View {
+        let shouldPulse = captureVM.isRecording && !captureVM.isPaused && !captureVM.isSignalStale && !reduceMotion
+
+        return HStack(spacing: 6) {
+            Circle()
+                .fill(statusDotColor)
+                .frame(width: 7, height: 7)
+                .scaleEffect(shouldPulse && livePulse ? 1.3 : 1.0)
+                .opacity(shouldPulse && livePulse ? 0.55 : 1.0)
+                .animation(
+                    shouldPulse ? .easeInOut(duration: 0.9).repeatForever(autoreverses: true) : .default,
+                    value: livePulse
+                )
+
+            Text(liveStatusLabel)
+                .font(.caption2.weight(.bold))
+                .tracking(0.8)
+                .foregroundStyle(statusDotColor == .secondary ? Color.secondary : statusDotColor)
+        }
+        .padding(.horizontal, RunLabSpacing.md)
+        .padding(.vertical, 5)
+        .background(statusDotColor.opacity(0.14), in: Capsule())
+        .overlay {
+            Capsule()
+                .strokeBorder(statusDotColor.opacity(0.28), lineWidth: 1)
+        }
+        .onAppear {
+            livePulse = shouldPulse
+        }
+        .onChange(of: shouldPulse) { _, active in
+            livePulse = active
+        }
+    }
+
+    private func telemetryTile(
         _ name: String,
         _ value: String,
         color: Color = .primary,
+        symbol: String,
         caption: String? = nil
     ) -> some View {
-        VStack(alignment: .leading, spacing: RunLabSpacing.xs) {
-            Text(name)
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
+        VStack(alignment: .leading, spacing: RunLabSpacing.sm) {
+            HStack(spacing: 6) {
+                Image(systemName: symbol)
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(color == .primary ? Color.secondary : color)
+                    .accessibilityHidden(true)
+                Text(name)
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(.secondary)
+            }
 
             Text(value)
-                .font(.title.bold().monospacedDigit())
+                .font(.system(size: telemetryValueSize, weight: .bold, design: .rounded))
+                .monospacedDigit()
+                .contentTransition(.numericText())
                 .foregroundStyle(value == "—" ? Color.secondary : color)
                 .lineLimit(typeSize.isAccessibilitySize ? nil : 1)
-                .minimumScaleFactor(0.75)
+                .minimumScaleFactor(0.7)
 
             if let caption {
                 Text(caption)
@@ -402,7 +464,9 @@ struct CaptureTabView: View {
                     .foregroundStyle(.secondary)
             }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(RunLabSpacing.lg)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .runLabSurface()
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(name)
         .accessibilityValue(
@@ -521,6 +585,41 @@ struct CaptureTabView: View {
             return captureVM.isPaused ? "Paused" : "Recording"
         }
         return state.captureStatus
+    }
+
+    private var liveStatusLabel: String {
+        if captureVM.isSignalStale {
+            return "STALE"
+        }
+        if captureVM.isReplayMode {
+            return "REPLAY"
+        }
+        if captureVM.isRecording {
+            return captureVM.isPaused ? "PAUSED" : "LIVE"
+        }
+        return "READY"
+    }
+
+    private var scannerSymbolName: String {
+        switch state {
+        case .poweredOff, .unauthorized, .unsupported:
+            "antenna.radiowaves.left.and.right.slash"
+        default:
+            "dot.radiowaves.left.and.right"
+        }
+    }
+
+    private var scannerIconTint: Color {
+        switch state {
+        case .poweredOff, .unauthorized, .unsupported:
+            RunLabTheme.warning
+        case .scanning, .connecting, .reconnecting:
+            RunLabTheme.tint
+        case .connected:
+            RunLabTheme.positiveDelta
+        default:
+            RunLabTheme.speed
+        }
     }
 
     private var statusDot: some View {

@@ -26,11 +26,11 @@ struct TrendsAndComparisonSectionView: View {
         }
         let efficiency = sessions.compactMap { session -> TrendPoint? in
             guard let metric = appStore.analysis(for: session.id)?.efficiency.value else { return nil }
-            return TrendPoint(session, value: metric.metersPerBeat, source: "Efficiency", color: .primary)
+            return TrendPoint(session, value: metric.metersPerBeat, source: "Efficiency", color: RunLabTheme.speed)
         }
         let drift = sessions.compactMap { session -> TrendPoint? in
             guard let metric = appStore.analysis(for: session.id)?.cardiacDrift.value else { return nil }
-            return TrendPoint(session, value: metric.driftPercent, source: "Cardiac drift", color: .secondary)
+            return TrendPoint(session, value: metric.driftPercent, source: "Cardiac drift", color: RunLabTheme.heartRate)
         }
 
         VStack(alignment: .leading, spacing: RunLabSpacing.xl) {
@@ -45,13 +45,21 @@ struct TrendsAndComparisonSectionView: View {
                         .pickerStyle(.segmented)
                     }
                     if climb {
-                        LabeledContent("Total climb", value: RunLabFormatting.formatElevation(
+                        LabReadout("Total climb", value: RunLabFormatting.formatElevation(
                             meters: stats.totalEquivalentElevationGainMeters, units: units))
                     } else {
-                        LabeledContent("Last 7 days", value: RunLabFormatting.formatDistance(
-                            meters: stats.last7DaysDistanceMeters, units: units))
-                        LabeledContent("Last 30 days", value: RunLabFormatting.formatDistance(
-                            meters: stats.last30DaysDistanceMeters, units: units))
+                        let week = RunLabFormatting.formatDistance(meters: stats.last7DaysDistanceMeters, units: units)
+                        let month = RunLabFormatting.formatDistance(meters: stats.last30DaysDistanceMeters, units: units)
+                        ViewThatFits(in: .horizontal) {
+                            HStack(spacing: RunLabSpacing.xl) {
+                                LabReadout("Last 7 days", value: week)
+                                LabReadout("Last 30 days", value: month)
+                            }
+                            VStack(alignment: .leading, spacing: RunLabSpacing.md) {
+                                LabReadout("Last 7 days", value: week)
+                                LabReadout("Last 30 days", value: month)
+                            }
+                        }
                     }
                     weeklyChart(buckets, climb: climb)
                 }
@@ -60,7 +68,7 @@ struct TrendsAndComparisonSectionView: View {
             if !indoor.isEmpty || !outdoor.isEmpty {
                 section("VO₂ Max") {
                     if let pooled = appStore.longitudinalVO2Max.value {
-                        LabeledContent("Pooled indoor estimate", value: String(format: "%.1f", pooled.vo2MaxMLKgMin))
+                        LabReadout("Pooled indoor estimate", value: String(format: "%.1f mL/kg/min", pooled.vo2MaxMLKgMin))
                             .foregroundStyle(RunLabTheme.vo2)
                             .accessibilityValue(String(format: "%.1f mL/kg/min, interval %.1f to %.1f",
                                                        pooled.vo2MaxMLKgMin, pooled.lowerBoundMLKgMin, pooled.upperBoundMLKgMin))
@@ -80,6 +88,7 @@ struct TrendsAndComparisonSectionView: View {
 
             if let latest = efficiency.last {
                 section("Efficiency") {
+                    latestReadout("Latest efficiency", point: latest, format: "%.2f m/beat")
                     TrendLineChart(points: efficiency, unit: "m/beat", minimumSpan: 0.12, decimals: 2)
                     jumpRow("Latest efficiency run", id: latest.id)
                 }
@@ -87,6 +96,7 @@ struct TrendsAndComparisonSectionView: View {
 
             if let latest = drift.last {
                 section("Cardiac Drift") {
+                    latestReadout("Latest drift", point: latest, format: "%+.1f%%")
                     TrendBarChart(bars: drift.map { .init(date: $0.date, value: $0.value, color: $0.color) }, unit: "%", weekly: false)
                     jumpRow("Latest drift run", id: latest.id)
                 }
@@ -125,21 +135,16 @@ struct TrendsAndComparisonSectionView: View {
         return TrendBarChart(bars: points, unit: climb ? units.elevationUnitShort : units.distanceUnitShort, weekly: true)
     }
 
-    private func latestReadout(_ label: String, point: TrendPoint) -> some View {
-        LabeledContent {
-            Text(String(format: "%.1f", point.value)).foregroundStyle(point.color)
-        } label: {
-            Text(label)
-            Text(point.date.formatted(date: .abbreviated, time: .omitted))
-        }
+    private func latestReadout(_ label: String, point: TrendPoint, format: String = "%.1f mL/kg/min") -> some View {
+        let date = point.date.formatted(date: .abbreviated, time: .omitted)
+        return LabReadout("\(label) · \(date)", value: String(format: format, point.value))
+            .foregroundStyle(point.color)
     }
 
     private func jumpRow(_ label: String, id: UUID) -> some View {
         VStack(spacing: 0) {
             Divider()
-            Button {
-                onSelectSession(id)
-            } label: {
+            NavigationLink(value: id) {
                 HStack {
                     Text(label)
                     Spacer()
@@ -151,6 +156,24 @@ struct TrendsAndComparisonSectionView: View {
             }
             .accessibilityHint("Opens workout detail.")
         }
+    }
+}
+
+struct LabReadout: View {
+    let label: String
+    let value: String
+
+    init(_ label: String, value: String) {
+        self.label = label
+        self.value = value
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: RunLabSpacing.xs) {
+            Text(label).font(.caption).foregroundStyle(Color.secondary)
+            Text(value).font(.title2.bold().monospacedDigit()).fontDesign(.rounded)
+        }
+        .accessibilityElement(children: .combine)
     }
 }
 
@@ -173,18 +196,13 @@ private struct TrendLineChart: View {
     let unit: String
     let minimumSpan: Double
     let decimals: Int
-    @State private var selection: Date?
 
     private var domain: ClosedRange<Double> {
         let values = points.map(\.value)
         guard let low = values.min(), let high = values.max() else { return 0...minimumSpan }
-        let span = high - low
-        if span < minimumSpan {
-            let mean = values.reduce(0, +) / Double(values.count)
-            let start = max(0, min(low, max(high - minimumSpan, mean - minimumSpan / 2)))
-            return start...(start + minimumSpan)
-        }
-        return max(0, low - span * 0.15)...(high + span * 0.15)
+        let span = max(minimumSpan, (high - low) * 1.3)
+        let start = max(0, (low + high - span) / 2)
+        return start...(start + span)
     }
 
     private func description(_ point: TrendPoint) -> String {
@@ -193,39 +211,40 @@ private struct TrendLineChart: View {
     }
 
     var body: some View {
-        let inspected = selection.flatMap { date in
-            points.min { abs($0.date.timeIntervalSince(date)) < abs($1.date.timeIntervalSince(date)) }
-        }
-        let focus = inspected ?? points.max { $0.date < $1.date }
-        if let focus {
-            Text(description(focus)).font(.footnote.monospacedDigit())
-        }
+        let bounds = domain
+        let latest = Dictionary(grouping: points, by: \.source).compactMapValues { $0.last?.id }
         Chart {
-            if let inspected {
-                RuleMark(x: .value("Selected date", inspected.date))
-                    .foregroundStyle(Color.secondary.opacity(0.5))
-                    .accessibilityHidden(true)
-            }
             ForEach(points) { point in
+                AreaMark(x: .value("Date", point.date),
+                         yStart: .value(unit, bounds.lowerBound), yEnd: .value(unit, point.value),
+                         series: .value("Source", point.source))
+                    .interpolationMethod(.catmullRom)
+                    .foregroundStyle(LinearGradient(colors: [point.color.opacity(0.26), point.color.opacity(0)],
+                                                     startPoint: .top, endPoint: .bottom))
+                    .accessibilityHidden(true)
                 LineMark(x: .value("Date", point.date), y: .value(unit, point.value),
                          series: .value("Source", point.source))
+                    .interpolationMethod(.catmullRom)
                     .foregroundStyle(point.color)
-                    .lineStyle(StrokeStyle(lineWidth: 2))
-                    .accessibilityHidden(true)
-                PointMark(x: .value("Date", point.date), y: .value(unit, point.value))
-                    .foregroundStyle(point.color)
-                    .symbol(point.source == "Outdoor Watch" ? BasicChartSymbolShape.diamond : .circle)
-                    .symbolSize(point.id == focus?.id ? 44 : 28)
+                    .lineStyle(StrokeStyle(lineWidth: 2.5, lineCap: .round, lineJoin: .round,
+                                           dash: point.source == "Outdoor Watch" ? [6, 4] : []))
                     .accessibilityLabel(description(point))
+                if latest[point.source] == point.id {
+                    PointMark(x: .value("Date", point.date), y: .value(unit, point.value))
+                        .foregroundStyle(point.color)
+                        .symbol(point.source == "Outdoor Watch" ? BasicChartSymbolShape.diamond : .circle)
+                        .symbolSize(58)
+                        .accessibilityHidden(true)
+                }
             }
         }
-        .chartXSelection(value: $selection)
         .chartXScale(range: .plotDimension(padding: 6))
-        .chartYScale(domain: domain)
+        .chartYScale(domain: bounds)
         .chartYAxisLabel(unit)
         .chartXAxis {
             AxisMarks(values: .automatic(desiredCount: 3)) {
                 AxisValueLabel(format: .dateTime.month(.abbreviated).day())
+                    .font(.caption2).foregroundStyle(Color.secondary)
             }
         }
         .trendAxes()
@@ -243,7 +262,6 @@ private struct TrendBarChart: View {
     let bars: [Bar]
     let unit: String
     let weekly: Bool
-    @State private var selection: Double?
 
     private var domain: ClosedRange<Double> {
         let values = bars.map(\.value)
@@ -265,16 +283,11 @@ private struct TrendBarChart: View {
             weekly ? bars[index].date.timeIntervalSince(bars[0].date) / 604800 : Double(index)
         }
         let last = positions.last ?? 0
-        let selected = selection ?? last
-        let focus = positions.indices.min { abs(positions[$0] - selected) < abs(positions[$1] - selected) }
         let ticks = Array(Set([positions.first, positions.dropFirst(positions.count / 2).first, positions.last].compactMap { $0 })).sorted()
-        let halfWidth = min(0.34, 0.065 * (last + 1))
-        if let focus {
-            Text(description(bars[focus])).font(.footnote.monospacedDigit())
-        }
+        let halfWidth = min(0.38, 0.085 * (last + 1))
         Chart {
             if !weekly {
-                RuleMark(y: .value("Zero", 0)).foregroundStyle(Color.secondary)
+                RuleMark(y: .value("Zero", 0)).foregroundStyle(Color.primary.opacity(0.06))
                     .accessibilityHidden(true)
             }
             ForEach(bars.indices, id: \.self) { index in
@@ -285,12 +298,13 @@ private struct TrendBarChart: View {
                     yStart: .value(unit, 0.0),
                     yEnd: .value(unit, bar.value)
                 )
-                .foregroundStyle(bar.color.opacity(index == focus ? 1 : 0.72))
-                .cornerRadius(2)
+                .foregroundStyle(LinearGradient(colors: [bar.color, bar.color.opacity(0.52)],
+                                                startPoint: bar.value < 0 ? .bottom : .top,
+                                                endPoint: bar.value < 0 ? .top : .bottom))
+                .cornerRadius(6)
                 .accessibilityLabel(description(bar))
             }
         }
-        .chartXSelection(value: $selection)
         .chartXScale(domain: -0.5...(last + 0.5))
         .chartYScale(domain: domain)
         .chartXAxisLabel(weekly ? "Week starting" : "Run date")
@@ -300,6 +314,7 @@ private struct TrendBarChart: View {
                 AxisValueLabel {
                     if let value = tick.as(Double.self), let index = positions.firstIndex(of: value) {
                         Text(bars[index].date, format: .dateTime.month(.abbreviated).day())
+                            .font(.caption2).foregroundStyle(.secondary)
                     }
                 }
             }
@@ -311,16 +326,12 @@ private struct TrendBarChart: View {
 
 private extension View {
     func trendAxes() -> some View {
-        chartGesture { proxy in
-            SpatialTapGesture().onEnded { proxy.selectXValue(at: $0.location.x) }
-                .simultaneously(with: DragGesture().onChanged { proxy.selectXValue(at: $0.location.x) })
-        }
-        .chartYAxis {
+        chartYAxis {
             AxisMarks(values: .automatic(desiredCount: 4)) {
-                AxisGridLine().foregroundStyle(Color.secondary.opacity(0.2))
-                AxisValueLabel()
+                AxisGridLine().foregroundStyle(Color.primary.opacity(0.06))
+                AxisValueLabel().font(.caption2).foregroundStyle(Color.secondary)
             }
         }
-        .frame(height: 210)
+        .frame(height: 184)
     }
 }
