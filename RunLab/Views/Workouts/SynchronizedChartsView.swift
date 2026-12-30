@@ -344,12 +344,12 @@ struct SynchronizedChartsView: View {
             if heart.range != nil { return "heart" }
             return nil
         }()
-        let showsReadoutHeader = scrubbedSecond != nil || visibleTrackCount > 1
+        let isSingleTrack = visibleTrackCount == 1
+        let isScrubbing = scrubbedSecond != nil
 
         VStack(alignment: .leading, spacing: RunLabSpacing.md) {
-            if showsReadoutHeader {
+            if !isSingleTrack && visibleTrackCount > 0 {
                 readoutHeader
-                    .transition(.opacity)
                 Divider()
             }
 
@@ -366,6 +366,7 @@ struct SynchronizedChartsView: View {
                     interpolation: .catmullRom,
                     work: true,
                     showTimeAxis: bottomTrackID == "heart",
+                    inlineScrubReadout: isSingleTrack && isScrubbing,
                     selectedValue: { point in
                         guard !gaps.contains(where: { $0.contains(point.elapsedSeconds) }) else { return nil }
                         return heart.nearestValue(to: point.elapsedSeconds, maxDistance: 15) ?? point.heartRateBPM
@@ -385,6 +386,7 @@ struct SynchronizedChartsView: View {
                     interpolation: .monotone,
                     work: true,
                     showTimeAxis: bottomTrackID == "speed",
+                    inlineScrubReadout: isSingleTrack && isScrubbing,
                     selectedValue: { point in
                         guard !point.isGap, let mps = point.speedMetersPerSecond else { return nil }
                         let raw = RunLabFormatting.speedValue(metersPerSecond: mps, units: units)
@@ -404,6 +406,7 @@ struct SynchronizedChartsView: View {
                     yAxisTickCount: 3,
                     interpolation: .stepEnd,
                     showTimeAxis: bottomTrackID == "grade",
+                    inlineScrubReadout: isSingleTrack && isScrubbing,
                     selectedValue: { point in
                         guard !point.isGap else { return nil }
                         return point.inclinePercent
@@ -414,7 +417,6 @@ struct SynchronizedChartsView: View {
         .monospacedDigit()
         .padding(RunLabSpacing.lg)
         .runLabSurface()
-        .animation(.easeInOut(duration: 0.15), value: scrubbedSecond != nil)
         .sensoryFeedback(.selection, trigger: scrubbedSecond.map { Int($0.rounded()) }) { _, new in
             new != nil
         }
@@ -434,40 +436,49 @@ struct SynchronizedChartsView: View {
         let inclineValue = isScrubbing ? point?.inclinePercent : averageIncline
 
         return VStack(alignment: .leading, spacing: RunLabSpacing.xs) {
-            if let point {
-                HStack(alignment: .center, spacing: RunLabSpacing.sm) {
-                    let isRealGap = gaps.contains { $0.contains(point.elapsedSeconds) }
-                    Text(RunLabFormatting.formatDuration(seconds: point.elapsedSeconds))
-                        .font(.subheadline.weight(.bold))
-                        .fontDesign(.rounded)
-                        .foregroundStyle(.primary)
-                        .accessibilityLabel("Elapsed \(Duration.seconds(point.elapsedSeconds).formatted(.units()))")
-                    if isRealGap {
-                        Text("No signal")
-                            .font(.caption2.weight(.semibold))
-                            .foregroundStyle(RunLabTheme.warning)
-                            .padding(.horizontal, 6)
-                            .padding(.vertical, 2)
-                            .background(RunLabTheme.warning.opacity(0.14), in: Capsule())
-                    }
-                    Spacer(minLength: 0)
-                    if isPinnedByTap {
-                        Button {
-                            scrubbedSecond = nil
-                            isPinnedByTap = false
-                        } label: {
-                            Image(systemName: "xmark.circle.fill")
-                                .font(.subheadline)
-                                .foregroundStyle(.secondary)
-                                .frame(minWidth: 44, minHeight: 44)
-                                .contentShape(Rectangle())
+            ZStack(alignment: .leading) {
+                Text("Average")
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(.secondary)
+                    .opacity(point == nil ? 1 : 0)
+                    .accessibilityHidden(point != nil)
+
+                if let point {
+                    HStack(alignment: .center, spacing: RunLabSpacing.sm) {
+                        let isRealGap = gaps.contains { $0.contains(point.elapsedSeconds) }
+                        Text(RunLabFormatting.formatDuration(seconds: point.elapsedSeconds))
+                            .font(.subheadline.weight(.bold))
+                            .fontDesign(.rounded)
+                            .foregroundStyle(.primary)
+                            .accessibilityLabel("Elapsed \(Duration.seconds(point.elapsedSeconds).formatted(.units()))")
+                        if isRealGap {
+                            Text("No signal")
+                                .font(.caption2.weight(.semibold))
+                                .foregroundStyle(RunLabTheme.warning)
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 2)
+                                .background(RunLabTheme.warning.opacity(0.14), in: Capsule())
                         }
-                        .buttonStyle(.plain)
-                        .padding(.vertical, -10)
-                        .accessibilityLabel("Clear selection")
+                        Spacer(minLength: 0)
+                        if isPinnedByTap {
+                            Button {
+                                scrubbedSecond = nil
+                                isPinnedByTap = false
+                            } label: {
+                                Image(systemName: "xmark.circle.fill")
+                                    .font(.subheadline)
+                                    .foregroundStyle(.secondary)
+                                    .frame(minWidth: 44, minHeight: 44)
+                                    .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .padding(.vertical, -10)
+                            .accessibilityLabel("Clear selection")
+                        }
                     }
                 }
             }
+            .frame(maxWidth: .infinity, minHeight: 24, maxHeight: typeSize.isAccessibilitySize ? nil : 24, alignment: .leading)
 
             let columns = Array(
                 repeating: GridItem(.flexible(), spacing: RunLabSpacing.sm, alignment: .leading),
@@ -569,27 +580,87 @@ struct SynchronizedChartsView: View {
         interpolation: InterpolationMethod,
         work: Bool = false,
         showTimeAxis: Bool = false,
+        inlineScrubReadout: Bool = false,
         selectedValue: @escaping (SynchronizedTracePoint) -> Double?
     ) -> some View {
         let unitSuffix = unit == "%" ? "%" : " \(unit)"
+        let scrubPoint = inlineScrubReadout ? selected : nil
+        let isRealGap = scrubPoint.map { point in gaps.contains { $0.contains(point.elapsedSeconds) } } ?? false
+        let scrubVal = scrubPoint.flatMap(selectedValue)
+
         return VStack(alignment: .leading, spacing: RunLabSpacing.xs) {
-            HStack(alignment: .center, spacing: 8) {
-                Circle()
-                    .fill(color)
-                    .frame(width: 8, height: 8)
-                    .accessibilityHidden(true)
-                Text(label)
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(.primary)
-                if let range = data.range {
-                    Text("\(range.lowerBound.formatted(.number.precision(.fractionLength(rangeFractionDigits))))–\(range.upperBound.formatted(.number.precision(.fractionLength(rangeFractionDigits))))\(unitSuffix)")
-                        .font(.caption.weight(.medium))
-                        .fontDesign(.rounded)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
+            ZStack(alignment: .leading) {
+                HStack(alignment: .center, spacing: 8) {
+                    Circle()
+                        .fill(color)
+                        .frame(width: 8, height: 8)
+                        .accessibilityHidden(true)
+                    Text(label)
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(.primary)
+                    if let range = data.range {
+                        Text("\(range.lowerBound.formatted(.number.precision(.fractionLength(rangeFractionDigits))))–\(range.upperBound.formatted(.number.precision(.fractionLength(rangeFractionDigits))))\(unitSuffix)")
+                            .font(.caption.weight(.medium))
+                            .fontDesign(.rounded)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
+                    Spacer(minLength: 0)
                 }
-                Spacer(minLength: 0)
+                .opacity(inlineScrubReadout ? 0 : 1)
+                .accessibilityHidden(inlineScrubReadout)
+
+                if let point = scrubPoint {
+                    HStack(alignment: .center, spacing: 8) {
+                        Circle()
+                            .fill(color)
+                            .frame(width: 8, height: 8)
+                            .accessibilityHidden(true)
+                        Text(RunLabFormatting.formatDuration(seconds: point.elapsedSeconds))
+                            .font(.subheadline.weight(.bold))
+                            .fontDesign(.rounded)
+                            .foregroundStyle(.primary)
+                            .lineLimit(1)
+                        if isRealGap {
+                            Text("No signal")
+                                .font(.caption2.weight(.semibold))
+                                .foregroundStyle(RunLabTheme.warning)
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 2)
+                                .background(RunLabTheme.warning.opacity(0.14), in: Capsule())
+                        } else if let scrubVal {
+                            let formatted = scrubVal.formatted(.number.precision(.fractionLength(rangeFractionDigits)))
+                            Text("\(formatted)\(unitSuffix)")
+                                .font(.subheadline.weight(.bold))
+                                .fontDesign(.rounded)
+                                .foregroundStyle(color)
+                                .lineLimit(1)
+                        } else {
+                            Text("—")
+                                .font(.subheadline.weight(.bold))
+                                .fontDesign(.rounded)
+                                .foregroundStyle(.secondary)
+                        }
+                        Spacer(minLength: 0)
+                        if isPinnedByTap {
+                            Button {
+                                scrubbedSecond = nil
+                                isPinnedByTap = false
+                            } label: {
+                                Image(systemName: "xmark.circle.fill")
+                                    .font(.subheadline)
+                                    .foregroundStyle(.secondary)
+                                    .frame(minWidth: 44, minHeight: 44)
+                                    .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .padding(.vertical, -10)
+                            .accessibilityLabel("Clear selection")
+                        }
+                    }
+                }
             }
+            .frame(maxWidth: .infinity, minHeight: 24, maxHeight: typeSize.isAccessibilitySize ? nil : 24, alignment: .leading)
             plot(
                 data,
                 title: label,
@@ -751,6 +822,11 @@ struct SynchronizedChartsView: View {
             GeometryReader { geo in
                 #if canImport(UIKit)
                 HoldScrubOverlay(
+                    isInPlot: { locationX in
+                        guard let plotFrame = proxy.plotFrame else { return false }
+                        let frame = geo[plotFrame]
+                        return (frame.minX...frame.maxX).contains(locationX)
+                    },
                     onTap: { locationX in
                         guard let plotFrame = proxy.plotFrame else { return }
                         let frame = geo[plotFrame]
@@ -831,87 +907,189 @@ struct SynchronizedChartsView: View {
 
 #if canImport(UIKit)
 private struct HoldScrubOverlay: UIViewRepresentable {
+    let isInPlot: (CGFloat) -> Bool
     let onTap: (CGFloat) -> Void
     let onScrub: (CGFloat) -> Void
     let onEnd: () -> Void
 
     func makeCoordinator() -> Coordinator {
-        Coordinator(onTap: onTap, onScrub: onScrub, onEnd: onEnd)
+        Coordinator(isInPlot: isInPlot, onTap: onTap, onScrub: onScrub, onEnd: onEnd)
     }
 
     func makeUIView(context: Context) -> UIView {
         let view = UIView()
         view.backgroundColor = .clear
+        let pan = UIPanGestureRecognizer(
+            target: context.coordinator,
+            action: #selector(Coordinator.handlePan(_:))
+        )
+        pan.maximumNumberOfTouches = 1
+        pan.cancelsTouchesInView = true
+        pan.delegate = context.coordinator
+
+        let press = UILongPressGestureRecognizer(
+            target: context.coordinator,
+            action: #selector(Coordinator.handlePress(_:))
+        )
+        press.minimumPressDuration = 0.20
+        press.allowableMovement = 10
+        press.cancelsTouchesInView = true
+        press.delegate = context.coordinator
+
         let tap = UITapGestureRecognizer(
             target: context.coordinator,
             action: #selector(Coordinator.handleTap(_:))
         )
         tap.cancelsTouchesInView = false
         tap.delegate = context.coordinator
-        let press = UILongPressGestureRecognizer(
-            target: context.coordinator,
-            action: #selector(Coordinator.handlePress(_:))
-        )
-        press.minimumPressDuration = 0.25
-        press.allowableMovement = 10
-        press.cancelsTouchesInView = false
-        press.delegate = context.coordinator
-        tap.require(toFail: press)
+
+        context.coordinator.panRecognizer = pan
+        context.coordinator.pressRecognizer = press
+        view.addGestureRecognizer(pan)
         view.addGestureRecognizer(press)
         view.addGestureRecognizer(tap)
         return view
     }
 
     func updateUIView(_ uiView: UIView, context: Context) {
+        context.coordinator.isInPlot = isInPlot
         context.coordinator.onTap = onTap
         context.coordinator.onScrub = onScrub
         context.coordinator.onEnd = onEnd
     }
 
+    static func dismantleUIView(_ uiView: UIView, coordinator: Coordinator) {
+        coordinator.unlockScrollView()
+    }
+
     @MainActor
     final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+        var isInPlot: (CGFloat) -> Bool
         var onTap: (CGFloat) -> Void
         var onScrub: (CGFloat) -> Void
         var onEnd: () -> Void
+        weak var panRecognizer: UIPanGestureRecognizer?
+        weak var pressRecognizer: UILongPressGestureRecognizer?
+        private weak var lockedScrollView: UIScrollView?
+        private var isPanActive = false
+        private var isPressActive = false
 
         init(
+            isInPlot: @escaping (CGFloat) -> Bool,
             onTap: @escaping (CGFloat) -> Void,
             onScrub: @escaping (CGFloat) -> Void,
             onEnd: @escaping () -> Void
         ) {
+            self.isInPlot = isInPlot
             self.onTap = onTap
             self.onScrub = onScrub
             self.onEnd = onEnd
         }
 
-        func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
-            guard let view = gestureRecognizer.view else { return true }
-            if let window = view.window, gestureRecognizer.location(in: window).x < 24 {
-                return false
-            }
+        private func enclosingScrollView(from view: UIView) -> UIScrollView? {
             var current: UIView? = view.superview
             while let ancestor = current {
-                if let scrollView = ancestor as? UIScrollView,
-                   scrollView.isDragging || scrollView.isDecelerating {
-                    return false
+                if let scrollView = ancestor as? UIScrollView {
+                    return scrollView
                 }
                 current = ancestor.superview
+            }
+            return nil
+        }
+
+        private func lockScrollView(from view: UIView) {
+            guard lockedScrollView == nil, let scrollView = enclosingScrollView(from: view) else { return }
+            if scrollView.isScrollEnabled {
+                scrollView.isScrollEnabled = false
+                lockedScrollView = scrollView
+            }
+        }
+
+        func unlockScrollView() {
+            isPanActive = false
+            isPressActive = false
+            lockedScrollView?.isScrollEnabled = true
+            lockedScrollView = nil
+        }
+
+        func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+            guard let view = gestureRecognizer.view else { return false }
+            if let window = view.window, gestureRecognizer.location(in: window).x < 28 {
+                return false
+            }
+            let localX = gestureRecognizer.location(in: view).x
+            guard isInPlot(localX) else { return false }
+            if let scrollView = enclosingScrollView(from: view),
+               scrollView.isDragging || scrollView.isDecelerating {
+                return false
+            }
+            if let pan = gestureRecognizer as? UIPanGestureRecognizer {
+                let velocity = pan.velocity(in: view)
+                return abs(velocity.x) > abs(velocity.y) * 1.1
             }
             return true
         }
 
+        func gestureRecognizer(
+            _ gestureRecognizer: UIGestureRecognizer,
+            shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer
+        ) -> Bool {
+            if otherGestureRecognizer.view is UIScrollView {
+                return false
+            }
+            return (gestureRecognizer === pressRecognizer && otherGestureRecognizer === panRecognizer)
+                || (gestureRecognizer === panRecognizer && otherGestureRecognizer === pressRecognizer)
+        }
+
         @objc func handleTap(_ recognizer: UITapGestureRecognizer) {
-            if recognizer.state == .ended {
-                onTap(recognizer.location(in: recognizer.view).x)
+            guard recognizer.state == .ended,
+                  let view = recognizer.view,
+                  !isPanActive,
+                  !isPressActive else { return }
+            onTap(recognizer.location(in: view).x)
+        }
+
+        @objc func handlePan(_ recognizer: UIPanGestureRecognizer) {
+            guard let view = recognizer.view else { return }
+            switch recognizer.state {
+            case .began:
+                isPanActive = true
+                lockScrollView(from: view)
+                onScrub(recognizer.location(in: view).x)
+            case .changed:
+                if isPanActive {
+                    onScrub(recognizer.location(in: view).x)
+                }
+            case .ended, .cancelled, .failed:
+                guard isPanActive else { return }
+                isPanActive = false
+                if !isPressActive {
+                    unlockScrollView()
+                    onEnd()
+                }
+            default:
+                break
             }
         }
 
         @objc func handlePress(_ recognizer: UILongPressGestureRecognizer) {
+            guard let view = recognizer.view else { return }
             switch recognizer.state {
-            case .began, .changed:
-                onScrub(recognizer.location(in: recognizer.view).x)
+            case .began:
+                isPressActive = true
+                lockScrollView(from: view)
+                onScrub(recognizer.location(in: view).x)
+            case .changed:
+                if isPressActive {
+                    onScrub(recognizer.location(in: view).x)
+                }
             case .ended, .cancelled, .failed:
-                onEnd()
+                guard isPressActive else { return }
+                isPressActive = false
+                if !isPanActive {
+                    unlockScrollView()
+                    onEnd()
+                }
             default:
                 break
             }
