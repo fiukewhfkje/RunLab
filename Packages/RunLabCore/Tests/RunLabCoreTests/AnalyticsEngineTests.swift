@@ -44,6 +44,58 @@ struct AnalyticsEngineTests {
         }
     }
 
+    @Test(arguments: [(4.8, 145.0, 44.7295), (6.5, 165.0, 48.6970)])
+    func singleRunWatchDistance(mph: Double, bpm: Double, expected: Double) throws {
+        var session = run(600, hr: { _ in bpm })
+        session.treadmillSession = nil
+        session.healthKitWorkout?.watchTotalDistanceMeters = mph * 0.44704 * 600
+        let teen = UserPhysiologyProfile(ageYears: 17)
+        let result = try #require(VO2MaxEstimator.estimateSingleRun(session: session, profile: teen).value)
+        #expect(abs(result.vo2MaxMLKgMin - expected) < 0.001)
+        #expect(result.isTeenExploratory)
+
+        session.healthKitWorkout?.endDate = date.addingTimeInterval(720)
+        session.healthKitWorkout?.heartRateSamples.removeAll { $0.timestamp < date.addingTimeInterval(60) }
+        session.healthKitWorkout?.heartRateSamples.append(.init(timestamp: date, bpm: 90))
+        let paused = try #require(VO2MaxEstimator.estimateSingleRun(session: session, profile: teen).value)
+        #expect(abs(paused.vo2MaxMLKgMin - expected) < 0.001)
+    }
+
+    @Test func singleRunExcludesWalkingAndItsHeartRate() throws {
+        func running(_ t: Int) -> Bool { (180..<780).contains(t) }
+        var session = run(960, speed: { (running($0) ? 5.5 : 3) * 0.44704 },
+                          hr: { running($0) ? 150 : ($0 < 180 ? 130 : 170) })
+        let teen = UserPhysiologyProfile(ageYears: 17)
+        let belt = try #require(VO2MaxEstimator.estimateSingleRun(session: session, profile: teen).value)
+        #expect(abs(belt.vo2MaxMLKgMin - 48.1176) < 0.001)
+
+        session.healthKitWorkout?.watchTotalDistanceMeters = session.treadmillSession?.totalDistanceMeters
+        session.treadmillSession = nil
+        session.healthKitWorkout?.watchRunningSpeedSamples = [(0, 180), (180, 780), (780, 960)].map { t, end in
+            .init(start: date.addingTimeInterval(Double(t)),
+                  end: date.addingTimeInterval(Double(end)),
+                  value: (running(t) ? 5.5 : 3) * 0.44704)
+        }
+        let watch = try #require(VO2MaxEstimator.estimateSingleRun(session: session, profile: teen).value)
+        #expect(abs(watch.vo2MaxMLKgMin - 48.1176) < 0.001)
+        session.healthKitWorkout?.heartRateSamples = [.init(timestamp: date.addingTimeInterval(480), bpm: 150)]
+        #expect(!VO2MaxEstimator.estimateSingleRun(session: session, profile: teen).isAvailable)
+    }
+
+    @Test func singleRunRequiresPairedRunningCoverageAndSubmaximalHR() throws {
+        let teen = UserPhysiologyProfile(ageYears: 17)
+        func estimate(_ bpm: Double, seconds: Int) -> VO2MaxEstimate? {
+            let session = run(360, speed: { $0 < 120 + seconds ? 2 : 1 },
+                              hr: { $0 < 120 ? 90 : bpm })
+            return VO2MaxEstimator.estimateSingleRun(session: session, profile: teen).value
+        }
+        #expect(estimate(145, seconds: 175) == nil)
+        let value = try #require(estimate(145, seconds: 180))
+        #expect(abs(value.vo2MaxMLKgMin - 41.9282) < 0.001)
+        #expect(estimate(107, seconds: 180) == nil)
+        #expect(estimate(191, seconds: 180) == nil)
+    }
+
     @Test func acsm() throws {
         let cost = try #require(ACSMMetabolicModel.runningVO2(speedMetersPerSecond: 10 / 3.6, inclinePercent: 1))
         #expect(abs(cost - 38.333333333333) < 1e-8)

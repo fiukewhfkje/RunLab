@@ -5,10 +5,12 @@ import UniformTypeIdentifiers
 struct WorkoutDetailView: View {
     @Bindable var appStore: RunLabAppStore
     let sessionID: UUID
+    var onOpenSettings: (() -> Void)? = nil
 
     @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var typeSize
     @State private var manual = false
+    @State private var focusInclineOnManual = false
     @State private var matching = false
     @State private var beltID: UUID?
     @State private var exporting = false
@@ -95,7 +97,11 @@ struct WorkoutDetailView: View {
             }
         }
         .sheet(isPresented: $manual) {
-            ManualConsoleEntrySheet(appStore: appStore, existingSessionID: run?.id ?? sessionID)
+            ManualConsoleEntrySheet(
+                appStore: appStore,
+                existingSessionID: run?.id ?? sessionID,
+                focusIncline: focusInclineOnManual
+            )
         }
         .sheet(isPresented: $matching) {
             SessionMatchSheet(appStore: appStore, sessionID: run?.id ?? sessionID)
@@ -158,7 +164,10 @@ struct WorkoutDetailView: View {
         }
         if run.treadmillSession == nil || run.treadmillSession?.manualEntry != nil {
             Button(run.treadmillSession == nil ? "Add Console Data" : "Edit Console Data",
-                   systemImage: "pencil.line") { manual = true }
+                   systemImage: "pencil.line") {
+                focusInclineOnManual = false
+                manual = true
+            }
         }
     }
 
@@ -467,6 +476,7 @@ struct WorkoutDetailView: View {
                 )
             )
         case .unavailable(let reason, _, _):
+            let opensSettings = reason.localizedCaseInsensitiveContains("Settings") && onOpenSettings != nil
             rows.append(
                 MetricRow(
                     id: "vo2max_unavailable",
@@ -474,8 +484,9 @@ struct WorkoutDetailView: View {
                     value: reason,
                     unit: nil,
                     subtitle: nil,
-                    accent: .secondary,
-                    isPlaceholder: true
+                    accent: opensSettings ? RunLabTheme.tint : .secondary,
+                    isPlaceholder: true,
+                    action: opensSettings ? onOpenSettings : nil
                 )
             )
         }
@@ -491,7 +502,10 @@ struct WorkoutDetailView: View {
                     subtitle: nil,
                     accent: RunLabTheme.tint,
                     isPlaceholder: true,
-                    action: { manual = true }
+                    action: {
+                        focusInclineOnManual = true
+                        manual = true
+                    }
                 )
             )
         }

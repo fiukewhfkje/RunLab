@@ -269,47 +269,109 @@ public enum VO2MaxEstimator: Sendable {
         return estimateFromStages(progression, profile: profile, isDemo: session.isDemo)
     }
 
+    private static let minimumRunningSpeed = 1.8
+
+    private static func runningCost(speed: Double, grade: Double) -> Double {
+        let metersPerMinute = speed * 60
+        let fraction = min(20, max(-5, grade)) / 100
+        return 3.5 + 0.2 * metersPerMinute + 0.9 * metersPerMinute * fraction
+    }
+
+    private static func activeWindows(_ data: RunData, skipping seconds: Double) -> [TimeIntervalWindow] {
+        var remaining = data.session.activeDurationSeconds >= 360 ? seconds : 0
+        return data.windows.compactMap { window in
+            let start = window.start.addingTimeInterval(remaining)
+            remaining = max(0, remaining - window.duration)
+            return start < window.end ? .init(start: start, end: window.end) : nil
+        }
+    }
+
+    private static func pairedRunningMeans(_ data: RunData, spans: [RunSpan]) -> (cost: Double, bpm: Double)? {
+        var seconds = 0.0, oxygen = 0.0, weightedBPM = 0.0
+        let fallbackGrade = data.grade ?? 0
+        for window in activeWindows(data, skipping: 120) {
+            let start = window.start
+            var running: [RunSpan] = []
+            var through = start
+            for span in spans where span.end > through && span.start < window.end {
+                let left = max(through, span.start)
+                through = min(window.end, span.end)
+                guard through > left, span.speed.isFinite, span.speed >= minimumRunningSpeed else { continue }
+                running.append(.init(start: left, end: through, speed: span.speed, grade: span.grade))
+            }
+            var index = 0
+            let readings = data.readings(start, window.end).filter { hr in
+                while index < running.count && running[index].end <= hr.timestamp { index += 1 }
+                return index < running.count && running[index].start <= hr.timestamp
+            }
+            index = 0
+            var previousEnd = start
+            for (i, hr) in readings.enumerated() {
+                let left = max(previousEnd, hr.timestamp.addingTimeInterval(-15))
+                var right = hr.timestamp.addingTimeInterval(15)
+                if i + 1 < readings.count {
+                    let gap = readings[i + 1].timestamp.timeIntervalSince(hr.timestamp)
+                    right = min(right, hr.timestamp.addingTimeInterval(gap / 2))
+                }
+                previousEnd = right
+                while index < running.count && running[index].start < right {
+                    let span = running[index]
+                    let duration = min(span.end, right).timeIntervalSince(max(span.start, left))
+                    if duration > 0 {
+                        seconds += duration
+                        oxygen += duration * runningCost(speed: span.speed, grade: span.grade ?? fallbackGrade)
+                        weightedBPM += duration * hr.bpm
+                    }
+                    if span.end > right { break }
+                    index += 1
+                }
+            }
+        }
+        guard seconds >= 180 else { return nil }
+        return (oxygen / seconds, weightedBPM / seconds)
+    }
+
     public static func estimateSingleRun(session: MatchedRunSession, profile: UserPhysiologyProfile) -> MetricAvailability<VO2MaxEstimate> {
         let multi = estimate(session: session, profile: profile)
         if multi.isAvailable { return multi }
 
         guard let target = profile.resolvedMaxHeartRate() else { return refused("Add age in Settings") }
-        guard session.activeDurationSeconds >= 300 else { return refused("Needs 5+ min") }
+        let duration = session.activeDurationSeconds
+        guard duration.isFinite, duration >= 300 else { return refused("Needs 5+ min") }
         let data = RunData(session)
-        let activeTime = max(data.seconds, session.activeDurationSeconds)
-        guard let dist = data.distance ?? session.primaryDistanceMeters?.value, dist > 0, activeTime >= 300 else {
-            return refused("Needs distance")
-        }
-        let speedMPS = dist / activeTime
-        guard speedMPS >= 1.8 else { return refused("Too slow for run model") }
-        guard let avgHR = data.hearts.map(\.bpm).runMean, avgHR >= 100, avgHR <= target.bpm * 0.98 else {
-            return refused("Needs heart rate")
-        }
-
-        let cost: Double
-        if let grade = data.grade {
-            let clampedGrade = min(20, max(-5, grade))
-            let speedMMin = speedMPS * 60
-            let gradeFraction = clampedGrade / 100
-            if speedMPS > 2.235 {
-                cost = 3.5 + 0.2 * speedMMin + 0.9 * speedMMin * gradeFraction
-            } else {
-                cost = 3.5 + 0.1 * speedMMin + 1.8 * speedMMin * gradeFraction
+        let watchSpeeds = session.healthKitWorkout?.watchRunningSpeedSamples ?? []
+        let cost: Double, avgHR: Double
+        if !data.spans.isEmpty || !watchSpeeds.isEmpty {
+            let spans = data.spans.isEmpty ? watchSpeeds.sorted { $0.start < $1.start }.map {
+                RunSpan(start: $0.start, end: $0.end, speed: $0.value, grade: nil)
+            } : data.spans
+            guard spans.contains(where: { $0.speed >= minimumRunningSpeed }) else {
+                return refused("Needs running pace")
             }
-        } else if speedMPS > 2.235 {
-            cost = 2.209 + 3.1633 * (speedMPS * 3.6)
+            guard let paired = pairedRunningMeans(data, spans: spans) else {
+                return refused("Needs 3 min of running with heart rate")
+            }
+            cost = paired.cost
+            avgHR = paired.bpm
         } else {
-            cost = 3.5 + 0.1 * (speedMPS * 60)
+            guard let distance = data.distance ?? session.primaryDistanceMeters?.value,
+                  distance.isFinite, distance > 0 else { return refused("Needs distance") }
+            let speed = distance / duration
+            guard speed >= minimumRunningSpeed else { return refused("Needs running pace") }
+            cost = runningCost(speed: speed, grade: data.grade ?? 0)
+            let readings = activeWindows(data, skipping: 60).flatMap { data.readings($0.start, $0.end) }
+            guard let mean = readings.map(\.bpm).runMean else { return refused("Needs heart rate") }
+            avgHR = mean
         }
 
         let rhr = min(100, max(35, profile.restingHeartRateBPM ?? 60))
         guard target.bpm > rhr + 20 else { return refused("Check HR in Settings") }
         let hrr = (avgHR - rhr) / (target.bpm - rhr)
-        guard hrr >= 0.30, hrr <= 0.98 else { return refused("HR outside range") }
+        guard hrr >= 0.35, hrr <= 0.96 else { return refused("HR outside range") }
         let vo2Max = 3.5 + (cost - 3.5) / hrr
         guard (20...90).contains(vo2Max), vo2Max.isFinite else { return refused("Estimate out of range") }
 
-        let slope = (cost - 3.5) / max(1, avgHR - rhr)
+        let slope = (cost - 3.5) / (avgHR - rhr)
         let standardError = 5.0
         let value = VO2MaxEstimate(vo2MaxMLKgMin: vo2Max,
             lowerBoundMLKgMin: max(15, vo2Max - 1.96 * standardError),
@@ -320,7 +382,7 @@ public enum VO2MaxEstimator: Sendable {
             isTeenExploratory: target.isTeen)
         return .available(value: value, provenance: .experimentalEstimate,
             quality: session.isDemo ? .syntheticDemo : target.isTeen ? .exploratoryTeen : .good,
-            methodVersion: "vo2_steady_hrr_v1", note: "Single-run steady-pace estimate.")
+            methodVersion: "vo2_steady_hrr_v2", note: "Experimental single-run estimate with approximate uncertainty.")
     }
 
     public static func estimateRobust(session: MatchedRunSession, profile: UserPhysiologyProfile) -> MetricAvailability<VO2MaxEstimate> {

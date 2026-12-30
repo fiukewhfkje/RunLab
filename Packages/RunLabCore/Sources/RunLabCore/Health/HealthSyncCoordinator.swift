@@ -93,7 +93,7 @@ public struct HealthSyncExecutionSummary: Sendable, Equatable {
 extension UserPhysiologyProfile {
     mutating func fillMissingMeasurements(age: Int?, restingHR: Double?) {
         if ageYears == nil, let age, (10...95).contains(age) { ageYears = age }
-        if restingHeartRateBPM == nil, let restingHR, (30...110).contains(restingHR) { restingHeartRateBPM = restingHR }
+        if let restingHR, (30...110).contains(restingHR) { restingHeartRateBPM = restingHR }
     }
 }
 
@@ -193,12 +193,33 @@ public enum HealthSyncCoordinator: Sendable {
                 continue
             }
 
-            if let existingIndex = realSessionIndexByWorkoutID[incomingWorkout.id] {
+            if let existingIndex = realSessionIndexByWorkoutID[incomingWorkout.id],
+               let cached = sessions[existingIndex].healthKitWorkout {
                 var updated = sessions[existingIndex]
-                if updated.healthKitWorkout?.indoorClassification == .confirmedIndoor,
+                if cached.indoorClassification == .confirmedIndoor,
                    incomingWorkout.indoorClassification == .ambiguousNeedsReview {
                     incomingWorkout.indoorClassification = .confirmedIndoor
                 }
+                if incomingWorkout.heartRateSamples.isEmpty {
+                    incomingWorkout.heartRateSamples = cached.heartRateSamples
+                }
+                if incomingWorkout.watchDistanceSamples.isEmpty {
+                    incomingWorkout.watchDistanceSamples = cached.watchDistanceSamples
+                }
+                if incomingWorkout.stepCountSamples.isEmpty {
+                    incomingWorkout.stepCountSamples = cached.stepCountSamples
+                }
+                if incomingWorkout.watchStrideLengthSamples.isEmpty {
+                    incomingWorkout.watchStrideLengthSamples = cached.watchStrideLengthSamples
+                }
+                if incomingWorkout.watchRunningSpeedSamples.isEmpty {
+                    incomingWorkout.watchRunningSpeedSamples = cached.watchRunningSpeedSamples
+                }
+                if incomingWorkout.watchGroundContactTimeSamples.isEmpty {
+                    incomingWorkout.watchGroundContactTimeSamples = cached.watchGroundContactTimeSamples
+                }
+                incomingWorkout.watchTotalDistanceMeters = incomingWorkout.watchTotalDistanceMeters ?? cached.watchTotalDistanceMeters
+                incomingWorkout.elevationAscendedMeters = incomingWorkout.elevationAscendedMeters ?? cached.elevationAscendedMeters
                 updated.healthKitWorkout = incomingWorkout
                 updated.updatedAt = now
                 sessions[existingIndex] = updated

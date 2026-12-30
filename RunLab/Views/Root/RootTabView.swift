@@ -18,6 +18,7 @@ struct RootTabView: View {
 
     @State private var launchStage: LaunchStage = .loading
     @State private var selectedTab: RootTab = .overview
+    @State private var labSection: LabSection = .records
     @State private var selectedWorkoutID: UUID?
     @State private var showingSettings: Bool = false
     @State private var previewAfterSettings = false
@@ -66,10 +67,13 @@ struct RootTabView: View {
         TabView(selection: $selectedTab) {
             OverviewTabView(
                 appStore: appStore,
-                onSelectSession: selectSession,
                 onOpenCapture: { selectedTab = .capture },
                 onOpenManualEntry: { showingManualEntry = true },
-                onOpenLab: { selectedTab = .lab },
+                onOpenWorkouts: { selectedTab = .workouts },
+                onOpenLabSection: { section in
+                    labSection = section
+                    selectedTab = .lab
+                },
                 onOpenSettings: { showingSettings = true }
             )
             .tabItem { Label("Overview", systemImage: "gauge.with.dots.needle.33percent") }
@@ -96,6 +100,7 @@ struct RootTabView: View {
 
             LabTabView(
                 appStore: appStore,
+                selectedSection: $labSection,
                 onSelectSession: selectSession,
                 onOpenSettings: { showingSettings = true }
             )
@@ -107,6 +112,7 @@ struct RootTabView: View {
             previewAfterSettings = false
             previewingOnboarding = true
         }) {
+            #if DEBUG
             SettingsSheetView(
                 appStore: appStore,
                 localStore: localStore,
@@ -116,6 +122,14 @@ struct RootTabView: View {
                     showingSettings = false
                 }
             )
+            #else
+            SettingsSheetView(
+                appStore: appStore,
+                localStore: localStore,
+                healthAvailable: healthService.isHealthDataAvailable,
+                onPreviewOnboarding: nil
+            )
+            #endif
         }
         .fullScreenCover(isPresented: $previewingOnboarding) {
             OnboardingSheetView(healthService: healthService, isPreview: true) {

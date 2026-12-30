@@ -3,10 +3,10 @@ import SwiftUI
 
 struct OverviewTabView: View {
     @Bindable var appStore: RunLabAppStore
-    let onSelectSession: (UUID) -> Void
     let onOpenCapture: () -> Void
     let onOpenManualEntry: () -> Void
-    let onOpenLab: () -> Void
+    let onOpenWorkouts: () -> Void
+    let onOpenLabSection: (LabSection) -> Void
     let onOpenSettings: () -> Void
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -15,6 +15,7 @@ struct OverviewTabView: View {
     @ScaledMetric(relativeTo: .title) private var bentoNumberSize: CGFloat = 32
     @State private var navPath: [UUID] = []
     @State private var inspectedRacePrediction: InspectedRacePrediction?
+    @State private var pendingAnchorRunID: UUID?
 
     private var units: UnitPreference {
         appStore.preferences.units
@@ -52,21 +53,29 @@ struct OverviewTabView: View {
             .navigationBarTitleDisplayMode(.large)
             #endif
             .navigationDestination(for: UUID.self) { id in
-                WorkoutDetailView(appStore: appStore, sessionID: id)
+                WorkoutDetailView(appStore: appStore, sessionID: id, onOpenSettings: onOpenSettings)
             }
             .toolbar {
                 toolbarContent
             }
-            .sheet(item: $inspectedRacePrediction) { inspected in
+            .sheet(
+                item: $inspectedRacePrediction,
+                onDismiss: {
+                    if let id = pendingAnchorRunID {
+                        pendingAnchorRunID = nil
+                        if navPath.last != id {
+                            navPath.append(id)
+                        }
+                    }
+                }
+            ) { inspected in
                 RacePredictionDetailSheet(
                     predictionSet: inspected.predictionSet,
                     units: units,
                     quality: inspected.quality,
                     onOpenAnchorSession: { anchorID in
+                        pendingAnchorRunID = anchorID
                         inspectedRacePrediction = nil
-                        if navPath.last != anchorID {
-                            navPath.append(anchorID)
-                        }
                     }
                 )
             }
@@ -187,7 +196,7 @@ struct OverviewTabView: View {
             latestRunSection(for: latest)
         }
 
-        fitnessSection
+        trendsSection
 
         racePredictionsSection
 
@@ -364,7 +373,7 @@ struct OverviewTabView: View {
         }
     }
 
-    // MARK: - Fitness Bento Row
+    // MARK: - Trends Bento Row
 
     private var resolvedVO2Max: ResolvedVO2Max? {
         if let longitudinal = appStore.longitudinalVO2Max.value {
@@ -382,23 +391,24 @@ struct OverviewTabView: View {
         return nil
     }
 
-    private var fitnessSection: some View {
-        let vo2Max = resolvedVO2Max
-        let showsVO2MaxCard = vo2Max != nil || appStore.activeProfile.resolvedMaxHeartRate() == nil
+    private var trendsSection: some View {
+        let indoor = resolvedVO2Max
+        let outdoor = appStore.activeOutdoorVO2Samples.first
+        let showsVO2MaxCard = indoor != nil || outdoor != nil || appStore.activeProfile.resolvedMaxHeartRate() == nil
 
         return VStack(alignment: .leading, spacing: RunLabSpacing.sm) {
-            sectionHeading("Fitness")
+            sectionHeading("Trends")
 
             if showsVO2MaxCard {
                 if dynamicTypeSize.isAccessibilitySize {
                     VStack(spacing: RunLabSpacing.md) {
-                        vo2MaxBentoCard(resolved: vo2Max)
+                        vo2MaxBentoCard(indoor: indoor, outdoor: outdoor)
                         volumeBentoCard(fullWidth: false)
                     }
                 } else {
                     Grid(horizontalSpacing: RunLabSpacing.md, verticalSpacing: RunLabSpacing.md) {
                         GridRow {
-                            vo2MaxBentoCard(resolved: vo2Max)
+                            vo2MaxBentoCard(indoor: indoor, outdoor: outdoor)
                                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                             volumeBentoCard(fullWidth: false)
                                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -412,38 +422,39 @@ struct OverviewTabView: View {
     }
 
     @ViewBuilder
-    private func vo2MaxBentoCard(resolved: ResolvedVO2Max?) -> some View {
-        if let resolved {
-            let estimate = resolved.estimate
+    private func vo2MaxBentoCard(indoor: ResolvedVO2Max?, outdoor: OutdoorVO2MaxSample?) -> some View {
+        if let indoor {
+            let estimate = indoor.estimate
+            let valueText = String(format: "%.1f", estimate.vo2MaxMLKgMin)
             let range = String(format: "%.0f–%.0f", estimate.lowerBoundMLKgMin, estimate.upperBoundMLKgMin)
-            let footnote: String = {
-                if estimate.isTeenExploratory && resolved.isSingleRunFallback {
-                    return "\(range) · 1 run · <18"
+            let subtitle: String = {
+                if let outdoor {
+                    return "Watch \(String(format: "%.1f", outdoor.vo2MaxMLKgMin))"
                 }
-                if estimate.isTeenExploratory {
-                    return "\(range) · Under 18"
+                return estimate.isTeenExploratory ? "Under 18" : range
+            }()
+            let accessibilityParts: [String] = {
+                var parts = ["Indoor VO2 Max \(valueText) mL/kg/min"]
+                if let outdoor {
+                    parts.append("Apple Watch \(String(format: "%.1f", outdoor.vo2MaxMLKgMin))")
+                } else {
+                    parts.append("Range \(range)")
+                    if estimate.isTeenExploratory {
+                        parts.append("Under 18")
+                    }
                 }
-                if resolved.isSingleRunFallback {
-                    return "\(range) · 1 run"
-                }
-                return "\(range) range"
+                return parts
             }()
 
-            VStack(alignment: .leading, spacing: RunLabSpacing.xs) {
-                HStack(spacing: 6) {
-                    Image(systemName: "waveform.path.ecg")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(RunLabTheme.vo2)
-                        .accessibilityHidden(true)
-                    Text("VO₂ Max")
-                        .font(.subheadline.weight(.medium))
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                }
-
-                Spacer(minLength: RunLabSpacing.xs)
-
-                Text(String(format: "%.1f", estimate.vo2MaxMLKgMin))
+            bentoCardButton(
+                icon: "waveform.path.ecg",
+                iconColor: RunLabTheme.vo2,
+                title: "VO₂ Max",
+                action: { onOpenLabSection(.trends) },
+                accessibilityLabel: accessibilityParts.joined(separator: ", "),
+                accessibilityHint: "Opens Trends in Lab."
+            ) {
+                Text(valueText)
                     .font(.system(size: bentoNumberSize, weight: .bold, design: .rounded))
                     .monospacedDigit()
                     .foregroundStyle(RunLabTheme.vo2)
@@ -454,111 +465,196 @@ struct OverviewTabView: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
 
-                Text(footnote)
+                Text(subtitle)
                     .font(.caption.weight(.medium))
                     .fontDesign(.rounded)
                     .monospacedDigit()
                     .foregroundStyle(.secondary)
-                    .padding(.top, 2)
+                    .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
+                    .minimumScaleFactor(0.85)
             }
-            .padding(RunLabSpacing.lg)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            .runLabSurface()
-            .accessibilityElement(children: .combine)
-        } else {
-            VStack(alignment: .leading, spacing: RunLabSpacing.sm) {
-                HStack(spacing: 6) {
-                    Image(systemName: "waveform.path.ecg")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(RunLabTheme.vo2)
-                        .accessibilityHidden(true)
-                    Text("VO₂ Max")
-                        .font(.subheadline.weight(.medium))
-                        .foregroundStyle(.secondary)
-                }
+        } else if let outdoor {
+            let valueText = String(format: "%.1f", outdoor.vo2MaxMLKgMin)
 
-                Spacer(minLength: RunLabSpacing.xs)
+            bentoCardButton(
+                icon: "waveform.path.ecg",
+                iconColor: RunLabTheme.provenanceWatch,
+                title: "VO₂ Max",
+                action: { onOpenLabSection(.trends) },
+                accessibilityLabel: "VO2 Max \(valueText) mL/kg/min, Apple Watch",
+                accessibilityHint: "Opens Trends in Lab."
+            ) {
+                Text(valueText)
+                    .font(.system(size: bentoNumberSize, weight: .bold, design: .rounded))
+                    .monospacedDigit()
+                    .foregroundStyle(RunLabTheme.provenanceWatch)
+                    .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
+                    .minimumScaleFactor(0.75)
+
+                Text("mL/kg/min")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+
+                Text("Apple Watch")
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
+            }
+        } else {
+            bentoCardButton(
+                icon: "waveform.path.ecg",
+                iconColor: RunLabTheme.vo2,
+                title: "VO₂ Max",
+                action: onOpenSettings,
+                accessibilityLabel: "VO2 Max. Set age in Settings.",
+                accessibilityHint: "Opens Settings to set age."
+            ) {
+                Text("Set Age")
+                    .font(.title2.weight(.bold))
+                    .fontDesign(.rounded)
+                    .foregroundStyle(RunLabTheme.tint)
+                    .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
+                    .minimumScaleFactor(0.8)
 
                 Text("Needs age")
                     .font(.caption)
                     .foregroundStyle(.secondary)
-
-                Button(action: onOpenSettings) {
-                    HStack(spacing: RunLabSpacing.xs) {
-                        Text("Set Age")
-                            .font(.subheadline.weight(.semibold))
-                        Image(systemName: "chevron.right")
-                            .font(.caption2.weight(.semibold))
-                            .accessibilityHidden(true)
-                    }
-                    .foregroundStyle(RunLabTheme.tint)
-                    .padding(.horizontal, RunLabSpacing.md)
-                    .padding(.vertical, RunLabSpacing.xs)
-                    .frame(minHeight: 36)
-                    .background(RunLabTheme.tint.opacity(0.14), in: Capsule())
-                }
-                .buttonStyle(.plain)
-                .accessibilityHint("Opens Settings to set age.")
             }
-            .padding(RunLabSpacing.lg)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            .runLabSurface()
         }
     }
 
     private func volumeBentoCard(fullWidth: Bool) -> some View {
         let stats = appStore.runningStats
-        let weekDistance = RunLabFormatting.formatDistance(meters: stats.last7DaysDistanceMeters, units: units)
-        let monthDistance = RunLabFormatting.formatDistance(meters: stats.last30DaysDistanceMeters, units: units)
         let runLabel = stats.totalRuns == 1 ? "1 run" : "\(stats.totalRuns) runs"
-        let climb = "+\(RunLabFormatting.formatElevation(meters: stats.totalEquivalentElevationGainMeters, units: units))"
 
-        return VStack(alignment: .leading, spacing: RunLabSpacing.xs) {
-            HStack(spacing: 6) {
-                Image(systemName: "flame.fill")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(RunLabTheme.tint)
-                    .accessibilityHidden(true)
-                Text("7-Day Volume")
-                    .font(.subheadline.weight(.medium))
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
+        let title: String
+        let value: String
+        let primarySubtitle: String
+        let secondarySubtitle: String?
+
+        if stats.last7DaysDistanceMeters > 0 {
+            let monthDistance = RunLabFormatting.formatDistance(meters: stats.last30DaysDistanceMeters, units: units)
+            title = "7-Day Volume"
+            value = RunLabFormatting.formatDistance(meters: stats.last7DaysDistanceMeters, units: units)
+            if fullWidth && !dynamicTypeSize.isAccessibilitySize {
+                primarySubtitle = "30d · \(monthDistance) · \(runLabel)"
+                secondarySubtitle = nil
+            } else {
+                primarySubtitle = "30d · \(monthDistance)"
+                secondarySubtitle = runLabel
             }
+        } else if stats.last30DaysDistanceMeters > 0 {
+            title = "30-Day Volume"
+            value = RunLabFormatting.formatDistance(meters: stats.last30DaysDistanceMeters, units: units)
+            if fullWidth && !dynamicTypeSize.isAccessibilitySize {
+                primarySubtitle = "0 this week · \(runLabel)"
+                secondarySubtitle = nil
+            } else {
+                primarySubtitle = "0 this week"
+                secondarySubtitle = runLabel
+            }
+        } else {
+            title = "Total Indoor"
+            value = RunLabFormatting.formatDistance(meters: stats.totalDistanceMeters, units: units)
+            if stats.totalEquivalentElevationGainMeters > 0 {
+                let climb = "+\(RunLabFormatting.formatElevation(meters: stats.totalEquivalentElevationGainMeters, units: units))"
+                if fullWidth && !dynamicTypeSize.isAccessibilitySize {
+                    primarySubtitle = "\(runLabel) · \(climb)"
+                    secondarySubtitle = nil
+                } else {
+                    primarySubtitle = runLabel
+                    secondarySubtitle = climb
+                }
+            } else {
+                primarySubtitle = runLabel
+                secondarySubtitle = nil
+            }
+        }
 
-            Spacer(minLength: RunLabSpacing.xs)
+        let accessibilitySummary = [title, value, primarySubtitle, secondarySubtitle]
+            .compactMap { $0 }
+            .joined(separator: ", ")
 
-            Text(weekDistance)
+        return bentoCardButton(
+            icon: "flame.fill",
+            iconColor: RunLabTheme.tint,
+            title: title,
+            action: { onOpenLabSection(.trends) },
+            accessibilityLabel: accessibilitySummary,
+            accessibilityHint: "Opens Trends in Lab."
+        ) {
+            Text(value)
                 .font(.system(size: bentoNumberSize, weight: .bold, design: .rounded))
                 .monospacedDigit()
                 .foregroundStyle(.primary)
                 .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
                 .minimumScaleFactor(0.75)
 
-            if fullWidth && !dynamicTypeSize.isAccessibilitySize {
-                Text("30d \(monthDistance) · \(runLabel) · \(climb)")
-                    .font(.caption.weight(.medium))
-                    .fontDesign(.rounded)
-                    .monospacedDigit()
-                    .foregroundStyle(.secondary)
-                    .padding(.top, 2)
-            } else {
-                Text("30d · \(monthDistance)")
-                    .font(.caption.weight(.medium))
-                    .fontDesign(.rounded)
-                    .monospacedDigit()
-                    .foregroundStyle(.secondary)
+            Text(primarySubtitle)
+                .font(.caption.weight(.medium))
+                .fontDesign(.rounded)
+                .monospacedDigit()
+                .foregroundStyle(.secondary)
+                .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
+                .minimumScaleFactor(0.85)
 
-                Text("\(runLabel) · \(climb)")
+            if let secondarySubtitle {
+                Text(secondarySubtitle)
                     .font(.caption)
                     .fontDesign(.rounded)
                     .monospacedDigit()
                     .foregroundStyle(.secondary)
+                    .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
+                    .minimumScaleFactor(0.85)
             }
         }
-        .padding(RunLabSpacing.lg)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .runLabSurface()
-        .accessibilityElement(children: .combine)
+    }
+
+    private func bentoCardButton<Content: View>(
+        icon: String,
+        iconColor: Color,
+        title: String,
+        action: @escaping () -> Void,
+        accessibilityLabel: String,
+        accessibilityHint: String,
+        @ViewBuilder content: () -> Content
+    ) -> some View {
+        Button(action: action) {
+            VStack(alignment: .leading, spacing: RunLabSpacing.xs) {
+                HStack(spacing: 6) {
+                    Image(systemName: icon)
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(iconColor)
+                        .accessibilityHidden(true)
+
+                    Text(title)
+                        .font(.subheadline.weight(.medium))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.85)
+
+                    Spacer(minLength: RunLabSpacing.xs)
+
+                    Image(systemName: "chevron.right")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.tertiary)
+                        .accessibilityHidden(true)
+                }
+
+                Spacer(minLength: RunLabSpacing.xs)
+
+                content()
+            }
+            .padding(RunLabSpacing.lg)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .runLabSurface()
+            .contentShape(RoundedRectangle(cornerRadius: RunLabRadius.card, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(accessibilityLabel)
+        .accessibilityAddTraits(.isButton)
+        .accessibilityHint(accessibilityHint)
     }
 
     // MARK: - Race Times
@@ -567,27 +663,12 @@ struct OverviewTabView: View {
     private var racePredictionsSection: some View {
         if case .available(let predictionSet, _, let quality, _, _) = appStore.racePredictions {
             VStack(alignment: .leading, spacing: RunLabSpacing.sm) {
-                HStack(alignment: .center, spacing: RunLabSpacing.sm) {
-                    sectionHeading("Race Times")
-
-                    Spacer(minLength: RunLabSpacing.xs)
-
-                    Button {
-                        inspectedRacePrediction = InspectedRacePrediction(predictionSet: predictionSet, quality: quality)
-                    } label: {
-                        HStack(spacing: RunLabSpacing.xs) {
-                            Text("Details")
-                                .font(.subheadline.weight(.medium))
-                            Image(systemName: "chevron.right")
-                                .font(.caption.weight(.semibold))
-                                .accessibilityHidden(true)
-                        }
-                        .foregroundStyle(RunLabTheme.tint)
-                        .frame(minHeight: 44)
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityHint("Shows time ranges and anchor run.")
+                sectionHeaderLink(
+                    "Race Times",
+                    actionLabel: "Details",
+                    hint: "Shows time ranges and anchor run."
+                ) {
+                    inspectedRacePrediction = InspectedRacePrediction(predictionSet: predictionSet, quality: quality)
                 }
 
                 Button {
@@ -673,7 +754,12 @@ struct OverviewTabView: View {
         let recentRuns = Array(appStore.activeSessions.dropFirst().prefix(3))
 
         return VStack(alignment: .leading, spacing: RunLabSpacing.sm) {
-            sectionHeading("Recent")
+            sectionHeaderLink(
+                "Recent",
+                actionLabel: "See All",
+                hint: "Opens all workouts.",
+                action: onOpenWorkouts
+            )
 
             VStack(spacing: 0) {
                 ForEach(Array(recentRuns.enumerated()), id: \.element.id) { index, session in
@@ -801,6 +887,34 @@ struct OverviewTabView: View {
             .font(.title3.weight(.semibold))
             .foregroundStyle(.primary)
             .accessibilityAddTraits(.isHeader)
+    }
+
+    private func sectionHeaderLink(
+        _ title: String,
+        actionLabel: String,
+        hint: String,
+        action: @escaping () -> Void
+    ) -> some View {
+        HStack(alignment: .center, spacing: RunLabSpacing.sm) {
+            sectionHeading(title)
+
+            Spacer(minLength: RunLabSpacing.xs)
+
+            Button(action: action) {
+                HStack(spacing: RunLabSpacing.xs) {
+                    Text(actionLabel)
+                        .font(.subheadline.weight(.medium))
+                    Image(systemName: "chevron.right")
+                        .font(.caption.weight(.semibold))
+                        .accessibilityHidden(true)
+                }
+                .foregroundStyle(RunLabTheme.tint)
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityHint(hint)
+        }
     }
 
     private func bannerTone(for tone: AppNoticeTone) -> SyncBannerTone {

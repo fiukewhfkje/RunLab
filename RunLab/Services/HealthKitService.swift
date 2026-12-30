@@ -81,7 +81,7 @@ public actor HealthKitService: HealthKitServiceProtocol {
             return HealthSyncDelta()
         }
 
-        let backfillKey = "runlab.didBackfillGymKitElevationV1"
+        let backfillKey = "runlab.didBackfillGymKitElevationV2"
         let needsElevationBackfill = anchorData != nil && !UserDefaults.standard.bool(forKey: backfillKey)
         let initialAnchor = needsElevationBackfill ? nil : Self.unarchiveAnchor(from: anchorData)
         let runningPredicate = HKQuery.predicateForWorkouts(with: .running)
@@ -89,9 +89,6 @@ public actor HealthKitService: HealthKitServiceProtocol {
             predicate: runningPredicate,
             anchor: initialAnchor
         )
-        if needsElevationBackfill {
-            UserDefaults.standard.set(true, forKey: backfillKey)
-        }
 
         let syncedAt = Date()
         var workoutRecords: [HealthKitWorkoutRecord] = []
@@ -127,6 +124,10 @@ public actor HealthKitService: HealthKitServiceProtocol {
         let detectedAgeYears = readAgeYearsSafely(referenceDate: syncedAt)
         let archivedAnchor = anchorBatch.newAnchor.flatMap(Self.archiveAnchor)
 
+        try Task.checkCancellation()
+        if needsElevationBackfill, archivedAnchor != nil {
+            UserDefaults.standard.set(true, forKey: backfillKey)
+        }
         return HealthSyncDelta(
             addedOrUpdatedWorkouts: workoutRecords,
             deletedWorkoutIDs: anchorBatch.deletedWorkoutIDs,
@@ -320,7 +321,10 @@ public actor HealthKitService: HealthKitServiceProtocol {
         if let statsDistance, statsDistance.isFinite, statsDistance > 0 {
             watchTotalDistanceMeters = statsDistance
         } else {
-            watchTotalDistanceMeters = nil
+            let total = distanceSelection.selectedSamples.reduce(0.0) { sum, sample in
+                sample.value.isFinite && sample.value > 0 ? sum + sample.value : sum
+            }
+            watchTotalDistanceMeters = total.isFinite && total > 0 ? total : nil
         }
 
         let rawElevation = (workout.metadata?[HKMetadataKeyElevationAscended] as? HKQuantity)?

@@ -135,8 +135,10 @@ struct CaptureTabView: View {
             .onChange(of: captureVM.isConnected) {
                 updateIdleTimer()
                 if captureVM.isConnected,
+                   !captureVM.isReplayMode,
                    let name = captureVM.connectedDeviceName?.trimmingCharacters(in: .whitespacesAndNewlines),
                    !name.isEmpty,
+                   !name.hasPrefix("Demo ·"),
                    name != "FTMS Treadmill",
                    name != "Bluetooth Device",
                    (appStore.preferences.profile.preferredTreadmillLabel ?? "").isEmpty {

@@ -225,8 +225,12 @@ public final class RunLabAppStore {
                 healthAuthState = .requested
             }
 
+            let previousProfile = preferences.profile
             preferences.profile.fillMissingMeasurements(age: summary.detectedAgeYears,
                                                         restingHR: summary.detectedRestingHeartRateBPM)
+            if preferences.profile != previousProfile {
+                try? await store.savePreferences(preferences)
+            }
 
             await refreshStorageSummary()
             await recomputeAnalytics()

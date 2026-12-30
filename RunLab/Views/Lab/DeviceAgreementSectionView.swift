@@ -29,15 +29,23 @@ struct DeviceAgreementSectionView: View {
                 exportReportSection
 
             case .unavailable:
-                let hasMatch = appStore.activeSessions.contains {
-                    DeviceAgreementAnalyzer.analyze(session: $0).value != nil
+                let matchedPoints = appStore.activeSessions.compactMap {
+                    DeviceAgreementAnalyzer.analyze(session: $0).value
                 }
                 ContentUnavailableView {
                     Label("Watch vs Belt", systemImage: "arrow.left.arrow.right")
                 } description: {
-                    Text(hasMatch
+                    Text(matchedPoints.count == 1
                          ? "Match 1 more indoor run with your treadmill to compare distance."
                          : "Match 2 indoor runs with your treadmill to compare distance.")
+                }
+
+                if matchedPoints.count == 1, let point = matchedPoints.first {
+                    section("Matched Run") {
+                        matchedRunRow(point)
+                            .padding(.horizontal, RunLabSpacing.md)
+                            .runLabSurface()
+                    }
                 }
 
                 if !appStore.activeSessions.isEmpty {
@@ -100,6 +108,8 @@ struct DeviceAgreementSectionView: View {
                         }
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(RunLabTheme.tint)
+                        .frame(minWidth: 44, minHeight: 44)
+                        .contentShape(Rectangle())
                     }
                     Button {
                         selectedPointID = nil
@@ -107,6 +117,8 @@ struct DeviceAgreementSectionView: View {
                         Image(systemName: "xmark.circle.fill")
                             .font(.subheadline)
                             .foregroundStyle(.secondary)
+                            .frame(minWidth: 44, minHeight: 44)
+                            .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("Clear selection")

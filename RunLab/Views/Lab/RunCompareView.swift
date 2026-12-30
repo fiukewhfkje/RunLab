@@ -225,7 +225,11 @@ struct RunCompareView: View {
     }
 
     private func sessionDisplayLabel(_ session: MatchedRunSession) -> String {
-        session.startDate.formatted(date: .abbreviated, time: .shortened)
+        let date = session.startDate.formatted(.dateTime.month(.abbreviated).day())
+        if let distance = session.primaryDistanceMeters, distance.value.isFinite, distance.value > 0 {
+            return "\(RunLabFormatting.formatDistance(meters: distance.value, units: units)) · \(date)"
+        }
+        return "\(session.title) · \(date)"
     }
 
     private func comparisonRowsCard(_ rows: [RunMetricDelta]) -> some View {
@@ -447,6 +451,8 @@ private struct HeartRateOverlayChartCard: View {
                                 Image(systemName: "xmark.circle.fill")
                                     .font(.subheadline)
                                     .foregroundStyle(.secondary)
+                                    .frame(minWidth: 44, minHeight: 44)
+                                    .contentShape(Rectangle())
                             }
                             .buttonStyle(.plain)
                             .accessibilityLabel("Clear selection")
@@ -553,7 +559,7 @@ private struct HeartRateOverlayChartCard: View {
                                 }
                             }
                     }
-                    .sensoryFeedback(.selection, trigger: selectedPercent != nil) { _, isActive in isActive }
+                    .sensoryFeedback(.selection, trigger: selectedPercent.map { Int($0.rounded()) }) { _, new in new != nil }
                     .frame(height: 184)
                     .accessibilityElement(children: .ignore)
                     .accessibilityLabel(accessibilitySummary)

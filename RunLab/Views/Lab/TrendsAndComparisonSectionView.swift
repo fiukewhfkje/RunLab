@@ -167,6 +167,8 @@ private struct WeeklyTrendCardContent: View {
                     Image(systemName: "xmark.circle.fill")
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
+                        .frame(minWidth: 44, minHeight: 44)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Clear selection")
@@ -200,6 +202,9 @@ private struct WeeklyTrendCardContent: View {
                 }
             )
         )
+        .onChange(of: climb) {
+            selectedWeek = nil
+        }
     }
 }
 
@@ -260,6 +265,8 @@ private struct VO2TrendCardContent: View {
                         }
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(RunLabTheme.tint)
+                        .frame(minWidth: 44, minHeight: 44)
+                        .contentShape(Rectangle())
                     }
                 }
                 Button {
@@ -268,12 +275,14 @@ private struct VO2TrendCardContent: View {
                     Image(systemName: "xmark.circle.fill")
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
+                        .frame(minWidth: 44, minHeight: 44)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Clear selection")
             }
         } else {
-            HStack(alignment: .top, spacing: RunLabSpacing.xl) {
+            let indoorHeader = Group {
                 if let pooled {
                     VStack(alignment: .leading, spacing: RunLabSpacing.xs) {
                         LabReadout("Indoor", value: String(format: "%.1f mL/kg/min", pooled.vo2MaxMLKgMin))
@@ -287,8 +296,19 @@ private struct VO2TrendCardContent: View {
                 } else if let latest = indoor.last {
                     latestReadout("Indoor", point: latest)
                 }
-                if let latest = outdoor.last {
-                    latestReadout("Outdoor", point: latest)
+            }
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .top, spacing: RunLabSpacing.xl) {
+                    indoorHeader
+                    if let latest = outdoor.last {
+                        latestReadout("Outdoor", point: latest)
+                    }
+                }
+                VStack(alignment: .leading, spacing: RunLabSpacing.md) {
+                    indoorHeader
+                    if let latest = outdoor.last {
+                        latestReadout("Outdoor", point: latest)
+                    }
                 }
             }
         }
@@ -328,7 +348,7 @@ private struct VO2TrendCardContent: View {
         }
 
         if let latest = indoor.last {
-            jumpRow("Latest run", id: latest.id)
+            jumpRow("Latest · \(latest.date.formatted(.dateTime.month(.abbreviated).day()))", id: latest.id)
         }
     }
 
@@ -394,6 +414,8 @@ private struct DriftTrendCardContent: View {
                         }
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(RunLabTheme.tint)
+                        .frame(minWidth: 44, minHeight: 44)
+                        .contentShape(Rectangle())
                     }
                 }
                 Button {
@@ -402,6 +424,8 @@ private struct DriftTrendCardContent: View {
                     Image(systemName: "xmark.circle.fill")
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
+                        .frame(minWidth: 44, minHeight: 44)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Clear selection")
@@ -419,7 +443,7 @@ private struct DriftTrendCardContent: View {
                 Divider()
                 NavigationLink(value: latest.id) {
                     HStack {
-                        Text("Latest run")
+                        Text("Latest · \(latest.date.formatted(.dateTime.month(.abbreviated).day()))")
                         Spacer()
                         Image(systemName: "chevron.right").accessibilityHidden(true)
                     }
@@ -593,14 +617,11 @@ private struct TrendLineChart: View {
                     selectNearest(at: tap.location, proxy: proxy, visibleSpan: visibleSpan, ySpan: ySpan, toggleSame: true)
                 }
                 .exclusively(before:
-                    LongPressGesture(minimumDuration: 0.14)
+                    LongPressGesture(minimumDuration: 0.25)
                         .sequenced(before: DragGesture(minimumDistance: 0))
                         .onChanged { value in
                             guard case let .second(true, drag) = value, let loc = drag?.location else { return }
                             selectNearest(at: loc, proxy: proxy, visibleSpan: visibleSpan, ySpan: ySpan, toggleSame: false)
-                        }
-                        .onEnded { _ in
-                            selectedID = nil
                         }
                 )
         }
@@ -744,14 +765,11 @@ private struct TrendBarChart: View {
                     selectBar(at: tap.location.x, proxy: proxy, toggleSame: true)
                 }
                 .exclusively(before:
-                    LongPressGesture(minimumDuration: 0.14)
+                    LongPressGesture(minimumDuration: 0.25)
                         .sequenced(before: DragGesture(minimumDistance: 0))
                         .onChanged { value in
                             guard case let .second(true, drag) = value, let loc = drag?.location else { return }
                             selectBar(at: loc.x, proxy: proxy, toggleSame: false)
-                        }
-                        .onEnded { _ in
-                            selectedID = nil
                         }
                 )
         }

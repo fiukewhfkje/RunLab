@@ -30,6 +30,7 @@ struct WorkoutsTabView: View {
     @State private var adding = false
     @State private var matchTarget: MatchTarget?
     @State private var deletion: MatchedRunSession?
+    @State private var outdoorConfirmRun: MatchedRunSession?
     @State private var failure: String?
     @State private var pending = Set<UUID>()
 
@@ -106,7 +107,7 @@ struct WorkoutsTabView: View {
             .navigationTitle("Workouts")
             .navigationBarTitleDisplayMode(.large)
             .navigationDestination(for: UUID.self) { id in
-                WorkoutDetailView(appStore: appStore, sessionID: id)
+                WorkoutDetailView(appStore: appStore, sessionID: id, onOpenSettings: onOpenSettings)
             }
             .toolbar {
                 ToolbarItemGroup(placement: .topBarTrailing) {
@@ -132,6 +133,16 @@ struct WorkoutsTabView: View {
             }
             .onChange(of: ambiguousCount) {
                 if ambiguousCount == 0 && filter == .review { filter = .all }
+            }
+            .alert("Mark as Outdoor?", isPresented: .init(
+                get: { outdoorConfirmRun != nil }, set: { if !$0 { outdoorConfirmRun = nil } }
+            ), presenting: outdoorConfirmRun) { run in
+                Button("Remove", role: .destructive) {
+                    classify(run.id, indoor: false)
+                }
+                Button("Cancel", role: .cancel) {}
+            } message: { _ in
+                Text("Removes this run from RunLab. Apple Health is unchanged.")
             }
             .alert("Delete Run?", isPresented: .init(
                 get: { deletion != nil }, set: { if !$0 { deletion = nil } }
@@ -266,16 +277,24 @@ struct WorkoutsTabView: View {
                         .font(.caption.weight(.medium))
                         .foregroundStyle(.secondary)
                     Spacer(minLength: RunLabSpacing.xs)
-                    Button("Indoor") { classify(run.id, indoor: true) }
-                        .buttonStyle(.borderedProminent)
-                        .buttonBorderShape(.capsule)
-                        .controlSize(.small)
-                        .tint(RunLabTheme.tint)
-                        .foregroundStyle(RunLabTheme.onTint)
-                    Button("Outdoor") { classify(run.id, indoor: false) }
-                        .buttonStyle(.bordered)
-                        .buttonBorderShape(.capsule)
-                        .controlSize(.small)
+                    Button { classify(run.id, indoor: true) } label: {
+                        Text("Indoor")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(RunLabTheme.onTint)
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 6)
+                            .background(RunLabTheme.tint, in: Capsule())
+                    }
+                    .buttonStyle(.borderless)
+                    Button { outdoorConfirmRun = run } label: {
+                        Text("Outdoor")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(RunLabTheme.tint)
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 6)
+                            .background(RunLabTheme.tint.opacity(0.12), in: Capsule())
+                    }
+                    .buttonStyle(.borderless)
                 }
             }
         }

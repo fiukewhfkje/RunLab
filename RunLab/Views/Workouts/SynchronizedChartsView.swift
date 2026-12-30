@@ -312,8 +312,8 @@ struct SynchronizedChartsView: View {
                     work: true,
                     showTimeAxis: bottomTrackID == "heart",
                     selectedValue: { point in
-                        guard !point.isGap, point.heartRateBPM != nil else { return nil }
-                        return heart.nearestValue(to: point.elapsedSeconds) ?? point.heartRateBPM
+                        guard !gaps.contains(where: { $0.contains(point.elapsedSeconds) }) else { return nil }
+                        return heart.nearestValue(to: point.elapsedSeconds, maxDistance: 15) ?? point.heartRateBPM
                     }
                 )
             }
@@ -360,8 +360,8 @@ struct SynchronizedChartsView: View {
         .monospacedDigit()
         .padding(RunLabSpacing.lg)
         .runLabSurface()
-        .sensoryFeedback(.selection, trigger: scrubbedSecond != nil) { _, isActive in
-            isActive
+        .sensoryFeedback(.selection, trigger: scrubbedSecond.map { Int($0.rounded()) }) { _, new in
+            new != nil
         }
     }
 
@@ -434,9 +434,8 @@ struct SynchronizedChartsView: View {
         let hrValue: Double? = {
             guard isScrubbing else { return averageHR }
             guard let point else { return nil }
-            if let direct = point.heartRateBPM { return direct }
             guard !gaps.contains(where: { $0.contains(point.elapsedSeconds) }) else { return nil }
-            return heart.nearestValue(to: point.elapsedSeconds, maxDistance: 15)
+            return heart.nearestValue(to: point.elapsedSeconds, maxDistance: 15) ?? point.heartRateBPM
         }()
         let speedValueMPS = isScrubbing ? point?.speedMetersPerSecond : averageSpeedMPS
         let inclineValue = isScrubbing ? point?.inclinePercent : averageIncline
@@ -468,6 +467,8 @@ struct SynchronizedChartsView: View {
                             Image(systemName: "xmark.circle.fill")
                                 .font(.subheadline)
                                 .foregroundStyle(.secondary)
+                                .frame(minWidth: 44, minHeight: 44)
+                                .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
                         .accessibilityLabel("Clear selection")
@@ -860,10 +861,9 @@ private struct HoldScrubOverlay: UIViewRepresentable {
             target: context.coordinator,
             action: #selector(Coordinator.handlePress(_:))
         )
-        press.minimumPressDuration = 0.14
+        press.minimumPressDuration = 0.25
         press.allowableMovement = 10
         press.cancelsTouchesInView = false
-        tap.require(toFail: press)
         view.addGestureRecognizer(press)
         view.addGestureRecognizer(tap)
         return view

@@ -24,6 +24,7 @@ struct ManualConsoleEntrySheet: View {
 
     @Bindable var appStore: RunLabAppStore
     let existingSessionID: UUID?
+    var focusIncline: Bool = false
 
     @Environment(\.dismiss) private var dismiss
     @FocusState private var focusedField: Field?
@@ -105,6 +106,15 @@ struct ManualConsoleEntrySheet: View {
         return value
     }
 
+    private var parsedMinutes: Int? {
+        let trimmed = minutes.trimmingCharacters(in: .whitespaces)
+        if trimmed.isEmpty {
+            return seconds.trimmingCharacters(in: .whitespaces).isEmpty ? nil : 0
+        }
+        guard let m = Int(trimmed), m >= 0 else { return nil }
+        return m
+    }
+
     private var parsedSeconds: Int? {
         let trimmed = seconds.trimmingCharacters(in: .whitespaces)
         if trimmed.isEmpty { return 0 }
@@ -113,8 +123,7 @@ struct ManualConsoleEntrySheet: View {
     }
 
     private var duration: Double? {
-        let trimmedMinutes = minutes.trimmingCharacters(in: .whitespaces)
-        guard let m = Int(trimmedMinutes), m >= 0, let s = parsedSeconds else { return nil }
+        guard let m = parsedMinutes, let s = parsedSeconds else { return nil }
         let total = Double(m) * 60 + Double(s)
         return (60...604800).contains(total) ? total : nil
     }
@@ -136,15 +145,11 @@ struct ManualConsoleEntrySheet: View {
         let trimmedDistance = distance.trimmingCharacters(in: .whitespaces)
         guard !trimmedMinutes.isEmpty || !trimmedSeconds.isEmpty || !trimmedDistance.isEmpty else { return nil }
         if !trimmedMinutes.isEmpty || !trimmedSeconds.isEmpty {
-            if !trimmedMinutes.isEmpty {
-                guard let m = Int(trimmedMinutes), m >= 0 else { return "Invalid minutes" }
-                guard let s = parsedSeconds else { return "Seconds: 0–59" }
-                let total = Double(m) * 60 + Double(s)
-                if total < 60 { return "Min 1 minute" }
-                if total > 604800 { return "Max 7 days" }
-            } else if parsedSeconds == nil {
-                return "Seconds: 0–59"
-            }
+            guard let m = parsedMinutes else { return "Invalid minutes" }
+            guard let s = parsedSeconds else { return "Seconds: 0–59" }
+            let total = Double(m) * 60 + Double(s)
+            if total < 60 { return "Min 1 minute" }
+            if total > 604800 { return "Max 7 days" }
         }
         if !trimmedDistance.isEmpty {
             guard let meters = distanceMeters, meters > 0 else { return "Distance must be > 0" }
@@ -229,7 +234,11 @@ struct ManualConsoleEntrySheet: View {
             }
             .monospacedDigit()
             .scrollDismissesKeyboard(.interactively)
-            .navigationTitle(existing?.treadmillSession?.manualEntry == nil ? "Log Console" : "Edit Console")
+            .navigationTitle(
+                existing?.treadmillSession?.manualEntry == nil
+                    ? (focusIncline ? "Add Incline" : "Log Console")
+                    : "Edit Console"
+            )
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -316,15 +325,26 @@ struct ManualConsoleEntrySheet: View {
             seconds = remainder == 0 ? "" : String(remainder)
             notes = run.notes ?? ""
             if let manual = treadmill?.manualEntry {
-                let format = FloatingPointFormatStyle<Double>.number.grouping(.never).precision(.fractionLength(0...10))
-                distance = RunLabFormatting.distanceValue(meters: manual.totalDistanceMeters, units: units).formatted(format)
+                let distanceFormat = FloatingPointFormatStyle<Double>.number.grouping(.never).precision(.fractionLength(0...2))
+                let gradeFormat = FloatingPointFormatStyle<Double>.number.grouping(.never).precision(.fractionLength(0...10))
+                distance = RunLabFormatting.distanceValue(meters: manual.totalDistanceMeters, units: units).formatted(distanceFormat)
                 hasGrade = manual.averageInclinePercent != nil
-                grade = manual.averageInclinePercent?.formatted(format) ?? ""
+                grade = manual.averageInclinePercent?.formatted(gradeFormat) ?? ""
                 constant = manual.isConfirmedConstantWorkload
                 machine = manual.machineLabel ?? treadmill?.machineLabel ?? ""
                 calibration = manual.calibrationNotes ?? ""
                 fan = manual.fanOn
                 rail = manual.railUseNoted
+            } else if focusIncline {
+                if let watchMeters = run.healthKitWorkout?.watchTotalDistanceMeters, watchMeters > 0 {
+                    let distanceFormat = FloatingPointFormatStyle<Double>.number.grouping(.never).precision(.fractionLength(0...2))
+                    distance = RunLabFormatting.distanceValue(meters: watchMeters, units: units).formatted(distanceFormat)
+                }
+                hasGrade = true
+                Task { @MainActor in
+                    try? await Task.sleep(for: .milliseconds(100))
+                    focusedField = .grade
+                }
             }
         }
         initialSnapshot = currentSnapshot

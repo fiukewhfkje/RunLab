@@ -100,13 +100,10 @@ struct RunData: Sendable {
         if duration > 0 {
             return known.reduce(0) { $0 + $1.grade! * $1.seconds } / duration
         }
-        if let watch = session.healthKitWorkout,
-           let elev = watch.elevationAscendedMeters, elev.isFinite, elev > 0,
-           let dist = watch.watchTotalDistanceMeters, dist.isFinite, dist > 0 {
-            let sinTheta = min(0.29, elev / dist)
-            return (sinTheta / sqrt(max(1e-6, 1 - sinTheta * sinTheta))) * 100
-        }
-        return nil
+        guard let watch = session.healthKitWorkout,
+              let elevation = watch.elevationAscendedMeters,
+              let meters = watch.watchTotalDistanceMeters else { return nil }
+        return FlatEquivalentPaceEngine.inclinePercent(elevationAscendedMeters: elevation, distanceMeters: meters)
     }
     func groups(steady: Bool = false, confirmed: Bool = false) -> [[RunSpan]] {
         var result: [[RunSpan]] = []

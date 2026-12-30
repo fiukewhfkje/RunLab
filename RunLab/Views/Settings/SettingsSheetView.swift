@@ -19,6 +19,7 @@ struct SettingsSheetView: View {
     @State private var savePending = false
     @State private var closeAfterSave = false
     @State private var saveError: String?
+    @State private var stepperSaveTask: Task<Void, Never>?
 
     @State private var isShowingDeleteConfirmation = false
     @State private var deleteErrorMessage: String?
@@ -56,12 +57,27 @@ struct SettingsSheetView: View {
 
     private var ageStepperBinding: Binding<Int> {
         Binding(
-            get: { Int(value(.age)) ?? 18 },
+            get: { Int(value(.age).trimmingCharacters(in: .whitespacesAndNewlines)) ?? 18 },
             set: { age in
-                edits[.age] = Int(value(.age)) == nil ? "18" : String(age)
-                saveProfile()
+                let trimmed = value(.age).trimmingCharacters(in: .whitespacesAndNewlines)
+                edits[.age] = Int(trimmed) == nil ? "18" : String(age)
+                scheduleStepperSave()
             }
         )
+    }
+
+    private func scheduleStepperSave() {
+        stepperSaveTask?.cancel()
+        stepperSaveTask = Task {
+            do {
+                try await Task.sleep(for: .milliseconds(300))
+            } catch {
+                return
+            }
+            guard !Task.isCancelled else { return }
+            stepperSaveTask = nil
+            saveProfile()
+        }
     }
 
     private var parsedProfile: (profile: UserPhysiologyProfile?, error: String?) {
@@ -87,6 +103,8 @@ struct SettingsSheetView: View {
     }
 
     private func saveProfile(close: Bool = false) {
+        stepperSaveTask?.cancel()
+        stepperSaveTask = nil
         if close { closeAfterSave = true }
         guard !isSaving else {
             savePending = true
@@ -166,6 +184,8 @@ struct SettingsSheetView: View {
             .onSubmit { focusedField = nil }
             .interactiveDismissDisabled(isSaving || !edits.isEmpty || saveError != nil)
             .onDisappear {
+                stepperSaveTask?.cancel()
+                stepperSaveTask = nil
                 if !edits.isEmpty { saveProfile() }
             }
             .confirmationDialog(
@@ -253,10 +273,17 @@ struct SettingsSheetView: View {
             if let error = parsedProfile.error ?? saveError {
                 Text(error).font(.footnote).foregroundStyle(RunLabTheme.critical)
                 if parsedProfile.error != nil {
-                    Button("Reset") { edits.removeAll() }.disabled(isSaving)
+                    Button("Reset") {
+                        stepperSaveTask?.cancel()
+                        stepperSaveTask = nil
+                        edits.removeAll()
+                    }
+                    .disabled(isSaving)
                 } else {
                     Button("Try Again") { saveProfile() }.disabled(isSaving)
                     Button("Close Without Saving") {
+                        stepperSaveTask?.cancel()
+                        stepperSaveTask = nil
                         edits.removeAll()
                         dismiss()
                     }

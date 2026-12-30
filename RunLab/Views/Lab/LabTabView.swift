@@ -1,28 +1,28 @@
 import RunLabCore
 import SwiftUI
 
-struct LabTabView: View {
-    private enum LabSection: String, CaseIterable, Identifiable {
-        case records = "PRs"
-        case trends = "Trends"
-        case agreement = "Watch vs Belt"
+enum LabSection: String, CaseIterable, Identifiable {
+    case records = "PRs"
+    case trends = "Trends"
+    case agreement = "Watch vs Belt"
 
-        var id: String { rawValue }
+    var id: String { rawValue }
 
-        var accessibilityName: String {
-            switch self {
-            case .records: "Personal Records"
-            case .trends: "Trends"
-            case .agreement: "Watch vs Belt"
-            }
+    var accessibilityName: String {
+        switch self {
+        case .records: "Personal Records"
+        case .trends: "Trends"
+        case .agreement: "Watch vs Belt"
         }
     }
+}
 
+struct LabTabView: View {
     @Bindable var appStore: RunLabAppStore
+    @Binding var selectedSection: LabSection
     let onSelectSession: (UUID) -> Void
     let onOpenSettings: () -> Void
 
-    @State private var selectedSection: LabSection = .records
     @State private var showCompareSheet = false
 
     var body: some View {
@@ -46,7 +46,7 @@ struct LabTabView: View {
             }
             .background(RunLabTheme.canvasBackground.ignoresSafeArea())
             .navigationDestination(for: UUID.self) { id in
-                WorkoutDetailView(appStore: appStore, sessionID: id)
+                WorkoutDetailView(appStore: appStore, sessionID: id, onOpenSettings: onOpenSettings)
             }
             .navigationTitle("Lab")
             .navigationBarTitleDisplayMode(.large)
