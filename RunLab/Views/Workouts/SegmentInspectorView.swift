@@ -145,16 +145,6 @@ struct SegmentInspectorView: View {
 
     private func rangeHeader(_ result: SegmentAnalysisResult) -> some View {
         let coveragePct = Int((min(1, max(0, result.sampleCoverageRatio)) * 100).rounded())
-        let statusPill = Label(
-            result.hasGap ? "Gap · \(coveragePct)%" : "\(coveragePct)%",
-            systemImage: result.hasGap ? "exclamationmark.triangle" : "checkmark.circle"
-        )
-        .font(.caption2.weight(.semibold))
-        .foregroundStyle(result.hasGap ? RunLabTheme.warning : RunLabTheme.positiveDelta)
-        .padding(.horizontal, RunLabSpacing.sm)
-        .padding(.vertical, 3)
-        .background((result.hasGap ? RunLabTheme.warning : RunLabTheme.positiveDelta).opacity(0.14), in: Capsule())
-
         let readoutText = "\(formatTime(result.startOffsetSeconds)) – \(formatTime(result.endOffsetSeconds))"
 
         return Group {
@@ -163,7 +153,15 @@ struct SegmentInspectorView: View {
                     Text("\(readoutText) · \(formatTime(result.durationSeconds))")
                         .font(.headline)
                         .foregroundStyle(.primary)
-                    statusPill
+                    if result.hasGap {
+                        Text("Gap · \(coveragePct)%")
+                            .font(.caption2.weight(.semibold))
+                            .foregroundStyle(RunLabTheme.warning)
+                    } else if coveragePct < 100 {
+                        Text("\(coveragePct)%")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
                 }
             } else {
                 HStack(alignment: .center, spacing: RunLabSpacing.sm) {
@@ -174,7 +172,15 @@ struct SegmentInspectorView: View {
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                     Spacer(minLength: RunLabSpacing.xs)
-                    statusPill
+                    if result.hasGap {
+                        Text("Gap · \(coveragePct)%")
+                            .font(.caption2.weight(.semibold))
+                            .foregroundStyle(RunLabTheme.warning)
+                    } else if coveragePct < 100 {
+                        Text("\(coveragePct)%")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
                 }
             }
         }
@@ -328,16 +334,16 @@ struct SegmentInspectorView: View {
             count: typeSize.isAccessibilitySize ? 1 : 2
         )
 
-        let hrText: String = {
+        let hrDisplay: (value: String, subtitle: String?) = {
             switch (result.averageHeartRateBPM, result.peakHeartRateBPM) {
             case let (avg?, peak?):
-                return "\(number(avg, 0)) / \(number(peak, 0))"
+                return ("\(number(avg, 0)) / \(number(peak, 0))", "bpm")
             case let (avg?, nil):
-                return "\(number(avg, 0)) bpm"
+                return ("\(number(avg, 0))", "avg bpm")
             case let (nil, peak?):
-                return "\(number(peak, 0)) pk"
+                return ("\(number(peak, 0))", "peak bpm")
             case (nil, nil):
-                return "—"
+                return ("—", nil)
             }
         }()
 
@@ -346,48 +352,42 @@ struct SegmentInspectorView: View {
                 title: "Distance",
                 value: result.distanceMeters.map { RunLabFormatting.formatDistance(meters: $0, units: units) } ?? "—",
                 subtitle: nil,
-                accent: nil,
-                provenance: .derived
+                accent: nil
             )
 
             tile(
-                title: "Avg Pace",
+                title: "Pace",
                 value: result.averageSpeedMetersPerSecond.map { RunLabFormatting.formatPace(metersPerSecond: $0, units: units) } ?? "—",
                 subtitle: result.averageSpeedMetersPerSecond.map { RunLabFormatting.formatSpeed(metersPerSecond: $0, units: units) },
-                accent: RunLabTheme.speed,
-                provenance: .derived
+                accent: RunLabTheme.speed
             )
 
             tile(
                 title: "Incline",
                 value: result.averageInclinePercent.map { RunLabFormatting.formatGrade(percent: $0) } ?? "—",
                 subtitle: nil,
-                accent: result.averageInclinePercent != nil ? RunLabTheme.incline : nil,
-                provenance: .treadmillMeasured
+                accent: result.averageInclinePercent != nil ? RunLabTheme.incline : nil
             )
 
             tile(
                 title: "Flat-Equiv",
                 value: result.flatEquivalentDurationSeconds.map { formatTime($0) } ?? "—",
                 subtitle: flatEquivalentDelta(result),
-                accent: nil,
-                provenance: .experimentalEstimate
+                accent: nil
             )
 
             tile(
-                title: "HR Avg / Pk",
-                value: hrText,
-                subtitle: result.averageHeartRateBPM != nil ? "bpm" : nil,
-                accent: result.averageHeartRateBPM != nil ? RunLabTheme.heartRate : nil,
-                provenance: .watchMeasured
+                title: "Heart Rate",
+                value: hrDisplay.value,
+                subtitle: hrDisplay.subtitle,
+                accent: hrDisplay.value != "—" ? RunLabTheme.heartRate : nil
             )
 
             tile(
                 title: "Efficiency",
                 value: result.efficiencyMetersPerBeat.map { number($0, 2) } ?? "—",
                 subtitle: result.efficiencyMetersPerBeat != nil ? "m/beat" : nil,
-                accent: nil,
-                provenance: .derived
+                accent: nil
             )
         }
     }
@@ -402,8 +402,7 @@ struct SegmentInspectorView: View {
         title: String,
         value: String,
         subtitle: String?,
-        accent: Color?,
-        provenance: MeasurementProvenance
+        accent: Color?
     ) -> some View {
         VStack(alignment: .leading, spacing: 3) {
             Text(title)
@@ -419,16 +418,12 @@ struct SegmentInspectorView: View {
                     .font(.caption2)
                     .foregroundStyle(.secondary)
             }
-            Text(provenance.shortBadge)
-                .font(.caption2.weight(.medium))
-                .foregroundStyle(provenance.badgeTint)
-                .padding(.top, 1)
         }
         .padding(RunLabSpacing.md)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(RunLabTheme.surfaceElevated, in: RoundedRectangle(cornerRadius: RunLabRadius.compact, style: .continuous))
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(title), \(value)\(subtitle.map { ", \($0)" } ?? ""), \(provenance.displayName)")
+        .accessibilityLabel("\(title), \(value)\(subtitle.map { ", \($0)" } ?? "")")
     }
 
     private func formatTime(_ seconds: Double) -> String {

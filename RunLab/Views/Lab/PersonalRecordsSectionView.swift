@@ -21,22 +21,17 @@ struct PersonalRecordsSectionView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: RunLabSpacing.lg) {
-            totalsSummaryCard
+            totalsSummaryBar
             recordsListCard
         }
     }
 
-    private var totalsSummaryCard: some View {
+    private var totalsSummaryBar: some View {
         VStack(alignment: .leading, spacing: RunLabSpacing.md) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text("Lifetime Indoor")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .accessibilityAddTraits(.isHeader)
-                Text(RunLabFormatting.formatDistance(meters: stats.totalDistanceMeters, units: units))
-                    .font(.title.weight(.bold).monospacedDigit())
-                    .foregroundStyle(.primary)
-            }
+            Text(RunLabFormatting.formatDistance(meters: stats.totalDistanceMeters, units: units))
+                .font(.title.weight(.bold).monospacedDigit())
+                .foregroundStyle(.primary)
+                .accessibilityLabel("Total indoor distance: \(RunLabFormatting.formatDistance(meters: stats.totalDistanceMeters, units: units)).")
 
             Divider()
 
@@ -95,17 +90,12 @@ struct PersonalRecordsSectionView: View {
 
                     if index < PersonalRecordCategory.allCases.count - 1 {
                         Divider()
-                            .padding(.leading, 44)
+                            .padding(.leading, 40)
                     }
                 }
             }
             .padding(.horizontal, RunLabSpacing.md)
             .runLabSurface()
-
-            Text("Sub-run PRs use continuous timestamped splits only.")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .padding(.horizontal, RunLabSpacing.xs)
         }
     }
 
@@ -153,17 +143,9 @@ struct PersonalRecordsSectionView: View {
                             .accessibilityHidden(true)
 
                         VStack(alignment: .leading, spacing: 1) {
-                            HStack(spacing: RunLabSpacing.xs) {
-                                Text(label)
-                                    .font(.subheadline.weight(.semibold))
-                                    .foregroundStyle(.primary)
-                                if record.category == .fastestFlatEquivalent5K {
-                                    Image(systemName: "flask")
-                                        .font(.caption2)
-                                        .foregroundStyle(RunLabTheme.vo2)
-                                        .accessibilityHidden(true)
-                                }
-                            }
+                            Text(label)
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundStyle(.primary)
                             Text(formattedDate)
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
@@ -247,9 +229,9 @@ struct PersonalRecordsSectionView: View {
         case .fastestMile: "Mile"
         case .fastest5K: "5K"
         case .fastest10K: "10K"
-        case .fastestFlatEquivalent5K: "Flat-Equiv. 5K"
-        case .highestSpeed10Min: "10-Min Best"
-        case .longestDistance: "Longest Run"
+        case .fastestFlatEquivalent5K: "Flat 5K"
+        case .highestSpeed10Min: "10-Min"
+        case .longestDistance: "Longest"
         case .greatestElevationGain: "Biggest Climb"
         }
     }

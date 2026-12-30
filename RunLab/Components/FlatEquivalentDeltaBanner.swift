@@ -39,11 +39,11 @@ struct FlatEquivalentDeltaBanner: View {
 
     private var deltaCaption: String {
         if result.timeDeltaSeconds <= -0.5 {
-            return "faster flat equivalent"
+            return "faster flat"
         } else if result.timeDeltaSeconds >= 0.5 {
-            return "slower flat equivalent"
+            return "slower flat"
         }
-        return "essentially flat"
+        return "flat"
     }
 
     private var deltaColor: Color {
@@ -127,35 +127,31 @@ struct FlatEquivalentDeltaBanner: View {
                 HStack(spacing: RunLabSpacing.sm) {
                     summary
                     Spacer(minLength: 0)
-                    source
+                    climb
                 }
-                VStack(alignment: .leading, spacing: RunLabSpacing.sm) {
-                    ViewThatFits(in: .horizontal) {
-                        HStack(spacing: RunLabSpacing.md) { summary }
-                        VStack(alignment: .leading, spacing: RunLabSpacing.xs) { summary }
-                    }
-                    source
+                VStack(alignment: .leading, spacing: RunLabSpacing.xs) {
+                    summary
+                    climb
                 }
             }
         }
-        .padding(RunLabSpacing.lg)
+        .padding(RunLabSpacing.md)
         .frame(maxWidth: .infinity, alignment: .leading)
         .runLabSurface()
     }
 
     private var actualColumn: some View {
-        time("Actual", duration: actualTimeText, detail: "\(distanceText) · \(averageGradeText) avg")
+        time("Actual", duration: actualTimeText)
     }
 
     private var flatColumn: some View {
-        time("Flat-Equiv.", duration: flatTimeText, detail: flatPaceText)
+        time("Flat-Equiv.", duration: flatTimeText)
     }
 
-    private func time(_ title: String, duration: String, detail: String) -> some View {
+    private func time(_ title: String, duration: String) -> some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(title).font(.subheadline.weight(.medium))
-            Text(duration).font(.title.bold().monospacedDigit())
-            Text(detail).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+            Text(title).font(.subheadline).foregroundStyle(.secondary)
+            Text(duration).font(.title2.bold().monospacedDigit())
         }
     }
 
@@ -167,19 +163,17 @@ struct FlatEquivalentDeltaBanner: View {
             .padding(.horizontal, RunLabSpacing.sm)
             .padding(.vertical, 3)
             .background(deltaColor.opacity(0.10), in: Capsule())
-        Label("\(elevationText) climb", systemImage: "mountain.2")
-            .font(.caption.monospacedDigit())
-            .foregroundStyle(.secondary)
+        Text(deltaCaption).font(.footnote).foregroundStyle(.secondary)
     }
 
-    private var source: some View {
-        HStack {
-            ProvenanceBadge(provenance: .experimentalEstimate, quality: quality, compact: true)
+    private var climb: some View {
+        HStack(spacing: RunLabSpacing.xs) {
+            Label("+\(elevationText)", systemImage: "mountain.2")
             if showsDisclosure || action != nil {
-                Image(systemName: "chevron.right")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.secondary)
+                Image(systemName: "chevron.right").font(.caption.bold())
             }
         }
+        .font(.footnote.monospacedDigit())
+        .foregroundStyle(.secondary)
     }
 }

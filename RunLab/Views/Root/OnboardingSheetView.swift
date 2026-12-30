@@ -7,7 +7,6 @@ struct OnboardingSheetView: View {
 
     @FocusState private var isAgeFocused: Bool
 
-    @State private var currentStep = 0
     @State private var ageText = ""
     @State private var ageInitialized = false
     @State private var isSubmitting = false
@@ -23,15 +22,6 @@ struct OnboardingSheetView: View {
         )
     }
 
-    private var appearanceBinding: Binding<AppearancePreference> {
-        Binding(
-            get: { appStore.preferences.appearance },
-            set: { newValue in
-                Task { await appStore.updateAppearance(newValue) }
-            }
-        )
-    }
-
     private var parsedAgeResult: (age: Int?, error: String?) {
         let trimmed = ageText.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return (nil, nil) }
@@ -43,30 +33,58 @@ struct OnboardingSheetView: View {
 
     var body: some View {
         NavigationStack {
-            Group {
-                switch currentStep {
-                case 0: welcomeStep
-                default: setupStep
+            GeometryReader { viewport in
+                ScrollView {
+                    VStack(spacing: RunLabSpacing.xxl) {
+                        VStack(spacing: RunLabSpacing.sm) {
+                            Image(systemName: "figure.run")
+                                .font(.largeTitle)
+                                .imageScale(.large)
+                                .foregroundStyle(RunLabTheme.tint)
+                                .accessibilityHidden(true)
+                            Text("RunLab")
+                                .font(.largeTitle.bold())
+                                .accessibilityAddTraits(.isHeader)
+                            Text("Treadmill analytics for Apple Watch.")
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
+                                .multilineTextAlignment(.center)
+                        }
+                        .padding(.top, RunLabSpacing.xl)
+
+                        VStack(alignment: .leading, spacing: RunLabSpacing.md) {
+                            Text("Units").font(.headline)
+                            Picker("Units", selection: unitsBinding) {
+                                Text("Miles").tag(UnitPreference.imperial)
+                                Text("Kilometers").tag(UnitPreference.metric)
+                            }
+                            .pickerStyle(.segmented)
+                            Divider()
+                            ageField
+                        }
+                        .padding(RunLabSpacing.lg)
+                        .runLabSurface()
+
+                        Spacer(minLength: 0)
+                        startActions
+                    }
+                    .padding(RunLabSpacing.lg)
+                    .frame(minHeight: viewport.size.height)
                 }
             }
+            .scrollDismissesKeyboard(.interactively)
             .disabled(isSubmitting)
-            .background(RunLabTheme.canvasBackground)
-            .navigationTitle(currentStep == 0 ? "" : "Setup")
+            .background(RunLabTheme.canvasBackground.ignoresSafeArea())
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
             #endif
             .toolbar {
-                if currentStep == 1 {
-                    ToolbarItem(placement: .navigation) {
-                        Button("Back", systemImage: "chevron.backward") { move(to: 0) }
-                            .disabled(isSubmitting)
-                    }
-                }
-                ToolbarItem(placement: .confirmationAction) {
+                ToolbarItem(placement: .topBarTrailing) {
                     Button("Skip") {
                         isAgeFocused = false
                         onFinish()
                     }
+                    .foregroundStyle(.secondary)
                     .disabled(isSubmitting)
                     .accessibilityLabel("Skip onboarding")
                 }
@@ -87,137 +105,39 @@ struct OnboardingSheetView: View {
         .interactiveDismissDisabled(isSubmitting)
     }
 
-    private var welcomeStep: some View {
-        ScrollView {
-            VStack(spacing: RunLabSpacing.xxl) {
-                VStack(spacing: RunLabSpacing.sm) {
-                    Image(systemName: "figure.indoor.run")
-                        .font(.largeTitle)
-                        .imageScale(.large)
-                        .foregroundStyle(RunLabTheme.tint)
-                        .accessibilityHidden(true)
-                    Text("RunLab")
-                        .font(.largeTitle.bold())
-                        .accessibilityAddTraits(.isHeader)
-                    Text("Indoor treadmill analytics for Apple Watch.")
-                        .foregroundStyle(.secondary)
-                        .multilineTextAlignment(.center)
+    private var startActions: some View {
+        VStack(spacing: RunLabSpacing.sm) {
+            if appStore.healthAuthState == .notAvailableOnDevice {
+                demoButton.buttonStyle(RunLabPrimaryButtonStyle())
+            } else {
+                Button {
+                    finish(.health)
+                } label: {
+                    Text("Connect Apple Health").frame(maxWidth: .infinity)
                 }
-                .padding(.vertical, RunLabSpacing.xl)
+                .buttonStyle(RunLabPrimaryButtonStyle())
+                .accessibilityHint("Requests read access to runs and heart rate.")
+                demoButton.buttonStyle(RunLabSecondaryButtonStyle())
+            }
 
-                VStack(alignment: .leading, spacing: RunLabSpacing.xl) {
-                    pillarRow(symbol: "dot.radiowaves.left.and.right", tint: RunLabTheme.speed,
-                              title: "Bluetooth Treadmills", detail: "Read-only live speed and incline")
-                    pillarRow(symbol: "heart.fill", tint: RunLabTheme.heartRate,
-                              title: "Apple Health", detail: "Read-only Watch runs and heart rate")
-                    pillarRow(symbol: "lock.shield", tint: RunLabTheme.tint,
-                              title: "On-Device Only", detail: "No accounts, cloud, or coaching")
-                }
+            Button(appStore.realSessions.isEmpty ? "Start Empty" : "Use My Runs") {
+                finish(.empty)
             }
-            .frame(maxWidth: .infinity)
-            .padding(RunLabSpacing.xl)
+            .font(.subheadline)
+            .foregroundStyle(.secondary)
+            .frame(minHeight: 44)
+
+            if isSubmitting { ProgressView() }
         }
-        .safeAreaInset(edge: .bottom) {
-            Button {
-                move(to: 1)
-            } label: {
-                Text("Continue").frame(maxWidth: .infinity)
-            }
-            .buttonStyle(RunLabPrimaryButtonStyle())
-            .accessibilityHint("Opens step 2 of 2.")
-            .padding(RunLabSpacing.lg)
-            .background(RunLabTheme.canvasBackground)
-        }
+        .disabled(parsedAgeResult.error != nil)
     }
 
-    private func pillarRow(symbol: String, tint: Color, title: String, detail: String) -> some View {
-        HStack(alignment: .top, spacing: RunLabSpacing.md) {
-            Image(systemName: symbol)
-                .font(.title3)
-                .foregroundStyle(tint)
-                .frame(width: 24, alignment: .center)
-                .accessibilityHidden(true)
-
-            VStack(alignment: .leading, spacing: RunLabSpacing.xs) {
-                Text(title)
-                    .font(.headline)
-                    .fixedSize(horizontal: false, vertical: true)
-                Text(detail)
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
+    private var demoButton: some View {
+        Button {
+            finish(.demo)
+        } label: {
+            Text("Try Demo Runs").frame(maxWidth: .infinity)
         }
-        .accessibilityElement(children: .combine)
-    }
-
-    private var setupStep: some View {
-        ScrollView {
-            VStack(spacing: RunLabSpacing.xxl) {
-                VStack(alignment: .leading, spacing: RunLabSpacing.lg) {
-                    VStack(alignment: .leading, spacing: RunLabSpacing.sm) {
-                        Text("Units").font(.headline)
-                        Picker("Units", selection: unitsBinding) {
-                            Text("Miles").tag(UnitPreference.imperial)
-                            Text("Kilometers").tag(UnitPreference.metric)
-                        }
-                        .pickerStyle(.segmented)
-                    }
-                    VStack(alignment: .leading, spacing: RunLabSpacing.sm) {
-                        Text("Appearance").font(.headline)
-                        Picker("Appearance", selection: appearanceBinding) {
-                            Text("Dark").tag(AppearancePreference.dark)
-                            Text("Light").tag(AppearancePreference.light)
-                            Text("Auto").tag(AppearancePreference.system)
-                        }
-                        .pickerStyle(.segmented)
-                    }
-                    Divider()
-                    ageField
-                }
-                .padding(RunLabSpacing.lg)
-                .runLabSurface()
-
-                VStack(spacing: RunLabSpacing.md) {
-                    Button {
-                        finish(.demo)
-                    } label: {
-                        Label("Try Demo Runs", systemImage: "testtube.2").frame(maxWidth: .infinity)
-                    }
-                    .buttonStyle(RunLabPrimaryButtonStyle())
-                    .accessibilityHint("Loads 14 sample runs.")
-
-                    Button {
-                        finish(.health)
-                    } label: {
-                        Label("Connect Apple Health", systemImage: "heart.text.square").frame(maxWidth: .infinity)
-                    }
-                    .buttonStyle(RunLabSecondaryButtonStyle())
-                    .disabled(appStore.healthAuthState == .notAvailableOnDevice)
-                    .accessibilityHint("Requests read access to runs and heart rate.")
-
-                    if appStore.healthAuthState == .notAvailableOnDevice {
-                        Text("Apple Health is unavailable on this device.")
-                            .font(.footnote)
-                            .foregroundStyle(.secondary)
-                    }
-
-                    Button {
-                        finish(.empty)
-                    } label: {
-                        Text(appStore.realSessions.isEmpty ? "Start Empty" : "Use My Runs")
-                            .font(.subheadline.weight(.medium))
-                            .foregroundStyle(.secondary)
-                            .frame(maxWidth: .infinity, minHeight: 44)
-                            .contentShape(Rectangle())
-                    }
-                    if isSubmitting { ProgressView("Setting up…") }
-                }
-                .disabled(parsedAgeResult.error != nil)
-            }
-            .padding(RunLabSpacing.lg)
-        }
-        .scrollDismissesKeyboard(.interactively)
     }
 
     private var ageField: some View {
@@ -236,23 +156,12 @@ struct OnboardingSheetView: View {
             }
             if let error = parsedAgeResult.error {
                 Text(error).font(.caption).foregroundStyle(RunLabTheme.critical)
-            } else if let age = parsedAgeResult.age,
-                      let preview = UserPhysiologyProfile(ageYears: age).resolvedMaxHeartRate() {
-                Text(String(format: "Est. max HR: %.0f bpm", preview.bpm))
-                    .font(.caption.monospacedDigit())
+            } else if let age = parsedAgeResult.age, age < 18 {
+                Text("Exploratory VO₂ under 18")
+                    .font(.caption)
                     .foregroundStyle(.secondary)
-                if preview.isTeen {
-                    Text("VO₂ max marked exploratory under 18.")
-                        .font(.caption)
-                        .foregroundStyle(RunLabTheme.warning)
-                }
             }
         }
-    }
-
-    private func move(to step: Int) {
-        isAgeFocused = false
-        currentStep = step
     }
 
     private func persistAgeIfProvided() async {

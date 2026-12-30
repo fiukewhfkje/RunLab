@@ -188,7 +188,7 @@ extension MeasurementProvenance {
     var symbolName: String {
         switch self {
         case .watchMeasured: "applewatch"
-        case .treadmillMeasured: "figure.indoor.run"
+        case .treadmillMeasured: "figure.run"
         case .manualInput: "pencil.line"
         case .derived: "function"
         case .experimentalEstimate: "flask"

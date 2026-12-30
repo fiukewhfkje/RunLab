@@ -139,7 +139,7 @@ struct OverviewTabView: View {
     private var emptyContent: some View {
         let canConnect = !appStore.isDemoMode && appStore.healthAuthState != .notAvailableOnDevice
         VStack(spacing: RunLabSpacing.md) {
-            Image(systemName: "figure.indoor.run")
+            Image(systemName: "figure.run")
                 .font(.largeTitle)
                 .foregroundStyle(RunLabTheme.tint)
                 .accessibilityHidden(true)
@@ -216,7 +216,7 @@ struct OverviewTabView: View {
                                 .foregroundStyle(.primary)
                                 .multilineTextAlignment(.leading)
 
-                            Text(session.startDate.formatted(date: .abbreviated, time: .shortened))
+                            Text(session.startDate.formatted(date: .abbreviated, time: .omitted))
                                 .font(.subheadline)
                                 .foregroundStyle(.secondary)
                         }
@@ -231,16 +231,8 @@ struct OverviewTabView: View {
                     }
 
                     if let distance = session.primaryDistanceMeters {
-                        adaptiveRow {
-                            Text(RunLabFormatting.formatDistance(meters: distance.value, units: units))
-                                .font(.largeTitle.weight(.bold).monospacedDigit())
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                            ProvenanceBadge(
-                                provenance: distance.provenance,
-                                quality: session.isDemo ? .syntheticDemo : nil,
-                                compact: true
-                            )
-                        }
+                        Text(RunLabFormatting.formatDistance(meters: distance.value, units: units))
+                            .font(.largeTitle.bold().monospacedDigit())
                     } else {
                         Text(RunLabFormatting.formatDuration(seconds: session.activeDurationSeconds))
                             .font(.largeTitle.weight(.bold).monospacedDigit())
@@ -263,22 +255,14 @@ struct OverviewTabView: View {
             .accessibilityAddTraits(.isButton)
             .accessibilityHint("Opens full workout telemetry and charts.")
 
-            if let flatEquivalent = analysis?.flatEquivalent {
-                switch flatEquivalent {
-                case .available(let flatResult, _, let quality, _, _):
-                    FlatEquivalentDeltaBanner(
-                        result: flatResult,
-                        units: units,
-                        quality: quality,
-                        showsDisclosure: true,
-                        action: { onSelectSession(session.id) }
-                    )
-                case .unavailable:
-                    if session.treadmillSession?.hasInclineTelemetry != true {
-                        Text("No incline data for flat equivalent")
-                            .font(.footnote).foregroundStyle(.secondary)
-                    }
-                }
+            if case .available(let result, _, let quality, _, _)? = analysis?.flatEquivalent {
+                FlatEquivalentDeltaBanner(
+                    result: result,
+                    units: units,
+                    quality: quality,
+                    showsDisclosure: true,
+                    action: { onSelectSession(session.id) }
+                )
             }
         }
     }
@@ -305,7 +289,7 @@ struct OverviewTabView: View {
     private func latestCompactMetrics(session: MatchedRunSession, analysis: WorkoutAnalysisSnapshot?) -> some View {
         LazyVGrid(columns: columns(session.primaryDistanceMeters == nil ? 2 : 3), spacing: RunLabSpacing.md) {
             if session.primaryDistanceMeters != nil {
-                metric("Duration", RunLabFormatting.formatDuration(seconds: session.activeDurationSeconds))
+                metric("Time", RunLabFormatting.formatDuration(seconds: session.activeDurationSeconds))
             }
             metric("Pace", pace(for: session, analysis: analysis) ?? "—", color: RunLabTheme.speed)
             metric("Avg HR", analysis?.averageHeartRateBPM.map { String(format: "%.0f bpm", $0) } ?? "—",
@@ -324,94 +308,69 @@ struct OverviewTabView: View {
         .accessibilityElement(children: .combine)
     }
 
-    private func linkRow(_ title: String) -> some View {
-        HStack {
-            Text(title).font(.subheadline.weight(.semibold))
-                .foregroundStyle(RunLabTheme.tint)
-            Spacer()
-            Image(systemName: "chevron.right")
-                .font(.caption.bold()).foregroundStyle(.secondary)
-                .accessibilityHidden(true)
-        }
-        .frame(minHeight: 44)
-        .contentShape(Rectangle())
-    }
-
+    @ViewBuilder
     private var vo2MaxSection: some View {
-        VStack(alignment: .leading, spacing: RunLabSpacing.sm) {
-            sectionHeading("VO₂ Max")
+        switch appStore.longitudinalVO2Max {
+        case .available(let estimate, _, _, _, _):
+            let range = String(format: "%.0f–%.0f", estimate.lowerBoundMLKgMin, estimate.upperBoundMLKgMin)
             VStack(alignment: .leading, spacing: RunLabSpacing.sm) {
-                switch appStore.longitudinalVO2Max {
-                case .available(let estimate, _, _, _, _):
-                    adaptiveRow {
-                        Text(String(format: "%.1f", estimate.vo2MaxMLKgMin))
-                            .font(.largeTitle.bold().monospacedDigit()).foregroundStyle(RunLabTheme.vo2)
-                        Text("mL/kg/min").font(.subheadline).foregroundStyle(.secondary)
-                    }
-                    .accessibilityElement(children: .combine)
-                    Text(String(format: "Range %.1f–%.1f", estimate.lowerBoundMLKgMin, estimate.upperBoundMLKgMin))
-                        .font(.subheadline.monospacedDigit())
-                        .accessibilityLabel(String(format: "95 percent uncertainty interval %.1f to %.1f",
-                                                   estimate.lowerBoundMLKgMin, estimate.upperBoundMLKgMin))
-                    Text("\(estimate.stageCount) stage\(estimate.stageCount == 1 ? "" : "s") · \(estimate.pooledSessionCount) run\(estimate.pooledSessionCount == 1 ? "" : "s")")
-                        .font(.footnote).foregroundStyle(.secondary)
-                    if estimate.isTeenExploratory {
-                        Text("Exploratory under 18").font(.footnote).foregroundStyle(RunLabTheme.warning)
-                    }
-                case .unavailable(let reason, _, _):
-                    Text(reason).font(.subheadline).foregroundStyle(.secondary)
-                    if appStore.activeProfile.resolvedMaxHeartRate() == nil {
-                        Button(action: onOpenSettings) { linkRow("Profile Settings") }
-                            .buttonStyle(.plain)
-                    }
+                sectionHeading("VO₂ Max")
+                adaptiveRow {
+                    Text(String(format: "%.1f", estimate.vo2MaxMLKgMin))
+                        .font(.largeTitle.bold().monospacedDigit())
+                        .foregroundStyle(RunLabTheme.vo2)
+                    Text("mL/kg/min").font(.subheadline).foregroundStyle(.secondary)
                 }
-                Divider()
-                NavigationLink { MethodologyView() } label: { linkRow("Methodology") }
-                    .buttonStyle(.plain)
+                .accessibilityElement(children: .combine)
+                Text(estimate.isTeenExploratory ? "\(range) · Exploratory <18" : "\(range) range")
+                    .font(.subheadline.monospacedDigit())
+                    .foregroundStyle(.secondary)
             }
-            .padding(.horizontal, RunLabSpacing.lg)
-            .padding(.top, RunLabSpacing.lg)
-            .padding(.bottom, RunLabSpacing.xs)
+            .padding(RunLabSpacing.lg)
+            .frame(maxWidth: .infinity, alignment: .leading)
             .runLabSurface()
+        case .unavailable:
+            if appStore.activeProfile.resolvedMaxHeartRate() == nil {
+                Button("Add age in Settings for VO₂ Max", action: onOpenSettings)
+                    .font(.subheadline)
+                    .frame(minHeight: 44)
+            }
         }
     }
 
+    @ViewBuilder
     private var racePredictionsSection: some View {
-        VStack(alignment: .leading, spacing: RunLabSpacing.sm) {
-            sectionHeading("Race Estimates")
-            switch appStore.racePredictions {
-            case .available(let predictionSet, _, let quality, _, _):
-                Button {
-                    inspectedRacePrediction = InspectedRacePrediction(predictionSet: predictionSet, quality: quality)
-                } label: {
-                    VStack(spacing: RunLabSpacing.md) {
-                        LazyVGrid(columns: columns(2), spacing: RunLabSpacing.lg) {
-                            ForEach(predictionSet.predictions) { prediction in
-                                VStack(alignment: .leading, spacing: RunLabSpacing.xs) {
-                                    Text(prediction.distance.raceLabel).font(.subheadline.weight(.medium))
-                                    Text(RunLabFormatting.formatDuration(seconds: prediction.predictedSeconds))
-                                        .font(.title2.bold().monospacedDigit())
-                                    Text(RunLabFormatting.formatPace(metersPerSecond: prediction.predictedPaceMetersPerSecond, units: units))
-                                        .font(.footnote.monospacedDigit()).foregroundStyle(.secondary)
-                                }
+        if case .available(let predictionSet, _, let quality, _, _) = appStore.racePredictions {
+            Button {
+                inspectedRacePrediction = InspectedRacePrediction(predictionSet: predictionSet, quality: quality)
+            } label: {
+                VStack(alignment: .leading, spacing: RunLabSpacing.md) {
+                    HStack(spacing: RunLabSpacing.xs) {
+                        sectionHeading("Race Estimates")
+                        Image(systemName: "chevron.right")
+                            .font(.caption.bold())
+                            .foregroundStyle(.secondary)
+                            .accessibilityHidden(true)
+                    }
+                    LazyVGrid(columns: columns(2), spacing: RunLabSpacing.lg) {
+                        ForEach(predictionSet.predictions) { prediction in
+                            VStack(alignment: .leading, spacing: RunLabSpacing.xs) {
+                                Text(prediction.distance.raceLabel).font(.subheadline.weight(.medium))
+                                Text(RunLabFormatting.formatDuration(seconds: prediction.predictedSeconds))
+                                    .font(.title2.bold().monospacedDigit())
+                                Text(RunLabFormatting.formatPace(metersPerSecond: prediction.predictedPaceMetersPerSecond, units: units))
+                                    .font(.footnote.monospacedDigit()).foregroundStyle(.secondary)
                             }
                         }
-                        Divider()
-                        linkRow("Details")
                     }
-                    .padding(.horizontal, RunLabSpacing.lg)
-                    .padding(.top, RunLabSpacing.lg)
-                    .padding(.bottom, RunLabSpacing.xs)
-                    .runLabSurface()
                 }
-                .buttonStyle(.plain)
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel(racePredictionsAccessibilityLabel(predictionSet: predictionSet, quality: quality))
-                .accessibilityAddTraits(.isButton)
-                .accessibilityHint("Opens finish time ranges and the anchor run.")
-            case .unavailable(let reason, _, _):
-                Text(reason).font(.subheadline).foregroundStyle(.secondary)
+                .padding(RunLabSpacing.lg)
+                .runLabSurface()
             }
+            .buttonStyle(.plain)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(racePredictionsAccessibilityLabel(predictionSet: predictionSet, quality: quality))
+            .accessibilityHint("Opens finish time ranges and the anchor run.")
         }
     }
 
@@ -420,21 +379,15 @@ struct OverviewTabView: View {
 
         return VStack(alignment: .leading, spacing: RunLabSpacing.md) {
             sectionHeading("Volume")
-            VStack(spacing: RunLabSpacing.md) {
-                LazyVGrid(columns: columns(2), spacing: RunLabSpacing.lg) {
-                    metric("Last 7 Days", RunLabFormatting.formatDistance(meters: stats.last7DaysDistanceMeters, units: units))
-                    metric("Last 30 Days", RunLabFormatting.formatDistance(meters: stats.last30DaysDistanceMeters, units: units))
-                    metric("Equiv. Climb", RunLabFormatting.formatElevation(meters: stats.totalEquivalentElevationGainMeters, units: units))
-                    metric("Total Runs", "\(stats.totalRuns)")
-                }
-                Divider()
-                Button(action: onOpenLab) { linkRow("Open Lab") }.buttonStyle(.plain)
+            LazyVGrid(columns: columns(2), spacing: RunLabSpacing.lg) {
+                metric("7 Days", RunLabFormatting.formatDistance(meters: stats.last7DaysDistanceMeters, units: units))
+                metric("30 Days", RunLabFormatting.formatDistance(meters: stats.last30DaysDistanceMeters, units: units))
+                metric("Runs", "\(stats.totalRuns)")
+                metric("Climb", RunLabFormatting.formatElevation(meters: stats.totalEquivalentElevationGainMeters, units: units))
             }
-            .padding(.horizontal, RunLabSpacing.lg)
-            .padding(.top, RunLabSpacing.lg)
-            .padding(.bottom, RunLabSpacing.xs)
-            .runLabSurface()
         }
+        .padding(RunLabSpacing.lg)
+        .runLabSurface()
     }
 
     // MARK: - Recent Runs

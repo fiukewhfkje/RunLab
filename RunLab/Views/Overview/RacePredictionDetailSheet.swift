@@ -46,54 +46,35 @@ struct RacePredictionDetailSheet: View {
                     Button("Done") {
                         dismiss()
                     }
-                    .frame(minWidth: 44, minHeight: 44)
-                    .contentShape(Rectangle())
                 }
             }
         }
     }
 
     private var anchorRun: some View {
-        let distance = RunLabFormatting.formatDistance(meters: predictionSet.anchorDistanceMeters, units: units)
-        let duration = RunLabFormatting.formatDuration(seconds: predictionSet.anchorDurationSeconds)
-        let mode = predictionSet.usesFlatEquivalentAnchor ? "Flat equivalent" : "Recorded"
         let date = predictionSet.anchorDate.formatted(date: .abbreviated, time: .shortened)
 
         return Button {
             onOpenAnchorSession(predictionSet.anchorSessionID)
         } label: {
             HStack {
-                VStack(alignment: .leading, spacing: RunLabSpacing.xs) {
-                    Text("Open Anchor Run").font(.headline)
-                    Text("\(distance) · \(duration) · \(mode)")
-                        .font(.subheadline.monospacedDigit())
-                        .foregroundStyle(.secondary)
-                }
+                Text("Open Anchor Run").font(.subheadline.weight(.medium))
                 Spacer()
                 Image(systemName: "chevron.right")
                     .font(.caption.bold()).foregroundStyle(.secondary)
                     .accessibilityHidden(true)
             }
-            .multilineTextAlignment(.leading)
-            .padding(RunLabSpacing.lg)
-            .runLabSurface()
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
         .accessibilityHint("Opens the run recorded \(date).")
     }
 
     private var uncertaintyChartCard: some View {
         VStack(alignment: .leading, spacing: RunLabSpacing.md) {
-            VStack(alignment: .leading, spacing: RunLabSpacing.xs) {
-                Text("Finish Time")
-                    .font(.headline)
-                    .accessibilityAddTraits(.isHeader)
-                if quality == .exploratoryTeen {
-                    Text("Exploratory under 18").font(.footnote).foregroundStyle(RunLabTheme.warning)
-                } else if quality == .syntheticDemo {
-                    Text("Demo run").font(.footnote).foregroundStyle(.secondary)
-                }
-            }
+            Text("Finish Time Range")
+                .font(.headline)
+                .accessibilityAddTraits(.isHeader)
             Chart(predictionSet.predictions) { prediction in
                 let label = prediction.distance.raceLabel
                 BarMark(
@@ -230,7 +211,7 @@ struct RacePredictionDetailSheet: View {
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(
-            "\(prediction.distance.displayName): predicted \(predicted), range \(optimistic) to \(conservative), pace \(pace). Experimental estimate."
+            "\(prediction.distance.displayName): predicted \(predicted), range \(optimistic) to \(conservative), pace \(pace)."
         )
     }
 }

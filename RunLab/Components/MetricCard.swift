@@ -106,13 +106,6 @@ struct MetricReadoutCard: View {
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
-
-            ProvenanceBadge(
-                provenance: provenance,
-                quality: quality,
-                compact: true
-            )
-            .padding(.top, 2)
         }
         .padding(RunLabSpacing.md)
         .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)

@@ -188,18 +188,18 @@ struct SynchronizedChartsView: View {
             }
 
             if heart.range != nil {
-                track(heart, "Heart Rate", .watchMeasured, RunLabTheme.heartRate,
+                track(heart, "Heart Rate", RunLabTheme.heartRate,
                       unit: "bpm", minimumSpan: 20, floorAtZero: false, work: true,
                       showTimeAxis: bottomTrackID == "heart")
             }
             if speed.range != nil {
-                track(speed, "Speed", .treadmillMeasured, RunLabTheme.speed,
+                track(speed, "Speed", RunLabTheme.speed,
                       unit: units.speedUnitShort, minimumSpan: units == .imperial ? 1.0 : 1.5,
                       floorAtZero: false, work: true,
                       showTimeAxis: bottomTrackID == "speed")
             }
             if grade.range != nil {
-                track(grade, "Incline", .treadmillMeasured, RunLabTheme.incline,
+                track(grade, "Incline", RunLabTheme.incline,
                       unit: "%", minimumSpan: 2.0, floorAtZero: true, area: true,
                       showTimeAxis: bottomTrackID == "grade")
             }
@@ -210,44 +210,29 @@ struct SynchronizedChartsView: View {
                          work: false, area: false, showTimeAxis: true)
                     .padding(.top, RunLabSpacing.xs)
                 } label: {
-                    HStack(spacing: RunLabSpacing.sm) {
+                    HStack(spacing: 6) {
+                        Circle()
+                            .fill(RunLabTheme.vo2)
+                            .frame(width: 7, height: 7)
+                            .accessibilityHidden(true)
                         Text("VO₂ Demand")
                             .font(.subheadline.weight(.semibold))
                             .foregroundStyle(.primary)
-                        ProvenanceBadge(provenance: .experimentalEstimate, compact: true)
+                        if let range = oxygen.range {
+                            Text("\(range.lowerBound.formatted(.number.precision(.fractionLength(0...1))))–\(range.upperBound.formatted(.number.precision(.fractionLength(0...1)))) mL/kg/min")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                        }
                     }
                     .frame(minHeight: 44)
                 }
                 .tint(RunLabTheme.vo2)
             }
-
-            if !gaps.isEmpty || !intervals.isEmpty {
-                HStack(spacing: RunLabSpacing.md) {
-                    if !intervals.isEmpty {
-                        legendSwatch("Interval", fill: RunLabTheme.speed.opacity(0.14))
-                    }
-                    if !gaps.isEmpty {
-                        legendSwatch("Gap", fill: Color.secondary.opacity(0.24))
-                    }
-                }
-                .font(.caption2)
-                .foregroundStyle(.secondary)
-            }
         }
         .monospacedDigit()
         .padding(RunLabSpacing.lg)
         .runLabSurface()
-    }
-
-    private func legendSwatch(_ title: String, fill: Color) -> some View {
-        HStack(spacing: RunLabSpacing.xs) {
-            RoundedRectangle(cornerRadius: 2, style: .continuous)
-                .fill(fill)
-                .frame(width: 12, height: 8)
-                .accessibilityHidden(true)
-            Text(title)
-        }
-        .accessibilityElement(children: .combine)
     }
 
     private func readout(_ point: SynchronizedTracePoint) -> some View {
@@ -262,10 +247,6 @@ struct SynchronizedChartsView: View {
                     Text("Gap")
                         .font(.caption2.weight(.semibold))
                         .foregroundStyle(RunLabTheme.warning)
-                } else if scrubbedSecond == nil {
-                    Text("Drag to scrub")
-                        .font(.caption2)
-                        .foregroundStyle(.tertiary)
                 }
                 if scrubbedSecond != nil {
                     Button("Reset") {
@@ -318,30 +299,25 @@ struct SynchronizedChartsView: View {
         .accessibilityLabel("\(label), \(spokenValue)")
     }
 
-    private func track(_ data: TelemetryTrack, _ label: String, _ source: MeasurementProvenance,
-                       _ color: Color, unit: String, minimumSpan: Double, floorAtZero: Bool,
+    private func track(_ data: TelemetryTrack, _ label: String, _ color: Color,
+                       unit: String, minimumSpan: Double, floorAtZero: Bool,
                        work: Bool = false, area: Bool = false, showTimeAxis: Bool = false) -> some View {
         VStack(alignment: .leading, spacing: RunLabSpacing.xs) {
-            HStack(alignment: .center, spacing: RunLabSpacing.sm) {
-                HStack(spacing: 6) {
-                    Circle()
-                        .fill(color)
-                        .frame(width: 7, height: 7)
-                        .accessibilityHidden(true)
-                    Text(label)
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(.primary)
-                }
+            HStack(alignment: .center, spacing: 6) {
+                Circle()
+                    .fill(color)
+                    .frame(width: 7, height: 7)
+                    .accessibilityHidden(true)
+                Text(label)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.primary)
                 if let range = data.range {
                     Text("\(range.lowerBound.formatted(.number.precision(.fractionLength(0...1))))–\(range.upperBound.formatted(.number.precision(.fractionLength(0...1)))) \(unit)")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                 }
-                Spacer(minLength: RunLabSpacing.xs)
-                if !typeSize.isAccessibilitySize {
-                    ProvenanceBadge(provenance: source, compact: true)
-                }
+                Spacer(minLength: 0)
             }
             plot(data, title: label, unit: unit, color: color,
                  minimumSpan: minimumSpan, floorAtZero: floorAtZero,

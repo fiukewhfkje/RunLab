@@ -758,7 +758,7 @@ struct RunShareCardSheet: View {
                 }
                 .padding(RunLabSpacing.lg)
             }
-            .background(RunLabTheme.canvasBackground)
+            .background(RunLabTheme.canvasBackground.ignoresSafeArea())
             .navigationTitle("Share Card")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

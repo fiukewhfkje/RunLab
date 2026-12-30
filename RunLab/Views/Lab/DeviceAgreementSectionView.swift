@@ -20,30 +20,25 @@ struct DeviceAgreementSectionView: View {
         VStack(alignment: .leading, spacing: RunLabSpacing.lg) {
             switch appStore.deviceAgreementSummary {
             case .available(let summary, _, _, _, _):
-                summaryStrip(summary: summary)
-                pilotProgressCard
+                summaryCard(summary: summary)
                 agreementScatterCard(summary: summary)
-                if !summary.speedBands.isEmpty {
+                if summary.speedBands.count >= 2 {
                     speedBandTableCard(summary: summary)
                 }
-                trialsListCard(summary: summary)
+                matchedRunsListCard(summary: summary)
+                exportReportSection
 
-            case .unavailable(let reason, _, _):
-                VStack(alignment: .leading, spacing: RunLabSpacing.xs) {
-                    Text("Watch vs. Belt")
-                        .font(.headline)
-                        .foregroundStyle(.primary)
-                        .accessibilityAddTraits(.isHeader)
-                    Text(reason)
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
+            case .unavailable:
+                Text("Match a Watch run with a treadmill run to compare distance.")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .padding(RunLabSpacing.lg)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .runLabSurface()
+
+                if !appStore.activeSessions.isEmpty {
+                    exportReportSection
                 }
-                .padding(RunLabSpacing.lg)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .runLabSurface()
-
-                pilotProgressCard
-                pilotProtocolCard
             }
         }
         .onChange(of: appStore.isDemoMode) { clearReport() }
@@ -66,43 +61,43 @@ struct DeviceAgreementSectionView: View {
         }
     }
 
-    private func summaryStrip(summary: DeviceAgreementSummary) -> some View {
+    private func summaryCard(summary: DeviceAgreementSummary) -> some View {
         VStack(alignment: .leading, spacing: RunLabSpacing.md) {
-            HStack(alignment: .firstTextBaseline) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Watch vs. Belt")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .accessibilityAddTraits(.isHeader)
-                    Text("\(formatSigned(summary.meanSignedPercent, decimals: 1))%")
-                        .font(.title.weight(.bold).monospacedDigit())
-                        .foregroundStyle(disagreementColor(absPercent: abs(summary.meanSignedPercent)))
-                }
-                Spacer(minLength: RunLabSpacing.xs)
-                Text("Mean Bias")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-
-            Divider()
-
             if dynamicTypeSize.isAccessibilitySize {
                 VStack(alignment: .leading, spacing: RunLabSpacing.sm) {
-                    compactSummaryStat(label: "Abs. Err", value: String(format: "%.1f%%", summary.meanAbsolutePercent))
-                    compactSummaryStat(
-                        label: "95% LoA",
-                        value: "\(formatSigned(summary.lowerLimitOfAgreementPercent, decimals: 1))…\(formatSigned(summary.upperLimitOfAgreementPercent, decimals: 1))%"
+                    summaryStat(
+                        label: "Avg Diff %",
+                        value: "\(formatSigned(summary.meanSignedPercent, decimals: 1))%",
+                        tint: disagreementColor(absPercent: abs(summary.meanSignedPercent))
                     )
-                    compactSummaryStat(label: "Runs", value: "\(summary.points.count)")
+                    summaryStat(
+                        label: "Abs Err",
+                        value: String(format: "%.1f%%", summary.meanAbsolutePercent),
+                        tint: .primary
+                    )
+                    summaryStat(
+                        label: "Matched Runs",
+                        value: "\(summary.points.count)",
+                        tint: .primary
+                    )
                 }
             } else {
                 HStack(alignment: .top, spacing: RunLabSpacing.md) {
-                    compactSummaryStat(label: "Abs. Err", value: String(format: "%.1f%%", summary.meanAbsolutePercent))
-                    compactSummaryStat(
-                        label: "95% LoA",
-                        value: "\(formatSigned(summary.lowerLimitOfAgreementPercent, decimals: 1))…\(formatSigned(summary.upperLimitOfAgreementPercent, decimals: 1))%"
+                    summaryStat(
+                        label: "Avg Diff %",
+                        value: "\(formatSigned(summary.meanSignedPercent, decimals: 1))%",
+                        tint: disagreementColor(absPercent: abs(summary.meanSignedPercent))
                     )
-                    compactSummaryStat(label: "Runs", value: "\(summary.points.count)")
+                    summaryStat(
+                        label: "Abs Err",
+                        value: String(format: "%.1f%%", summary.meanAbsolutePercent),
+                        tint: .primary
+                    )
+                    summaryStat(
+                        label: "Matched Runs",
+                        value: "\(summary.points.count)",
+                        tint: .primary
+                    )
                 }
             }
         }
@@ -111,138 +106,23 @@ struct DeviceAgreementSectionView: View {
         .runLabSurface()
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(
-            "Mean Watch versus belt bias \(formatSigned(summary.meanSignedPercent, decimals: 1)) percent. Mean absolute error \(String(format: "%.1f", summary.meanAbsolutePercent)) percent. 95 percent limits of agreement \(formatSigned(summary.lowerLimitOfAgreementPercent, decimals: 1)) to \(formatSigned(summary.upperLimitOfAgreementPercent, decimals: 1)) percent across \(summary.points.count) matched runs."
+            "Average difference \(formatSigned(summary.meanSignedPercent, decimals: 1)) percent. Absolute error \(String(format: "%.1f", summary.meanAbsolutePercent)) percent. \(summary.points.count) matched runs."
         )
     }
 
-    private func compactSummaryStat(label: String, value: String) -> some View {
-        VStack(alignment: .leading, spacing: 1) {
+    private func summaryStat(label: String, value: String, tint: Color) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
             Text(label)
-                .font(.caption2)
+                .font(.caption)
                 .foregroundStyle(.secondary)
+                .lineLimit(1)
             Text(value)
-                .font(.subheadline.weight(.semibold).monospacedDigit())
-                .foregroundStyle(.primary)
+                .font(.title2.weight(.bold).monospacedDigit())
+                .foregroundStyle(tint)
                 .lineLimit(1)
                 .minimumScaleFactor(0.75)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    private var pilotProgressCard: some View {
-        let progress = reportExporter.pilotProgress(sessions: appStore.activeSessions)
-        let target = progress.targetPerBand
-        let badgeText = "\(progress.easyRepeatsCount)/\(target) Easy · \(progress.fastRepeatsCount)/\(target) Fast"
-
-        return VStack(alignment: .leading, spacing: RunLabSpacing.md) {
-            HStack(alignment: .center, spacing: RunLabSpacing.sm) {
-                Text("Repeatability Pilot")
-                    .font(.headline)
-                    .foregroundStyle(.primary)
-                    .accessibilityAddTraits(.isHeader)
-                Spacer(minLength: RunLabSpacing.xs)
-                if progress.isPilotComplete {
-                    Label("Done", systemImage: "checkmark.seal.fill")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(RunLabTheme.positiveDelta)
-                } else {
-                    Text(badgeText)
-                        .font(.caption.weight(.medium).monospacedDigit())
-                        .foregroundStyle(.secondary)
-                }
-            }
-
-            let barLayout = dynamicTypeSize.isAccessibilitySize
-                ? AnyLayout(VStackLayout(alignment: .leading, spacing: RunLabSpacing.sm))
-                : AnyLayout(HStackLayout(spacing: RunLabSpacing.md))
-
-            barLayout {
-                pilotBar(label: "Easy", count: progress.easyRepeatsCount, target: target)
-                pilotBar(label: "Fast", count: progress.fastRepeatsCount, target: target)
-                pilotBar(label: "Days", count: progress.distinctDaysCount, target: target * 2)
-            }
-
-            if let url = reportURL {
-                ShareLink(item: url) {
-                    Label("Share BME Report", systemImage: "square.and.arrow.up")
-                        .frame(maxWidth: .infinity, minHeight: 44)
-                }
-                .buttonStyle(RunLabPrimaryButtonStyle())
-            } else {
-                Button {
-                    generatePilotReport()
-                } label: {
-                    Label("Export BME Report", systemImage: "doc.richtext")
-                        .frame(maxWidth: .infinity)
-                }
-                .buttonStyle(RunLabSecondaryButtonStyle())
-                .disabled(appStore.activeSessions.isEmpty)
-            }
-
-            if let reportError {
-                Text(reportError)
-                    .font(.caption)
-                    .foregroundStyle(RunLabTheme.critical)
-            }
-        }
-        .padding(RunLabSpacing.lg)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .runLabSurface()
-    }
-
-    private func pilotBar(label: String, count: Int, target: Int) -> some View {
-        let fraction = target > 0 ? min(1.0, Double(count) / Double(target)) : 0
-        let done = count >= target
-        return VStack(alignment: .leading, spacing: RunLabSpacing.xs) {
-            HStack(alignment: .firstTextBaseline) {
-                Text(label)
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-                Spacer(minLength: 2)
-                Text("\(count)/\(target)")
-                    .font(.caption.weight(.semibold).monospacedDigit())
-                    .foregroundStyle(done ? RunLabTheme.positiveDelta : .primary)
-            }
-
-            GeometryReader { geo in
-                ZStack(alignment: .leading) {
-                    Capsule()
-                        .fill(Color.secondary.opacity(0.18))
-                    Capsule()
-                        .fill(done ? RunLabTheme.positiveDelta : RunLabTheme.tint)
-                        .frame(width: max(0, geo.size.width * fraction))
-                }
-            }
-            .frame(height: 5)
-            .accessibilityHidden(true)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(label): \(count) of \(target).")
-    }
-
-    private func generatePilotReport() {
-        reportError = nil
-        if let existing = reportURL {
-            reportExporter.cleanup(at: existing)
-            reportURL = nil
-        }
-        do {
-            let markdown = reportExporter.generateMarkdownReport(
-                sessions: appStore.activeSessions,
-                analyses: appStore.analysisBySessionID,
-                agreement: appStore.deviceAgreementSummary,
-                vo2Max: appStore.longitudinalVO2Max,
-                units: units,
-                isDemo: appStore.isDemoMode
-            )
-            reportURL = try reportExporter.exportReportToTemporaryFile(
-                markdown: markdown,
-                isDemo: appStore.isDemoMode
-            )
-        } catch {
-            reportError = error.localizedDescription
-        }
     }
 
     private func agreementScatterCard(summary: DeviceAgreementSummary) -> some View {
@@ -250,15 +130,10 @@ struct DeviceAgreementSectionView: View {
         let yDomain = disagreementDomain(for: summary)
 
         return VStack(alignment: .leading, spacing: RunLabSpacing.md) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text("Disagreement vs. Speed")
-                    .font(.headline)
-                    .foregroundStyle(.primary)
-                    .accessibilityAddTraits(.isHeader)
-                Text("Watch − Belt (%) · \(units.speedUnitShort)")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
+            Text("Watch vs. Belt (%)")
+                .font(.headline)
+                .foregroundStyle(.primary)
+                .accessibilityAddTraits(.isHeader)
 
             Chart {
                 RuleMark(y: .value("Zero", 0))
@@ -283,11 +158,11 @@ struct DeviceAgreementSectionView: View {
                             .foregroundStyle(RunLabTheme.warning)
                     }
 
-                RuleMark(y: .value("Mean Bias", summary.meanSignedPercent))
+                RuleMark(y: .value("Avg Diff", summary.meanSignedPercent))
                     .foregroundStyle(RunLabTheme.speed)
                     .lineStyle(StrokeStyle(lineWidth: 1.75))
                     .annotation(position: .top, alignment: .leading) {
-                        Text("Bias \(formatSigned(summary.meanSignedPercent, decimals: 1))%")
+                        Text("\(formatSigned(summary.meanSignedPercent, decimals: 1))%")
                             .font(.caption2.weight(.semibold).monospacedDigit())
                             .foregroundStyle(RunLabTheme.speed)
                     }
@@ -359,7 +234,7 @@ struct DeviceAgreementSectionView: View {
                 ForEach(items, id: \.0) { item in
                     legendPointItem(label: item.0, color: item.1, isDiamond: item.2)
                 }
-                legendLineItem(label: "Bias", color: RunLabTheme.speed, dashed: false)
+                legendLineItem(label: "Avg", color: RunLabTheme.speed, dashed: false)
                 legendLineItem(label: "LoA", color: RunLabTheme.warning, dashed: true)
             }
             VStack(alignment: .leading, spacing: RunLabSpacing.xs) {
@@ -369,7 +244,7 @@ struct DeviceAgreementSectionView: View {
                     }
                 }
                 HStack(spacing: RunLabSpacing.md) {
-                    legendLineItem(label: "Bias", color: RunLabTheme.speed, dashed: false)
+                    legendLineItem(label: "Avg", color: RunLabTheme.speed, dashed: false)
                     legendLineItem(label: "LoA", color: RunLabTheme.warning, dashed: true)
                 }
             }
@@ -421,9 +296,9 @@ struct DeviceAgreementSectionView: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                     Text("n")
                         .frame(width: 30, alignment: .trailing)
-                    Text("Bias")
+                    Text("Avg")
                         .frame(width: 66, alignment: .trailing)
-                    Text("MAE")
+                    Text("Err")
                         .frame(width: 62, alignment: .trailing)
                 }
                 .font(.caption.weight(.semibold))
@@ -440,7 +315,7 @@ struct DeviceAgreementSectionView: View {
                             Text("\(band.label) · \(bandRangeText(for: band.label))")
                                 .font(.subheadline.weight(.semibold))
                                 .foregroundStyle(.primary)
-                            Text("n=\(band.sampleCount) · Bias \(formatSigned(band.meanSignedPercent, decimals: 1))% · MAE \(String(format: "%.1f%%", band.meanAbsolutePercent))")
+                            Text("n=\(band.sampleCount) · Avg \(formatSigned(band.meanSignedPercent, decimals: 1))% · Err \(String(format: "%.1f%%", band.meanAbsolutePercent))")
                                 .font(.footnote.monospacedDigit())
                                 .foregroundStyle(.secondary)
                         }
@@ -476,7 +351,7 @@ struct DeviceAgreementSectionView: View {
                 }
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(
-                    "\(band.label) (\(bandRangeText(for: band.label))), \(band.sampleCount) runs. Bias \(formatSigned(band.meanSignedPercent, decimals: 1)) percent, MAE \(String(format: "%.1f", band.meanAbsolutePercent)) percent."
+                    "\(band.label) (\(bandRangeText(for: band.label))), \(band.sampleCount) runs. Average difference \(formatSigned(band.meanSignedPercent, decimals: 1)) percent, absolute error \(String(format: "%.1f", band.meanAbsolutePercent)) percent."
                 )
 
                 if index < summary.speedBands.count - 1 {
@@ -489,11 +364,11 @@ struct DeviceAgreementSectionView: View {
         .runLabSurface()
     }
 
-    private func trialsListCard(summary: DeviceAgreementSummary) -> some View {
+    private func matchedRunsListCard(summary: DeviceAgreementSummary) -> some View {
         let sortedPoints = summary.points.sorted { $0.date > $1.date }
 
         return VStack(alignment: .leading, spacing: RunLabSpacing.sm) {
-            Text("Trials")
+            Text("Matched Runs")
                 .font(.headline)
                 .foregroundStyle(.primary)
                 .accessibilityAddTraits(.isHeader)
@@ -501,7 +376,7 @@ struct DeviceAgreementSectionView: View {
 
             VStack(spacing: 0) {
                 ForEach(Array(sortedPoints.enumerated()), id: \.element.id) { index, point in
-                    trialRow(point)
+                    matchedRunRow(point)
                     if index < sortedPoints.count - 1 {
                         Divider()
                     }
@@ -512,7 +387,7 @@ struct DeviceAgreementSectionView: View {
         }
     }
 
-    private func trialRow(_ point: DeviceAgreementPoint) -> some View {
+    private func matchedRunRow(_ point: DeviceAgreementPoint) -> some View {
         let title = appStore.session(byID: point.sessionID)?.title ?? "Matched Run"
         let dateText = point.date.formatted(date: .abbreviated, time: .omitted)
         let speedText = RunLabFormatting.formatSpeed(metersPerSecond: point.meanSpeedMetersPerSecond, units: units)
@@ -563,26 +438,55 @@ struct DeviceAgreementSectionView: View {
         .accessibilityHint("Opens this matched run.")
     }
 
-    private var pilotProtocolCard: some View {
+    private var exportReportSection: some View {
         VStack(alignment: .leading, spacing: RunLabSpacing.xs) {
-            Text("Setup")
-                .font(.headline)
-                .foregroundStyle(.primary)
-                .accessibilityAddTraits(.isHeader)
+            if let url = reportURL {
+                ShareLink(item: url) {
+                    Label("Share Report", systemImage: "square.and.arrow.up")
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                }
+                .buttonStyle(RunLabPrimaryButtonStyle())
+            } else {
+                Button {
+                    generateReport()
+                } label: {
+                    Label("Export Report", systemImage: "square.and.arrow.up")
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(RunLabSecondaryButtonStyle())
+            }
 
-            Text("1. Record Indoor Run on Apple Watch")
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
-            Text("2. Log FTMS or console distance")
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
-            Text("3. Match 2+ runs to plot agreement")
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
+            if let reportError {
+                Text(reportError)
+                    .font(.caption)
+                    .foregroundStyle(RunLabTheme.critical)
+                    .padding(.horizontal, RunLabSpacing.xs)
+            }
         }
-        .padding(RunLabSpacing.lg)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .runLabSurface()
+    }
+
+    private func generateReport() {
+        reportError = nil
+        if let existing = reportURL {
+            reportExporter.cleanup(at: existing)
+            reportURL = nil
+        }
+        do {
+            let markdown = reportExporter.generateMarkdownReport(
+                sessions: appStore.activeSessions,
+                analyses: appStore.analysisBySessionID,
+                agreement: appStore.deviceAgreementSummary,
+                vo2Max: appStore.longitudinalVO2Max,
+                units: units,
+                isDemo: appStore.isDemoMode
+            )
+            reportURL = try reportExporter.exportReportToTemporaryFile(
+                markdown: markdown,
+                isDemo: appStore.isDemoMode
+            )
+        } catch {
+            reportError = error.localizedDescription
+        }
     }
 
     private func bandRangeText(for label: String) -> String {
@@ -635,6 +539,6 @@ struct DeviceAgreementSectionView: View {
     }
 
     private func scatterAccessibilitySummary(summary: DeviceAgreementSummary) -> String {
-        "Bland–Altman plot of \(summary.points.count) matched runs. Mean bias \(formatSigned(summary.meanSignedPercent, decimals: 1)) percent. 95 percent LoA \(formatSigned(summary.lowerLimitOfAgreementPercent, decimals: 1)) to \(formatSigned(summary.upperLimitOfAgreementPercent, decimals: 1)) percent."
+        "Bland–Altman plot of \(summary.points.count) matched runs. Average difference \(formatSigned(summary.meanSignedPercent, decimals: 1)) percent. 95 percent LoA \(formatSigned(summary.lowerLimitOfAgreementPercent, decimals: 1)) to \(formatSigned(summary.upperLimitOfAgreementPercent, decimals: 1)) percent."
     }
 }

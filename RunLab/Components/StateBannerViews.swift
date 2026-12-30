@@ -207,7 +207,7 @@ struct RunLabEmptyStateView: View {
 
     init(
         title: String = "No Runs Yet",
-        systemImage: String = "figure.indoor.run",
+        systemImage: String = "figure.run",
         description: String = "Connect your treadmill, sync Apple Health, or try demo runs.",
         onConnectTreadmill: (() -> Void)? = nil,
         onLogManualRun: (() -> Void)? = nil,

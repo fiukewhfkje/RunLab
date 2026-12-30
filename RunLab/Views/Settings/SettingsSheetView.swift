@@ -127,7 +127,7 @@ struct SettingsSheetView: View {
                 appleHealthSection
                 demoModeSection
                 exportAndStorageSection
-                methodologySection
+                introductionSection
             }
             .scrollDismissesKeyboard(.interactively)
             .navigationTitle("Settings")
@@ -215,13 +215,13 @@ struct SettingsSheetView: View {
             } message: {
                 Text("Permanently removes your saved runs from RunLab only.")
             }
-            .alert("CSV Export Failed", isPresented: Binding(
+            .alert("Export Failed", isPresented: Binding(
                 get: { exportErrorMessage != nil },
                 set: { if !$0 { exportErrorMessage = nil } }
             )) {
                 Button("OK", role: .cancel) {}
             } message: {
-                Text(exportErrorMessage ?? "Could not generate CSV export.")
+                Text(exportErrorMessage ?? "Could not export runs.")
             }
             .alert("Delete Failed", isPresented: Binding(
                 get: { deleteErrorMessage != nil },
@@ -266,7 +266,6 @@ struct SettingsSheetView: View {
 
     private var physiologyProfileSection: some View {
         let evaluation = parsedProfile
-        let resolved = evaluation.profile?.resolvedMaxHeartRate()
 
         return Section {
             LabeledContent("Age (years)") {
@@ -286,24 +285,6 @@ struct SettingsSheetView: View {
 
                     Stepper("Adjust age", value: ageStepperBinding, in: 10...95)
                         .labelsHidden()
-                }
-            }
-
-            if let resolved {
-                LabeledContent {
-                    Text(String(format: "%.0f bpm", resolved.bpm))
-                        .font(.subheadline.weight(.semibold).monospacedDigit())
-                        .foregroundStyle(.primary)
-                } label: {
-                    Text(evaluation.profile?.customMaxHeartRateBPM == nil ? "Est. Max HR" : "Custom Max HR")
-                        .foregroundStyle(.secondary)
-                }
-                .accessibilityElement(children: .combine)
-
-                if resolved.isTeen {
-                    Text("VO₂ max marked exploratory under 18.")
-                        .font(.caption)
-                        .foregroundStyle(RunLabTheme.warning)
                 }
             }
 
@@ -375,13 +356,7 @@ struct SettingsSheetView: View {
             }
             .disabled(!hasUnsavedProfileChanges || evaluation.profile == nil)
         } header: {
-            Text("Profile (Optional)")
-        } footer: {
-            if appStore.isDemoMode && appStore.preferences.profile.resolvedMaxHeartRate() == nil {
-                Text("Demo runs default to age 17.")
-            } else {
-                Text("Custom max HR overrides the age estimate.")
-            }
+            Text("Profile")
         }
     }
 
@@ -462,8 +437,6 @@ struct SettingsSheetView: View {
                     appStore.resetDemoData()
                 }
             }
-        } footer: {
-            Text("14 sample runs, separate from your workouts.")
         }
     }
 
@@ -475,14 +448,14 @@ struct SettingsSheetView: View {
             Button {
                 prepareAndShareCSV()
             } label: {
-                Label("Export Summary CSV", systemImage: "square.and.arrow.up")
+                Label("Export CSV", systemImage: "square.and.arrow.up")
             }
             .disabled(appStore.activeSessions.isEmpty)
 
             Button {
                 prepareAndShareBMEReport()
             } label: {
-                Label("Export BME Report (.md)", systemImage: "doc.richtext")
+                Label("Export Report", systemImage: "doc.richtext")
             }
             .disabled(appStore.activeSessions.isEmpty)
             #else
@@ -494,44 +467,19 @@ struct SettingsSheetView: View {
                 Button {
                     prepareAndShareCSV()
                 } label: {
-                    Label("Export Summary CSV", systemImage: "square.and.arrow.up")
+                    Label("Export CSV", systemImage: "square.and.arrow.up")
                 }
                 .disabled(appStore.activeSessions.isEmpty)
             }
             #endif
 
-            if let storage = appStore.storageSummary {
-                LabeledContent("Saved Runs") {
-                    Text("\(storage.sessionCount)")
-                        .font(.subheadline.monospacedDigit())
-                        .foregroundStyle(.secondary)
-                }
-
-                LabeledContent("Storage") {
-                    Text(ByteCountFormatter.string(fromByteCount: storage.totalBytes, countStyle: .file))
-                        .font(.subheadline.monospacedDigit())
-                        .foregroundStyle(.secondary)
-                }
-
-                LabeledContent("iCloud Backup") {
-                    Text(storage.excludedFromBackup ? "Excluded" : "Included")
-                        .font(.subheadline)
-                        .foregroundStyle(storage.excludedFromBackup ? RunLabTheme.positiveDelta : .secondary)
-                }
-
-                if storage.quarantineCount > 0 {
-                    LabeledContent("Quarantined Files") {
-                        Text("\(storage.quarantineCount)")
-                            .font(.subheadline.monospacedDigit())
-                            .foregroundStyle(RunLabTheme.warning)
-                    }
-                }
-            } else {
-                LabeledContent("Saved Runs") {
-                    Text("\(appStore.realSessions.count)")
-                        .font(.subheadline.monospacedDigit())
-                        .foregroundStyle(.secondary)
-                }
+            LabeledContent("Saved Runs") {
+                Text("\(appStore.storageSummary?.sessionCount ?? appStore.realSessions.count)")
+                    .monospacedDigit()
+            }
+            if let count = appStore.storageSummary?.quarantineCount, count > 0 {
+                LabeledContent("Quarantined Files", value: "\(count)")
+                    .foregroundStyle(RunLabTheme.warning)
             }
 
             Button(role: .destructive) {
@@ -542,21 +490,11 @@ struct SettingsSheetView: View {
             .disabled(appStore.realSessions.isEmpty)
         } header: {
             Text("Exports & Storage")
-        } footer: {
-            Text("Exported files may sync with your chosen service.")
         }
     }
 
-    // MARK: - 6. Scientific Methodology
-
-    private var methodologySection: some View {
-        Section("About") {
-            NavigationLink {
-                MethodologyView()
-            } label: {
-                Label("Methods & Evidence", systemImage: "doc.text.magnifyingglass")
-            }
-
+    private var introductionSection: some View {
+        Section {
             Button {
                 focusedField = nil
                 isShowingOnboarding = true

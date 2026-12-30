@@ -83,10 +83,6 @@ struct RunCompareView: View {
                                 analysisB: payload.analysisB
                             )
 
-                            if !payload.result.headlines.isEmpty {
-                                headlinesCard(payload.result.headlines)
-                            }
-
                             comparisonRowsCard(payload.result.rows)
                         } else {
                             loadingCard
@@ -106,8 +102,6 @@ struct RunCompareView: View {
                     Button("Done") {
                         dismiss()
                     }
-                    .frame(minWidth: 44, minHeight: 44)
-                    .contentShape(Rectangle())
                 }
             }
             .onAppear {
@@ -127,24 +121,12 @@ struct RunCompareView: View {
     }
 
     private var emptyStateCard: some View {
-        VStack(spacing: RunLabSpacing.sm) {
-            Image(systemName: "arrow.left.arrow.right")
-                .font(.largeTitle)
-                .foregroundStyle(.secondary)
-                .accessibilityHidden(true)
-
-            Text("Need Two Runs")
-                .font(.title3.weight(.semibold))
-                .foregroundStyle(.primary)
-
-            Text("Record or sync another run to compare side by side.")
-                .font(.footnote)
-                .foregroundStyle(.secondary)
-                .multilineTextAlignment(.center)
-        }
-        .padding(RunLabSpacing.xl)
-        .frame(maxWidth: .infinity)
-        .runLabSurface()
+        Text("Need at least two runs to compare.")
+            .font(.subheadline)
+            .foregroundStyle(.secondary)
+            .padding(RunLabSpacing.lg)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .runLabSurface()
     }
 
     private var loadingCard: some View {
@@ -248,28 +230,6 @@ struct RunCompareView: View {
     private func sessionDisplayLabel(_ session: MatchedRunSession) -> String {
         let dateText = session.startDate.formatted(date: .abbreviated, time: .omitted)
         return "\(session.title) · \(dateText)"
-    }
-
-    private func headlinesCard(_ headlines: [String]) -> some View {
-        VStack(alignment: .leading, spacing: RunLabSpacing.xs) {
-            ForEach(Array(headlines.enumerated()), id: \.offset) { _, headline in
-                HStack(alignment: .top, spacing: RunLabSpacing.sm) {
-                    Circle()
-                        .fill(RunLabTheme.tint)
-                        .frame(width: 5, height: 5)
-                        .padding(.top, 7)
-                        .accessibilityHidden(true)
-
-                    Text(headline)
-                        .font(.subheadline.monospacedDigit())
-                        .foregroundStyle(.primary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-            }
-        }
-        .padding(RunLabSpacing.lg)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .runLabSurface()
     }
 
     private func comparisonRowsCard(_ rows: [RunMetricDelta]) -> some View {

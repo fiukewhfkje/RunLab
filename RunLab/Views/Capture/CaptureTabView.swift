@@ -52,13 +52,14 @@ struct CaptureTabView: View {
                     recordingControls
                     if !state.hasActivePeripheral && state != .scanning && !captureVM.isRecording
                         && !captureVM.isReplayMode && pendingRecord == nil {
-                        Button("Or log manually", action: onOpenManualEntry)
+                        Button("Log Manually", action: onOpenManualEntry)
+                            .font(.subheadline)
                             .frame(maxWidth: .infinity, minHeight: 44)
                     }
                 }
                 .padding(RunLabSpacing.lg)
             }
-            .background(RunLabTheme.canvasBackground)
+            .background(RunLabTheme.canvasBackground.ignoresSafeArea())
             .navigationTitle("Capture")
             .navigationBarTitleDisplayMode(.large)
             .toolbar {
@@ -166,18 +167,15 @@ struct CaptureTabView: View {
         let distance = visible ? captureVM.cumulativeDistanceMeters : nil
         let columns = Array(repeating: GridItem(.flexible(), spacing: RunLabSpacing.md, alignment: .topLeading),
                             count: typeSize >= .xxLarge ? 1 : 2)
-        return LazyVGrid(columns: columns, spacing: RunLabSpacing.xl) {
-            reading("Speed", speed.map { RunLabFormatting.formatSpeed(metersPerSecond: $0, units: units) } ?? "—", color: RunLabTheme.speed)
-            reading("Pace", speed.map { RunLabFormatting.formatPace(metersPerSecond: $0, units: units) } ?? "—")
-            reading("Incline", incline.map { RunLabFormatting.formatGrade(percent: $0) } ?? "—", color: RunLabTheme.incline)
-            VStack(alignment: .leading, spacing: RunLabSpacing.xs) {
+        return VStack(spacing: RunLabSpacing.xl) {
+            LazyVGrid(columns: columns, spacing: RunLabSpacing.xl) {
+                reading("Speed", speed.map { RunLabFormatting.formatSpeed(metersPerSecond: $0, units: units) } ?? "—", color: RunLabTheme.speed)
+                reading("Pace", speed.map { RunLabFormatting.formatPace(metersPerSecond: $0, units: units) } ?? "—")
+                reading("Incline", incline.map { RunLabFormatting.formatGrade(percent: $0) } ?? "—", color: RunLabTheme.incline)
                 reading("Distance", distance.map { RunLabFormatting.formatDistance(meters: $0, units: units) } ?? "—")
-                if distance != nil && captureVM.distanceProvenance == .derived {
-                    Text("From speed").font(.caption).foregroundStyle(.secondary)
-                }
+                    .accessibilityHint(distance != nil && captureVM.distanceProvenance == .derived ? "From speed" : "")
             }
             reading("Time", visible ? RunLabFormatting.formatDuration(seconds: captureVM.elapsedSeconds) : "—")
-            reading("Packets", visible ? captureVM.packetCount.formatted() : "—")
         }
         .padding(RunLabSpacing.lg)
         .runLabSurface()

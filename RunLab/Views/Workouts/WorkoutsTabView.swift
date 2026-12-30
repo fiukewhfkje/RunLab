@@ -15,7 +15,7 @@ struct WorkoutsTabView: View {
             case .all: true
             case .matched: run.isMatched
             case .watch: run.healthKitWorkout != nil && run.treadmillSession == nil
-            case .review: !run.isMatched || run.healthKitWorkout?.indoorClassification == .ambiguousNeedsReview
+            case .review: run.healthKitWorkout?.indoorClassification == .ambiguousNeedsReview
             }
         }
     }
@@ -31,6 +31,8 @@ struct WorkoutsTabView: View {
 
     var body: some View {
         let runs = appStore.activeSessions
+        let ambiguousCount = runs.filter(Filter.review.includes).count
+        let activeFilter: Filter = (filter == .review && ambiguousCount == 0) ? .all : filter
         NavigationStack {
             List {
                 if appStore.isDemoMode {
@@ -42,22 +44,24 @@ struct WorkoutsTabView: View {
                     .listRowSeparator(.hidden)
                 }
 
-                Section {
-                    VStack(spacing: RunLabSpacing.sm) {
-                        Picker("View", selection: $calendar) {
-                            Text("List").tag(false)
-                            Text("Calendar").tag(true)
-                        }
-                        .pickerStyle(.segmented)
+                if !runs.isEmpty {
+                    Section {
+                        VStack(spacing: RunLabSpacing.sm) {
+                            Picker("View", selection: $calendar) {
+                                Text("List").tag(false)
+                                Text("Calendar").tag(true)
+                            }
+                            .pickerStyle(.segmented)
 
-                        if !calendar {
-                            filters(runs.filter(Filter.review.includes).count)
+                            if !calendar {
+                                filters(ambiguousCount: ambiguousCount, activeFilter: activeFilter)
+                            }
                         }
                     }
+                    .listRowBackground(Color.clear)
+                    .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 6, trailing: 16))
+                    .listRowSeparator(.hidden)
                 }
-                .listRowBackground(Color.clear)
-                .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 6, trailing: 16))
-                .listRowSeparator(.hidden)
 
                 if runs.isEmpty {
                     RunLabEmptyStateView(
@@ -76,7 +80,7 @@ struct WorkoutsTabView: View {
                         row(run)
                     }
                 } else {
-                    let visible = runs.filter(filter.includes)
+                    let visible = runs.filter(activeFilter.includes)
                     if visible.isEmpty {
                         ContentUnavailableView("No Matching Runs", systemImage: "line.3.horizontal.decrease.circle")
                             .listRowBackground(Color.clear)
@@ -87,7 +91,7 @@ struct WorkoutsTabView: View {
             }
             .listStyle(.plain)
             .scrollContentBackground(.hidden)
-            .background(RunLabTheme.canvasBackground)
+            .background(RunLabTheme.canvasBackground.ignoresSafeArea())
             .monospacedDigit()
             .navigationTitle("Workouts")
             .navigationBarTitleDisplayMode(.large)
@@ -108,6 +112,9 @@ struct WorkoutsTabView: View {
                 await appStore.syncHealthKit(forceFullRefresh: false)
             }
             .onChange(of: appStore.isDemoMode) { filter = .all }
+            .onChange(of: ambiguousCount) {
+                if ambiguousCount == 0 && filter == .review { filter = .all }
+            }
             .alert("Delete Run?", isPresented: .init(
                 get: { deletion != nil }, set: { if !$0 { deletion = nil } }
             ), presenting: deletion) { run in
@@ -124,16 +131,17 @@ struct WorkoutsTabView: View {
         }
     }
 
-    private func filters(_ reviewCount: Int) -> some View {
-        ScrollView(.horizontal) {
+    private func filters(ambiguousCount: Int, activeFilter: Filter) -> some View {
+        let visibleFilters = ambiguousCount > 0 ? Filter.allCases : Filter.allCases.filter { $0 != .review }
+        return ScrollView(.horizontal) {
             HStack(spacing: RunLabSpacing.sm) {
-                ForEach(Filter.allCases, id: \.self) { option in
-                    let isSelected = filter == option
+                ForEach(visibleFilters, id: \.self) { option in
+                    let isSelected = activeFilter == option
                     Button { filter = option } label: {
                         HStack(spacing: 5) {
                             Text(option.rawValue)
-                            if option == .review && reviewCount > 0 {
-                                Text("\(reviewCount)")
+                            if option == .review {
+                                Text("\(ambiguousCount)")
                                     .font(.caption2.weight(.bold))
                                     .padding(.horizontal, 5)
                                     .padding(.vertical, 1)
@@ -183,7 +191,7 @@ struct WorkoutsTabView: View {
         return VStack(alignment: .leading, spacing: RunLabSpacing.sm) {
             Button { selectedSessionID = run.id } label: {
                 HStack(alignment: .center, spacing: RunLabSpacing.md) {
-                    VStack(alignment: .leading, spacing: 6) {
+                    VStack(alignment: .leading, spacing: 4) {
                         HStack(alignment: .firstTextBaseline, spacing: RunLabSpacing.sm) {
                             Text(run.title)
                                 .font(.headline)
@@ -196,12 +204,9 @@ struct WorkoutsTabView: View {
                         }
 
                         if let distance = primaryDistance {
-                            HStack(alignment: .center, spacing: RunLabSpacing.sm) {
-                                Text(RunLabFormatting.formatDistance(meters: distance.value, units: appStore.preferences.units))
-                                    .font(.title3.weight(.bold))
-                                    .foregroundStyle(.primary)
-                                ProvenanceBadge(provenance: distance.provenance, compact: true)
-                            }
+                            Text(RunLabFormatting.formatDistance(meters: distance.value, units: appStore.preferences.units))
+                                .font(.title3.weight(.bold))
+                                .foregroundStyle(.primary)
                         } else {
                             Text(RunLabFormatting.formatDuration(seconds: run.activeDurationSeconds))
                                 .font(.title3.weight(.bold))
@@ -252,39 +257,64 @@ struct WorkoutsTabView: View {
         paceSpeed: Double?,
         hasDistance: Bool
     ) -> some View {
-        let items: some View = Group {
-            if hasDistance {
-                Text(RunLabFormatting.formatDuration(seconds: run.activeDurationSeconds))
-                    .accessibilityLabel("Duration \(Duration.seconds(run.activeDurationSeconds).formatted(.units()))")
-            }
-            if let paceSpeed {
-                Text(RunLabFormatting.formatPace(metersPerSecond: paceSpeed, units: appStore.preferences.units))
-            }
-            if let hr = analysis?.averageHeartRateBPM {
-                HStack(spacing: 3) {
-                    Image(systemName: "heart.fill")
-                        .imageScale(.small)
-                        .foregroundStyle(RunLabTheme.heartRate)
-                    Text("\(Int(hr.rounded()))")
-                        .foregroundStyle(RunLabTheme.heartRate)
-                }
-                .accessibilityLabel("Average heart rate \(Int(hr.rounded())) beats per minute")
-            }
-        }
+        let durationText = hasDistance ? RunLabFormatting.formatDuration(seconds: run.activeDurationSeconds) : nil
+        let paceText = paceSpeed.map { RunLabFormatting.formatPace(metersPerSecond: $0, units: appStore.preferences.units) }
+        let hrBPM = analysis?.averageHeartRateBPM.map { Int($0.rounded()) }
 
         if typeSize.isAccessibilitySize {
             VStack(alignment: .leading, spacing: 2) {
-                items
+                if let durationText {
+                    Text(durationText)
+                        .accessibilityLabel("Duration \(Duration.seconds(run.activeDurationSeconds).formatted(.units()))")
+                }
+                if let paceText {
+                    Text(paceText)
+                }
+                if let hrBPM {
+                    hrReadout(hrBPM)
+                }
             }
             .font(.subheadline.weight(.medium))
             .foregroundStyle(.secondary)
         } else {
-            HStack(spacing: RunLabSpacing.md) {
-                items
+            HStack(spacing: 6) {
+                if let durationText {
+                    Text(durationText)
+                        .accessibilityLabel("Duration \(Duration.seconds(run.activeDurationSeconds).formatted(.units()))")
+                }
+                if let paceText {
+                    if durationText != nil {
+                        dotSeparator
+                    }
+                    Text(paceText)
+                }
+                if let hrBPM {
+                    if durationText != nil || paceText != nil {
+                        dotSeparator
+                    }
+                    hrReadout(hrBPM)
+                }
             }
             .font(.subheadline.weight(.medium))
             .foregroundStyle(.secondary)
+            .lineLimit(1)
         }
+    }
+
+    private var dotSeparator: some View {
+        Text("·")
+            .foregroundStyle(.tertiary)
+            .accessibilityHidden(true)
+    }
+
+    private func hrReadout(_ bpm: Int) -> some View {
+        HStack(spacing: 3) {
+            Image(systemName: "heart.fill")
+                .imageScale(.small)
+            Text("\(bpm)")
+        }
+        .foregroundStyle(RunLabTheme.heartRate)
+        .accessibilityLabel("Average heart rate \(bpm) beats per minute")
     }
 
     private func classify(_ id: UUID, indoor: Bool) {

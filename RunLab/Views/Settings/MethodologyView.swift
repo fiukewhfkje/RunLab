@@ -360,7 +360,7 @@ struct MethodologyView: View {
             guaranteeRow(symbol: "lock.shield", title: "Local storage", detail: "Runs and profiles stay off iCloud Backup. No servers or analytics.")
             guaranteeRow(symbol: "heart.slash", title: "Read-only Apple Health", detail: "No estimates or demo runs written to Health.")
             guaranteeRow(symbol: "dot.radiowaves.left.and.right", title: "Read-only Bluetooth FTMS", detail: "No belt or incline control.")
-            guaranteeRow(symbol: "figure.indoor.run", title: "Submaximal estimates", detail: "No maximal tests, coaching, effort ratings, zones or speed targets.")
+            guaranteeRow(symbol: "figure.run", title: "Submaximal estimates", detail: "No maximal tests, coaching, effort ratings, zones or speed targets.")
             guaranteeRow(symbol: "doc.text", title: "CSV exports", detail: "Names, serial numbers and Bluetooth addresses omitted. Destination apps may sync files.")
         }
         .padding(.top, RunLabSpacing.md)

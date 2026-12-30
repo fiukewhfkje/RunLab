@@ -52,7 +52,7 @@ struct TrendsAndComparisonSectionView: View {
                     sessionID: session.id,
                     date: session.startDate,
                     value: estimate.vo2MaxMLKgMin,
-                    source: "Indoor (RunLab)"
+                    source: "Indoor"
                 )
             }
             .sorted { $0.date < $1.date }
@@ -66,7 +66,7 @@ struct TrendsAndComparisonSectionView: View {
                     sessionID: nil,
                     date: sample.date,
                     value: sample.vo2MaxMLKgMin,
-                    source: "Outdoor (Apple Health)"
+                    source: "Outdoor"
                 )
             }
             .sorted { $0.date < $1.date }
@@ -113,61 +113,103 @@ struct TrendsAndComparisonSectionView: View {
     }
 
     var body: some View {
+        let buckets = stats.weeklyBuckets
+        let hasDistance = buckets.contains { $0.distanceMeters > 0 }
+        let hasClimb = buckets.contains { $0.elevationGainMeters > 0 }
+        let indoorVO2 = indoorVO2Points
+        let outdoorVO2 = outdoorVO2Points
+        let efficiency = efficiencyPoints
+        let drift = driftPoints
+        let hasAny = hasDistance || hasClimb || !indoorVO2.isEmpty || !outdoorVO2.isEmpty || !efficiency.isEmpty || !drift.isEmpty
+
         VStack(alignment: .leading, spacing: RunLabSpacing.lg) {
-            weeklyVolumeCard
-            vo2ComparisonCard
-            aerobicEfficiencyCard
-            cardiacDriftCard
+            if !hasAny {
+                Text("Not enough runs for trends yet.")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .padding(RunLabSpacing.lg)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .runLabSurface()
+            } else {
+                if hasDistance || hasClimb {
+                    weeklyVolumeCard(buckets: buckets, hasDistance: hasDistance, hasClimb: hasClimb)
+                }
+
+                if !indoorVO2.isEmpty || !outdoorVO2.isEmpty {
+                    vo2ComparisonCard(indoor: indoorVO2, outdoor: outdoorVO2)
+                }
+
+                if !efficiency.isEmpty {
+                    aerobicEfficiencyCard(points: efficiency)
+                }
+
+                if !drift.isEmpty {
+                    cardiacDriftCard(points: drift)
+                }
+            }
         }
     }
 
-    // MARK: - Weekly Volume
+    // MARK: - Weekly Distance
 
-    private var weeklyVolumeCard: some View {
-        let buckets = stats.weeklyBuckets
-        let hasDistanceData = buckets.contains { $0.distanceMeters > 0 }
-        let hasClimbData = buckets.contains { $0.elevationGainMeters > 0 }
+    private func weeklyVolumeCard(
+        buckets: [WeeklyVolumeBucket],
+        hasDistance: Bool,
+        hasClimb: Bool
+    ) -> some View {
+        let activeMetric: VolumeMetric = {
+            if hasDistance && hasClimb { return volumeMetric }
+            return hasDistance ? .distance : .elevation
+        }()
+        let title = (hasDistance && hasClimb) ? "Weekly Volume" : (activeMetric == .distance ? "Weekly Distance" : "Weekly Climb")
         let maxYVal = buckets.map {
-            volumeMetric == .distance
+            activeMetric == .distance
                 ? RunLabFormatting.distanceValue(meters: $0.distanceMeters, units: units)
                 : RunLabFormatting.elevationValue(meters: $0.elevationGainMeters, units: units)
         }.max() ?? 0
 
         return VStack(alignment: .leading, spacing: RunLabSpacing.md) {
-            if dynamicTypeSize.isAccessibilitySize {
-                VStack(alignment: .leading, spacing: RunLabSpacing.sm) {
-                    Text("Weekly Volume")
-                        .font(.headline)
-                        .foregroundStyle(.primary)
-                        .accessibilityAddTraits(.isHeader)
-                    Picker("Volume Metric", selection: $volumeMetric) {
-                        ForEach(VolumeMetric.allCases) { metric in
-                            Text(metric.rawValue).tag(metric)
+            if hasDistance && hasClimb {
+                if dynamicTypeSize.isAccessibilitySize {
+                    VStack(alignment: .leading, spacing: RunLabSpacing.sm) {
+                        Text(title)
+                            .font(.headline)
+                            .foregroundStyle(.primary)
+                            .accessibilityAddTraits(.isHeader)
+                        Picker("Volume Metric", selection: $volumeMetric) {
+                            ForEach(VolumeMetric.allCases) { metric in
+                                Text(metric.rawValue).tag(metric)
+                            }
                         }
+                        .pickerStyle(.segmented)
+                        .accessibilityLabel("Weekly volume chart metric")
                     }
-                    .pickerStyle(.segmented)
-                    .accessibilityLabel("Weekly volume chart metric")
+                } else {
+                    HStack(alignment: .center, spacing: RunLabSpacing.sm) {
+                        Text(title)
+                            .font(.headline)
+                            .foregroundStyle(.primary)
+                            .accessibilityAddTraits(.isHeader)
+                        Spacer(minLength: RunLabSpacing.xs)
+                        Picker("Volume Metric", selection: $volumeMetric) {
+                            ForEach(VolumeMetric.allCases) { metric in
+                                Text(metric.rawValue).tag(metric)
+                            }
+                        }
+                        .pickerStyle(.segmented)
+                        .frame(maxWidth: 164)
+                        .accessibilityLabel("Weekly volume chart metric")
+                    }
                 }
             } else {
-                HStack(alignment: .center, spacing: RunLabSpacing.sm) {
-                    Text("Weekly Volume")
-                        .font(.headline)
-                        .foregroundStyle(.primary)
-                        .accessibilityAddTraits(.isHeader)
-                    Spacer(minLength: RunLabSpacing.xs)
-                    Picker("Volume Metric", selection: $volumeMetric) {
-                        ForEach(VolumeMetric.allCases) { metric in
-                            Text(metric.rawValue).tag(metric)
-                        }
-                    }
-                    .pickerStyle(.segmented)
-                    .frame(maxWidth: 164)
-                    .accessibilityLabel("Weekly volume chart metric")
-                }
+                Text(title)
+                    .font(.headline)
+                    .foregroundStyle(.primary)
+                    .accessibilityAddTraits(.isHeader)
             }
 
             HStack(spacing: RunLabSpacing.lg) {
-                if volumeMetric == .distance {
+                if activeMetric == .distance {
                     compactStat(
                         label: "7d",
                         value: RunLabFormatting.formatDistance(meters: stats.last7DaysDistanceMeters, units: units)
@@ -181,55 +223,46 @@ struct TrendsAndComparisonSectionView: View {
                         label: "Total",
                         value: RunLabFormatting.formatElevation(meters: stats.totalEquivalentElevationGainMeters, units: units)
                     )
-                    compactStat(label: "Weeks", value: "\(stats.weeklyBuckets.count)")
                 }
             }
 
-            if buckets.isEmpty {
-                inlineEmpty("No weekly data yet.")
-            } else if volumeMetric == .distance && !hasDistanceData {
-                inlineEmpty("No distance recorded yet.")
-            } else if volumeMetric == .elevation && !hasClimbData {
-                inlineEmpty("No incline telemetry yet.")
-            } else {
-                Chart(buckets) { bucket in
-                    let yVal = volumeMetric == .distance
-                        ? RunLabFormatting.distanceValue(meters: bucket.distanceMeters, units: units)
-                        : RunLabFormatting.elevationValue(meters: bucket.elevationGainMeters, units: units)
-                    BarMark(
-                        x: .value("Week", bucket.weekStart, unit: .weekOfYear),
-                        y: .value(
-                            volumeMetric == .distance ? units.distanceUnitShort : units.elevationUnitShort,
-                            yVal
-                        )
+            Chart(buckets) { bucket in
+                let yVal = activeMetric == .distance
+                    ? RunLabFormatting.distanceValue(meters: bucket.distanceMeters, units: units)
+                    : RunLabFormatting.elevationValue(meters: bucket.elevationGainMeters, units: units)
+                BarMark(
+                    x: .value("Week", bucket.weekStart, unit: .weekOfYear),
+                    y: .value(
+                        activeMetric == .distance ? units.distanceUnitShort : units.elevationUnitShort,
+                        yVal
                     )
-                    .foregroundStyle(volumeMetric == .distance ? RunLabTheme.speed : RunLabTheme.incline)
-                    .cornerRadius(5)
+                )
+                .foregroundStyle(activeMetric == .distance ? RunLabTheme.speed : RunLabTheme.incline)
+                .cornerRadius(5)
+            }
+            .chartYScale(domain: 0...max(1.0, maxYVal * 1.15))
+            .chartYAxisLabel(activeMetric == .distance ? units.distanceUnitShort : units.elevationUnitShort)
+            .chartXAxis {
+                AxisMarks(values: .automatic(desiredCount: min(5, max(2, buckets.count)))) { _ in
+                    AxisGridLine()
+                    AxisValueLabel(format: .dateTime.month(.abbreviated).day())
+                        .font(.caption2)
                 }
-                .chartYScale(domain: 0...max(1.0, maxYVal * 1.15))
-                .chartYAxisLabel(volumeMetric == .distance ? units.distanceUnitShort : units.elevationUnitShort)
-                .chartXAxis {
-                    AxisMarks(values: .automatic(desiredCount: min(5, max(2, buckets.count)))) { _ in
-                        AxisGridLine()
-                        AxisValueLabel(format: .dateTime.month(.abbreviated).day())
-                            .font(.caption2)
-                    }
-                }
-                .chartYAxis {
-                    AxisMarks { value in
-                        AxisGridLine()
-                        AxisValueLabel {
-                            if let v = value.as(Double.self) {
-                                Text(volumeMetric == .distance ? String(format: "%.1f", v) : String(format: "%.0f", v))
-                                    .font(.caption2.monospacedDigit())
-                            }
+            }
+            .chartYAxis {
+                AxisMarks { value in
+                    AxisGridLine()
+                    AxisValueLabel {
+                        if let v = value.as(Double.self) {
+                            Text(activeMetric == .distance ? String(format: "%.1f", v) : String(format: "%.0f", v))
+                                .font(.caption2.monospacedDigit())
                         }
                     }
                 }
-                .frame(height: 204)
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel(weeklyVolumeAccessibilityLabel(buckets: buckets))
             }
+            .frame(height: 204)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(weeklyVolumeAccessibilityLabel(buckets: buckets, metric: activeMetric))
         }
         .padding(RunLabSpacing.lg)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -248,12 +281,14 @@ struct TrendsAndComparisonSectionView: View {
         .accessibilityElement(children: .combine)
     }
 
-    // MARK: - Indoor vs. Outdoor VO2 Max
+    // MARK: - VO2 Max
 
-    private var vo2ComparisonCard: some View {
-        let indoor = indoorVO2Points
-        let outdoor = outdoorVO2Points
+    private func vo2ComparisonCard(
+        indoor: [VO2ComparisonPoint],
+        outdoor: [VO2ComparisonPoint]
+    ) -> some View {
         let combined = indoor + outdoor
+        let hasBothSources = !indoor.isEmpty && !outdoor.isEmpty
         let isTeen = appStore.longitudinalVO2Max.value?.isTeenExploratory == true
             || appStore.activeProfile.resolvedMaxHeartRate()?.isTeen == true
 
@@ -269,64 +304,60 @@ struct TrendsAndComparisonSectionView: View {
                     .foregroundStyle(.secondary)
             }
 
-            if combined.isEmpty {
-                inlineEmpty("No indoor or outdoor VO\u{2082} Max samples yet.")
-            } else {
-                vo2ReadoutStrip(latestIndoor: indoor.last, latestOutdoor: outdoor.last, isTeen: isTeen)
+            vo2ReadoutStrip(latestIndoor: indoor.last, latestOutdoor: outdoor.last, isTeen: isTeen)
 
-                Chart(combined) { point in
-                    LineMark(
-                        x: .value("Date", point.date),
-                        y: .value("VO\u{2082} Max", point.value),
-                        series: .value("Source", point.source)
-                    )
-                    .foregroundStyle(by: .value("Source", point.source))
-                    .lineStyle(StrokeStyle(lineWidth: 2))
+            Chart(combined) { point in
+                LineMark(
+                    x: .value("Date", point.date),
+                    y: .value("VO\u{2082} Max", point.value),
+                    series: .value("Source", point.source)
+                )
+                .foregroundStyle(by: .value("Source", point.source))
+                .lineStyle(StrokeStyle(lineWidth: 2))
 
-                    PointMark(
-                        x: .value("Date", point.date),
-                        y: .value("VO\u{2082} Max", point.value)
-                    )
-                    .foregroundStyle(by: .value("Source", point.source))
-                    .symbol(by: .value("Source", point.source))
-                    .symbolSize(58)
+                PointMark(
+                    x: .value("Date", point.date),
+                    y: .value("VO\u{2082} Max", point.value)
+                )
+                .foregroundStyle(by: .value("Source", point.source))
+                .symbol(by: .value("Source", point.source))
+                .symbolSize(58)
+            }
+            .chartForegroundStyleScale([
+                "Indoor": RunLabTheme.vo2,
+                "Outdoor": RunLabTheme.positiveDelta
+            ])
+            .chartSymbolScale([
+                "Indoor": BasicChartSymbolShape.circle,
+                "Outdoor": BasicChartSymbolShape.diamond
+            ])
+            .chartYScale(domain: vo2Domain(for: combined))
+            .chartYAxisLabel("mL/kg/min")
+            .chartXAxis {
+                AxisMarks(values: .automatic(desiredCount: 4)) { _ in
+                    AxisGridLine()
+                    AxisValueLabel(format: .dateTime.month(.abbreviated).day())
+                        .font(.caption2)
                 }
-                .chartForegroundStyleScale([
-                    "Indoor (RunLab)": RunLabTheme.vo2,
-                    "Outdoor (Apple Health)": RunLabTheme.positiveDelta
-                ])
-                .chartSymbolScale([
-                    "Indoor (RunLab)": BasicChartSymbolShape.circle,
-                    "Outdoor (Apple Health)": BasicChartSymbolShape.diamond
-                ])
-                .chartYScale(domain: vo2Domain(for: combined))
-                .chartYAxisLabel("mL/kg/min")
-                .chartXAxis {
-                    AxisMarks(values: .automatic(desiredCount: 4)) { _ in
-                        AxisGridLine()
-                        AxisValueLabel(format: .dateTime.month(.abbreviated).day())
-                            .font(.caption2)
-                    }
-                }
-                .chartYAxis {
-                    AxisMarks { value in
-                        AxisGridLine()
-                        AxisValueLabel {
-                            if let v = value.as(Double.self) {
-                                Text(String(format: "%.0f", v))
-                                    .font(.caption2.monospacedDigit())
-                            }
+            }
+            .chartYAxis {
+                AxisMarks { value in
+                    AxisGridLine()
+                    AxisValueLabel {
+                        if let v = value.as(Double.self) {
+                            Text(String(format: "%.0f", v))
+                                .font(.caption2.monospacedDigit())
                         }
                     }
                 }
-                .chartLegend(position: .bottom, alignment: .leading)
-                .frame(height: 224)
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel(vo2AccessibilityLabel(indoor: indoor, outdoor: outdoor))
+            }
+            .chartLegend(hasBothSources ? .visible : .hidden)
+            .frame(height: 224)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(vo2AccessibilityLabel(indoor: indoor, outdoor: outdoor))
 
-                if let latestIndoorSessionID = indoor.last?.sessionID {
-                    latestSessionJumpRow(label: "Latest indoor run", sessionID: latestIndoorSessionID)
-                }
+            if let latestIndoorSessionID = indoor.last?.sessionID {
+                latestSessionJumpRow(label: "Latest indoor run", sessionID: latestIndoorSessionID)
             }
 
             if isTeen {
@@ -359,9 +390,6 @@ struct TrendsAndComparisonSectionView: View {
                     Text(String(format: "%.1f", pooled.vo2MaxMLKgMin))
                         .font(.title2.weight(.bold).monospacedDigit())
                         .foregroundStyle(RunLabTheme.vo2)
-                    Text("\(String(format: "%.1f", pooled.lowerBoundMLKgMin))–\(String(format: "%.1f", pooled.upperBoundMLKgMin))")
-                        .font(.caption2.monospacedDigit())
-                        .foregroundStyle(.secondary)
                 }
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(
@@ -393,9 +421,6 @@ struct TrendsAndComparisonSectionView: View {
                     Text(String(format: "%.1f", latestOutdoor.value))
                         .font(.title2.weight(.bold).monospacedDigit())
                         .foregroundStyle(RunLabTheme.positiveDelta)
-                    Text(latestOutdoor.date.formatted(date: .abbreviated, time: .omitted))
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
                 }
                 .accessibilityElement(children: .combine)
             }
@@ -406,12 +431,10 @@ struct TrendsAndComparisonSectionView: View {
         }
     }
 
-    // MARK: - Aerobic Efficiency
+    // MARK: - Efficiency
 
-    private var aerobicEfficiencyCard: some View {
-        let points = efficiencyPoints
-
-        return VStack(alignment: .leading, spacing: RunLabSpacing.md) {
+    private func aerobicEfficiencyCard(points: [SessionMetricPoint]) -> some View {
+        VStack(alignment: .leading, spacing: RunLabSpacing.md) {
             HStack(alignment: .firstTextBaseline, spacing: RunLabSpacing.sm) {
                 Text("Efficiency")
                     .font(.headline)
@@ -432,53 +455,49 @@ struct TrendsAndComparisonSectionView: View {
                 }
             }
 
-            if points.isEmpty {
-                inlineEmpty("Needs speed and heart rate data.")
-            } else {
-                Chart(points) { point in
-                    LineMark(
-                        x: .value("Date", point.date),
-                        y: .value("m/beat", point.value)
-                    )
-                    .foregroundStyle(RunLabTheme.tint)
-                    .lineStyle(StrokeStyle(lineWidth: 2))
+            Chart(points) { point in
+                LineMark(
+                    x: .value("Date", point.date),
+                    y: .value("m/beat", point.value)
+                )
+                .foregroundStyle(RunLabTheme.tint)
+                .lineStyle(StrokeStyle(lineWidth: 2))
 
-                    PointMark(
-                        x: .value("Date", point.date),
-                        y: .value("m/beat", point.value)
-                    )
-                    .foregroundStyle(RunLabTheme.tint)
-                    .symbolSize(52)
+                PointMark(
+                    x: .value("Date", point.date),
+                    y: .value("m/beat", point.value)
+                )
+                .foregroundStyle(RunLabTheme.tint)
+                .symbolSize(52)
+            }
+            .chartYScale(domain: metricDomain(for: points.map(\.value), minimumSpan: 0.12))
+            .chartYAxisLabel("m/beat")
+            .chartXAxis {
+                AxisMarks(values: .automatic(desiredCount: 4)) { _ in
+                    AxisGridLine()
+                    AxisValueLabel(format: .dateTime.month(.abbreviated).day())
+                        .font(.caption2)
                 }
-                .chartYScale(domain: metricDomain(for: points.map(\.value), minimumSpan: 0.12))
-                .chartYAxisLabel("m/beat")
-                .chartXAxis {
-                    AxisMarks(values: .automatic(desiredCount: 4)) { _ in
-                        AxisGridLine()
-                        AxisValueLabel(format: .dateTime.month(.abbreviated).day())
-                            .font(.caption2)
-                    }
-                }
-                .chartYAxis {
-                    AxisMarks { value in
-                        AxisGridLine()
-                        AxisValueLabel {
-                            if let v = value.as(Double.self) {
-                                Text(String(format: "%.2f", v))
-                                    .font(.caption2.monospacedDigit())
-                            }
+            }
+            .chartYAxis {
+                AxisMarks { value in
+                    AxisGridLine()
+                    AxisValueLabel {
+                        if let v = value.as(Double.self) {
+                            Text(String(format: "%.2f", v))
+                                .font(.caption2.monospacedDigit())
                         }
                     }
                 }
-                .frame(height: 184)
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel(
-                    "Aerobic efficiency across \(points.count) runs. Latest \(String(format: "%.2f", points.last?.value ?? 0)) meters per beat."
-                )
+            }
+            .frame(height: 184)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(
+                "Aerobic efficiency across \(points.count) runs. Latest \(String(format: "%.2f", points.last?.value ?? 0)) meters per beat."
+            )
 
-                if let latest = points.last {
-                    latestSessionJumpRow(label: latest.title, sessionID: latest.sessionID)
-                }
+            if let latest = points.last {
+                latestSessionJumpRow(label: latest.title, sessionID: latest.sessionID)
             }
         }
         .padding(RunLabSpacing.lg)
@@ -488,20 +507,13 @@ struct TrendsAndComparisonSectionView: View {
 
     // MARK: - Cardiac Drift
 
-    private var cardiacDriftCard: some View {
-        let points = driftPoints
-
-        return VStack(alignment: .leading, spacing: RunLabSpacing.md) {
+    private func cardiacDriftCard(points: [SessionMetricPoint]) -> some View {
+        VStack(alignment: .leading, spacing: RunLabSpacing.md) {
             HStack(alignment: .firstTextBaseline, spacing: RunLabSpacing.sm) {
-                VStack(alignment: .leading, spacing: 1) {
-                    Text("Cardiac Drift")
-                        .font(.headline)
-                        .foregroundStyle(.primary)
-                        .accessibilityAddTraits(.isHeader)
-                    Text("2nd vs. 1st half HR")
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                }
+                Text("Cardiac Drift")
+                    .font(.headline)
+                    .foregroundStyle(.primary)
+                    .accessibilityAddTraits(.isHeader)
 
                 Spacer(minLength: RunLabSpacing.xs)
 
@@ -512,53 +524,49 @@ struct TrendsAndComparisonSectionView: View {
                 }
             }
 
-            if points.isEmpty {
-                inlineEmpty("Needs steady speed and heart rate.")
-            } else {
-                Chart {
-                    RuleMark(y: .value("0%", 0))
-                        .foregroundStyle(Color.secondary.opacity(0.6))
-                        .lineStyle(StrokeStyle(lineWidth: 1, dash: [4, 4]))
+            Chart {
+                RuleMark(y: .value("0%", 0))
+                    .foregroundStyle(Color.secondary.opacity(0.6))
+                    .lineStyle(StrokeStyle(lineWidth: 1, dash: [4, 4]))
 
-                    ForEach(points) { point in
-                        BarMark(
-                            x: .value("Date", point.date),
-                            y: .value("Drift (%)", point.value),
-                            width: .fixed(14)
-                        )
-                        .foregroundStyle(point.value >= 0 ? RunLabTheme.heartRate : RunLabTheme.positiveDelta)
-                        .cornerRadius(4)
-                    }
+                ForEach(points) { point in
+                    BarMark(
+                        x: .value("Date", point.date),
+                        y: .value("Drift (%)", point.value),
+                        width: .fixed(14)
+                    )
+                    .foregroundStyle(point.value >= 0 ? RunLabTheme.heartRate : RunLabTheme.positiveDelta)
+                    .cornerRadius(4)
                 }
-                .chartYScale(domain: driftDomain(for: points.map(\.value)))
-                .chartYAxisLabel("Drift (%)")
-                .chartXAxis {
-                    AxisMarks(values: .automatic(desiredCount: 4)) { _ in
-                        AxisGridLine()
-                        AxisValueLabel(format: .dateTime.month(.abbreviated).day())
-                            .font(.caption2)
-                    }
+            }
+            .chartYScale(domain: driftDomain(for: points.map(\.value)))
+            .chartYAxisLabel("Drift (%)")
+            .chartXAxis {
+                AxisMarks(values: .automatic(desiredCount: 4)) { _ in
+                    AxisGridLine()
+                    AxisValueLabel(format: .dateTime.month(.abbreviated).day())
+                        .font(.caption2)
                 }
-                .chartYAxis {
-                    AxisMarks { value in
-                        AxisGridLine()
-                        AxisValueLabel {
-                            if let v = value.as(Double.self) {
-                                Text("\(formatSigned(v, decimals: 0))%")
-                                    .font(.caption2.monospacedDigit())
-                            }
+            }
+            .chartYAxis {
+                AxisMarks { value in
+                    AxisGridLine()
+                    AxisValueLabel {
+                        if let v = value.as(Double.self) {
+                            Text("\(formatSigned(v, decimals: 0))%")
+                                .font(.caption2.monospacedDigit())
                         }
                     }
                 }
-                .frame(height: 184)
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel(
-                    "Cardiac drift across \(points.count) steady runs. Latest \(formatSigned(points.last?.value ?? 0, decimals: 1)) percent."
-                )
+            }
+            .frame(height: 184)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(
+                "Cardiac drift across \(points.count) steady runs. Latest \(formatSigned(points.last?.value ?? 0, decimals: 1)) percent."
+            )
 
-                if let latest = points.last {
-                    latestSessionJumpRow(label: latest.title, sessionID: latest.sessionID)
-                }
+            if let latest = points.last {
+                latestSessionJumpRow(label: latest.title, sessionID: latest.sessionID)
             }
         }
         .padding(RunLabSpacing.lg)
@@ -567,13 +575,6 @@ struct TrendsAndComparisonSectionView: View {
     }
 
     // MARK: - Helpers
-
-    private func inlineEmpty(_ text: String) -> some View {
-        Text(text)
-            .font(.subheadline)
-            .foregroundStyle(.secondary)
-            .padding(.vertical, RunLabSpacing.sm)
-    }
 
     private func latestSessionJumpRow(label: String, sessionID: UUID) -> some View {
         VStack(spacing: 0) {
@@ -626,9 +627,9 @@ struct TrendsAndComparisonSectionView: View {
         return "\(sign)\(String(format: "%.\(decimals)f", abs(value)))"
     }
 
-    private func weeklyVolumeAccessibilityLabel(buckets: [WeeklyVolumeBucket]) -> String {
+    private func weeklyVolumeAccessibilityLabel(buckets: [WeeklyVolumeBucket], metric: VolumeMetric) -> String {
         guard let latest = buckets.last else { return "No weekly volume data." }
-        if volumeMetric == .distance {
+        if metric == .distance {
             return "Weekly distance across \(buckets.count) weeks. Latest week \(RunLabFormatting.formatDistance(meters: latest.distanceMeters, units: units))."
         }
         return "Weekly climb across \(buckets.count) weeks. Latest week \(RunLabFormatting.formatElevation(meters: latest.elevationGainMeters, units: units))."
@@ -638,7 +639,7 @@ struct TrendsAndComparisonSectionView: View {
         indoor: [VO2ComparisonPoint],
         outdoor: [VO2ComparisonPoint]
     ) -> String {
-        var parts: [String] = ["VO2 Max comparison chart."]
+        var parts: [String] = ["VO2 Max chart."]
         if let latestIndoor = indoor.last {
             parts.append(String(format: "Latest indoor %.1f mL/kg/min.", latestIndoor.value))
         }
