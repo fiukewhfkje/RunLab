@@ -496,7 +496,7 @@ struct SynchronizedChartsView: View {
                     numericReading("Grade", inclineValue, "%", RunLabTheme.incline, "Grade", decimals: 1)
                 }
                 if oxygen.range != nil {
-                    numericReading(isScrubbing ? "VO₂" : "Avg VO₂", vo2Value, "mL/kg/min", RunLabTheme.vo2, "VO₂ demand", decimals: 1)
+                    numericReading(isScrubbing ? "VO₂" : "Avg VO₂", vo2Value, "", RunLabTheme.vo2, "VO₂ demand", decimals: 1)
                 }
             }
             .accessibilityElement(children: .combine)

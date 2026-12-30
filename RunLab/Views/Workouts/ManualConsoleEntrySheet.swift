@@ -3,22 +3,15 @@ import SwiftUI
 
 struct ManualConsoleEntrySheet: View {
     private enum Field: Hashable {
-        case title, machine, minutes, seconds, distance, grade, calibration, notes
+        case grade, distance, minutes, seconds, notes
     }
 
     private struct Snapshot: Equatable {
-        var title: String
         var start: Date
         var minutes: String
         var seconds: String
         var distance: String
-        var hasGrade: Bool
         var grade: String
-        var constant: Bool
-        var machine: String
-        var fan: Bool?
-        var rail: Bool?
-        var calibration: String
         var notes: String
     }
 
@@ -28,18 +21,11 @@ struct ManualConsoleEntrySheet: View {
 
     @Environment(\.dismiss) private var dismiss
     @FocusState private var focusedField: Field?
-    @State private var title = ""
     @State private var start = Date.now
     @State private var minutes = ""
     @State private var seconds = ""
     @State private var distance = ""
-    @State private var hasGrade = false
     @State private var grade = ""
-    @State private var constant = false
-    @State private var machine = ""
-    @State private var fan: Bool?
-    @State private var rail: Bool?
-    @State private var calibration = ""
     @State private var notes = ""
     @State private var saving = false
     @State private var failure: String?
@@ -51,11 +37,7 @@ struct ManualConsoleEntrySheet: View {
     private var existing: MatchedRunSession? { existingSessionID.flatMap(appStore.session(byID:)) }
 
     private var currentSnapshot: Snapshot {
-        Snapshot(
-            title: title, start: start, minutes: minutes, seconds: seconds,
-            distance: distance, hasGrade: hasGrade, grade: grade, constant: constant,
-            machine: machine, fan: fan, rail: rail, calibration: calibration, notes: notes
-        )
+        Snapshot(start: start, minutes: minutes, seconds: seconds, distance: distance, grade: grade, notes: notes)
     }
 
     private var hasUnsavedChanges: Bool {
@@ -64,12 +46,9 @@ struct ManualConsoleEntrySheet: View {
     }
 
     private var fieldOrder: [Field] {
-        var order: [Field] = [.title, .machine, .minutes, .seconds, .distance]
-        if hasGrade {
-            order.append(.grade)
-        }
-        order.append(contentsOf: [.calibration, .notes])
-        return order
+        focusIncline
+            ? [.grade, .distance, .minutes, .seconds, .notes]
+            : [.distance, .minutes, .seconds, .grade, .notes]
     }
 
     private func moveFocus(by delta: Int) {
@@ -134,16 +113,22 @@ struct ManualConsoleEntrySheet: View {
         return meters.isFinite ? meters : nil
     }
 
+    private var parsedIncline: (value: Double?, valid: Bool) {
+        let trimmed = grade.trimmingCharacters(in: .whitespaces)
+        if trimmed.isEmpty { return (nil, true) }
+        guard let value = decimal(trimmed), (-15...30).contains(value) else { return (nil, false) }
+        return (value, true)
+    }
+
     private var impliedPaceText: String {
         guard let duration, let meters = distanceMeters, duration > 0 else { return "—" }
         return RunLabFormatting.formatPace(metersPerSecond: meters / duration, units: units)
     }
 
-    private var consoleTotalsValidationMessage: String? {
+    private var validationMessage: String? {
         let trimmedMinutes = minutes.trimmingCharacters(in: .whitespaces)
         let trimmedSeconds = seconds.trimmingCharacters(in: .whitespaces)
         let trimmedDistance = distance.trimmingCharacters(in: .whitespaces)
-        guard !trimmedMinutes.isEmpty || !trimmedSeconds.isEmpty || !trimmedDistance.isEmpty else { return nil }
         if !trimmedMinutes.isEmpty || !trimmedSeconds.isEmpty {
             guard let m = parsedMinutes else { return "Invalid minutes" }
             guard let s = parsedSeconds else { return "Seconds: 0–59" }
@@ -154,91 +139,75 @@ struct ManualConsoleEntrySheet: View {
         if !trimmedDistance.isEmpty {
             guard let meters = distanceMeters, meters > 0 else { return "Distance must be > 0" }
         }
-        return nil
-    }
-
-    private var inclineValidationMessage: String? {
-        let trimmed = grade.trimmingCharacters(in: .whitespaces)
-        guard hasGrade, !trimmed.isEmpty else { return nil }
-        guard let value = decimal(trimmed) else { return "Invalid incline %" }
-        guard (-15...30).contains(value) else { return "Incline must be between -15% and 30%" }
+        if !parsedIncline.valid {
+            return "Incline must be -15% to 30%"
+        }
         return nil
     }
 
     private var entry: ManualConsoleEntry? {
-        guard let duration, let meters = distanceMeters else { return nil }
-        let incline = hasGrade ? decimal(grade) : nil
-        if hasGrade {
-            guard let incline, (-15...30).contains(incline) else { return nil }
-        }
+        guard let duration, let meters = distanceMeters, parsedIncline.valid else { return nil }
+        let label = appStore.activeProfile.preferredTreadmillLabel
         return ManualConsoleEntry(
-            totalDistanceMeters: meters, averageInclinePercent: incline,
-            constantSpeedMetersPerSecond: constant ? meters / duration : nil,
-            isConfirmedConstantWorkload: constant,
-            machineLabel: machine.isEmpty ? nil : machine,
-            calibrationNotes: calibration.isEmpty ? nil : calibration,
-            fanOn: fan, railUseNoted: rail
+            totalDistanceMeters: meters,
+            averageInclinePercent: parsedIncline.value,
+            constantSpeedMetersPerSecond: nil,
+            isConfirmedConstantWorkload: false,
+            machineLabel: label?.isEmpty == false ? label : nil,
+            calibrationNotes: nil,
+            fanOn: nil,
+            railUseNoted: nil
         )
+    }
+
+    private var navigationTitleText: String {
+        if existing == nil { return "Log Run" }
+        if existing?.treadmillSession?.manualEntry == nil && focusIncline { return "Add Incline" }
+        return "Treadmill Data"
     }
 
     var body: some View {
         NavigationStack {
             Form {
-                Section("Run") {
-                    TextField("Title", text: $title)
-                        .focused($focusedField, equals: .title)
-                    DatePicker("Start", selection: $start, in: ...Date(), displayedComponents: [.date, .hourAndMinute])
-                    TextField("Treadmill (optional)", text: $machine)
-                        .focused($focusedField, equals: .machine)
+                if focusIncline {
+                    Section {
+                        field("Incline (%)", placeholder: "0.0", text: $grade, keyboard: .numbersAndPunctuation, focus: .grade)
+                    }
                 }
 
                 Section {
-                    field("Minutes", placeholder: "0", text: $minutes, keyboard: .numberPad, focus: .minutes)
-                    field("Seconds", placeholder: "0", text: $seconds, keyboard: .numberPad, focus: .seconds)
                     field("Distance (\(units.distanceUnitShort))", placeholder: "0.00", text: $distance, keyboard: .decimalPad, focus: .distance)
-                    LabeledContent("Implied Pace") {
+                    field("Minutes", placeholder: "0", text: $minutes, keyboard: .numberPad, focus: .minutes)
+                    field("Seconds", placeholder: "00", text: $seconds, keyboard: .numberPad, focus: .seconds)
+                    if !focusIncline {
+                        field("Incline (%)", placeholder: "0.0", text: $grade, keyboard: .numbersAndPunctuation, focus: .grade)
+                    }
+                    LabeledContent("Pace") {
                         Text(impliedPaceText)
                             .fontWeight(.semibold)
+                            .fontDesign(.rounded)
                             .foregroundStyle(impliedPaceText == "—" ? Color.secondary : RunLabTheme.speed)
                     }
-                } header: {
-                    Text("Totals")
                 } footer: {
-                    if let message = consoleTotalsValidationMessage {
-                        Text(message)
-                            .foregroundStyle(RunLabTheme.warning)
+                    if let message = validationMessage {
+                        Text(message).foregroundStyle(RunLabTheme.warning)
+                    }
+                }
+
+                if existing == nil {
+                    Section {
+                        DatePicker("Date", selection: $start, in: ...Date(), displayedComponents: [.date, .hourAndMinute])
                     }
                 }
 
                 Section {
-                    Toggle("Incline", isOn: $hasGrade)
-                    if hasGrade {
-                        field("Average (%)", placeholder: "0.0", text: $grade, keyboard: .numbersAndPunctuation, focus: .grade)
-                    }
-                    Toggle("Constant speed & grade", isOn: $constant)
-                } footer: {
-                    if let message = inclineValidationMessage {
-                        Text(message)
-                            .foregroundStyle(RunLabTheme.warning)
-                    }
-                }
-
-                Section("Notes") {
-                    condition("Fan", value: $fan)
-                    condition("Rails", value: $rail)
-                    TextField("Calibration", text: $calibration, axis: .vertical)
-                        .focused($focusedField, equals: .calibration)
-                    TextField("Session notes", text: $notes, axis: .vertical)
+                    TextField("Notes (optional)", text: $notes, axis: .vertical)
                         .focused($focusedField, equals: .notes)
                 }
             }
             .monospacedDigit()
             .scrollDismissesKeyboard(.interactively)
-            .navigationTitle(
-                existing?.treadmillSession?.manualEntry == nil
-                    ? (focusIncline ? "Add Incline" : "Log Console")
-                    : "Edit Console"
-            )
+            .navigationTitle(navigationTitleText)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -254,21 +223,13 @@ struct ManualConsoleEntrySheet: View {
                     Button("Save", action: save).disabled(entry == nil || saving)
                 }
                 ToolbarItemGroup(placement: .keyboard) {
-                    Button {
-                        moveFocus(by: -1)
-                    } label: {
-                        Image(systemName: "chevron.up")
-                    }
-                    .disabled(!canMoveFocusBack)
-                    .accessibilityLabel("Previous field")
+                    Button { moveFocus(by: -1) } label: { Image(systemName: "chevron.up") }
+                        .disabled(!canMoveFocusBack)
+                        .accessibilityLabel("Previous field")
 
-                    Button {
-                        moveFocus(by: 1)
-                    } label: {
-                        Image(systemName: "chevron.down")
-                    }
-                    .disabled(!canMoveFocusForward)
-                    .accessibilityLabel("Next field")
+                    Button { moveFocus(by: 1) } label: { Image(systemName: "chevron.down") }
+                        .disabled(!canMoveFocusForward)
+                        .accessibilityLabel("Next field")
 
                     Spacer()
                     Button("Done") { focusedField = nil }
@@ -303,21 +264,14 @@ struct ManualConsoleEntrySheet: View {
         }
     }
 
-    private func condition(_ label: String, value: Binding<Bool?>) -> some View {
-        Picker(label, selection: value) {
-            Text("Not noted").tag(nil as Bool?)
-            Text("Yes").tag(Optional(true))
-            Text("No").tag(Optional(false))
-        }
-    }
-
     private func load() {
         guard !loaded else { return }
         loaded = true
-        machine = appStore.activeProfile.preferredTreadmillLabel ?? ""
+        let distanceFormat = FloatingPointFormatStyle<Double>.number.grouping(.never).precision(.fractionLength(0...2))
+        let gradeFormat = FloatingPointFormatStyle<Double>.number.grouping(.never).precision(.fractionLength(0...1))
+
         if let run = existing {
             let treadmill = run.treadmillSession
-            title = run.title
             start = min(Date(), treadmill?.startDate ?? run.startDate)
             let total = Int((treadmill?.window.duration ?? run.activeDurationSeconds).rounded())
             minutes = String(total / 60)
@@ -325,22 +279,12 @@ struct ManualConsoleEntrySheet: View {
             seconds = remainder == 0 ? "" : String(remainder)
             notes = run.notes ?? ""
             if let manual = treadmill?.manualEntry {
-                let distanceFormat = FloatingPointFormatStyle<Double>.number.grouping(.never).precision(.fractionLength(0...2))
-                let gradeFormat = FloatingPointFormatStyle<Double>.number.grouping(.never).precision(.fractionLength(0...10))
                 distance = RunLabFormatting.distanceValue(meters: manual.totalDistanceMeters, units: units).formatted(distanceFormat)
-                hasGrade = manual.averageInclinePercent != nil
                 grade = manual.averageInclinePercent?.formatted(gradeFormat) ?? ""
-                constant = manual.isConfirmedConstantWorkload
-                machine = manual.machineLabel ?? treadmill?.machineLabel ?? ""
-                calibration = manual.calibrationNotes ?? ""
-                fan = manual.fanOn
-                rail = manual.railUseNoted
-            } else if focusIncline {
-                if let watchMeters = run.healthKitWorkout?.watchTotalDistanceMeters, watchMeters > 0 {
-                    let distanceFormat = FloatingPointFormatStyle<Double>.number.grouping(.never).precision(.fractionLength(0...2))
-                    distance = RunLabFormatting.distanceValue(meters: watchMeters, units: units).formatted(distanceFormat)
-                }
-                hasGrade = true
+            } else if let watchMeters = run.healthKitWorkout?.watchTotalDistanceMeters, watchMeters > 0 {
+                distance = RunLabFormatting.distanceValue(meters: watchMeters, units: units).formatted(distanceFormat)
+            }
+            if focusIncline {
                 Task { @MainActor in
                     try? await Task.sleep(for: .milliseconds(100))
                     focusedField = .grade
@@ -353,19 +297,27 @@ struct ManualConsoleEntrySheet: View {
     private func save() {
         guard !saving, let entry, let duration else { return }
         if existingSessionID != nil && (existing == nil || existing?.treadmillSession.map({ $0.manualEntry == nil }) == true) {
-            failure = "The run is unavailable or already has a treadmill recording."
+            failure = "This run already has a Bluetooth treadmill recording."
             return
         }
         saving = true
         Task {
             defer { saving = false }
             do {
+                let note = notes.trimmingCharacters(in: .whitespacesAndNewlines)
+                let runTitle = existing?.title ?? "Treadmill Run"
                 _ = try await appStore.saveManualConsoleEntry(
-                    forSessionID: existingSessionID, title: title, startDate: start,
-                    durationSeconds: duration, entry: entry, notes: notes
+                    forSessionID: existingSessionID,
+                    title: runTitle,
+                    startDate: start,
+                    durationSeconds: duration,
+                    entry: entry,
+                    notes: note.isEmpty ? nil : note
                 )
                 dismiss()
-            } catch { failure = error.localizedDescription }
+            } catch {
+                failure = error.localizedDescription
+            }
         }
     }
 }

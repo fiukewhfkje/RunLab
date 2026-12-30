@@ -461,10 +461,6 @@ struct OverviewTabView: View {
                     .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
                     .minimumScaleFactor(0.75)
 
-                Text("mL/kg/min")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-
                 Text(subtitle)
                     .font(.caption.weight(.medium))
                     .fontDesign(.rounded)
@@ -490,10 +486,6 @@ struct OverviewTabView: View {
                     .foregroundStyle(RunLabTheme.provenanceWatch)
                     .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
                     .minimumScaleFactor(0.75)
-
-                Text("mL/kg/min")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
 
                 Text("Apple Watch")
                     .font(.caption.weight(.medium))

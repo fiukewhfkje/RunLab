@@ -470,7 +470,7 @@ struct WorkoutDetailView: View {
                     id: "vo2max",
                     title: "VO₂ Max",
                     value: number(v.vo2MaxMLKgMin),
-                    unit: "mL/kg/min",
+                    unit: nil,
                     subtitle: subtitle,
                     accent: RunLabTheme.vo2
                 )

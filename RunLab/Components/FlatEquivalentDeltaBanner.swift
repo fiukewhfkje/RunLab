@@ -30,7 +30,6 @@ struct FlatEquivalentDeltaBanner: View {
 
     private func paceText(_ speed: Double) -> String {
         RunLabFormatting.formatPace(metersPerSecond: speed, units: units)
-            .replacingOccurrences(of: units.paceUnitShort, with: " \(units.paceUnitShort)")
     }
 
     private var deltaText: String {
@@ -38,7 +37,7 @@ struct FlatEquivalentDeltaBanner: View {
         let unitMeters = units == .imperial ? RunLabFormatting.metersPerMile : 1000.0
         let delta = (unitMeters / flatSpeed - unitMeters / actualSpeed).rounded()
         let duration = delta == 0 ? "0:00" : RunLabFormatting.formatSignedDurationDelta(seconds: delta)
-        return "\(duration) \(units.paceUnitShort)"
+        return "\(duration)\(units.paceUnitShort)"
     }
 
     private var elevationText: String {
