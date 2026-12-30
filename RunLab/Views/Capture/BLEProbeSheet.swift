@@ -1,18 +1,27 @@
 import RunLabCore
 import SwiftUI
 
+#if canImport(UIKit)
+import UIKit
+#endif
+
 struct BLEProbeSheet: View {
     @Bindable var captureVM: TreadmillCaptureViewModel
     let units: UnitPreference
 
     @Environment(\.dismiss) private var dismiss
     @State private var changingReplay = false
-    @State private var exportedLogURL: URL?
+    @State private var showingClearConfirmation = false
+    @State private var exportedLogItem: ExportedLogItem?
     @State private var exportError: String?
     private let logExporter = BLERawLogExporter()
 
     private var busy: Bool {
         captureVM.isRecording || captureVM.connectionState.hasActivePeripheral
+    }
+
+    private var canExport: Bool {
+        !captureVM.diagnosticPackets.isEmpty || !captureVM.parserWarnings.isEmpty || captureVM.featureFlags != nil
     }
 
     var body: some View {
@@ -21,38 +30,55 @@ struct BLEProbeSheet: View {
                 Section("Synthetic Replay") {
                     Picker("Scenario", selection: $captureVM.selectedReplayScenario) {
                         ForEach(FTMSReplayScenario.allCases) { scenario in
-                            Text(scenario == .splitPacketsBowFlexStyle ? "Split packets (BowFlex)" : scenario.displayName)
+                            Text(scenario.displayName)
                                 .tag(scenario)
                         }
                     }
                     .frame(minHeight: 44)
                     .disabled(changingReplay || captureVM.isReplayMode)
+
                     if captureVM.isReplayMode {
-                        Button("Stop Replay") { changeReplay(start: false) }
-                            .buttonStyle(RunLabSecondaryButtonStyle())
-                            .disabled(changingReplay)
+                        Button("Stop Replay") {
+                            changeReplay(start: false)
+                        }
+                        .tint(RunLabTheme.tint)
+                        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                        .disabled(changingReplay)
                     } else {
-                        Button("Start Replay") { changeReplay(start: true) }
-                            .buttonStyle(RunLabPrimaryButtonStyle())
-                            .disabled(changingReplay || busy)
+                        Button("Start Replay") {
+                            changeReplay(start: true)
+                        }
+                        .tint(RunLabTheme.tint)
+                        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                        .disabled(changingReplay || busy)
+
                         if busy {
                             Text("Stop recording and disconnect first.")
-                                .font(.footnote).foregroundStyle(.secondary)
+                                .font(.footnote)
+                                .foregroundStyle(.secondary)
                         }
                     }
+
                     if captureVM.isReplayMode || captureVM.isConnected {
-                        LabeledContent("Speed", value: captureVM.latestSpeedMetersPerSecond.map {
-                            RunLabFormatting.formatSpeed(metersPerSecond: $0, units: units)
-                        } ?? "—")
-                        LabeledContent("Incline", value: captureVM.latestInclinePercent.map {
-                            RunLabFormatting.formatGrade(percent: $0)
-                        } ?? "—")
+                        LabeledContent(
+                            "Speed",
+                            value: captureVM.latestSpeedMetersPerSecond.map {
+                                RunLabFormatting.formatSpeed(metersPerSecond: $0, units: units)
+                            } ?? "—"
+                        )
+                        LabeledContent(
+                            "Incline",
+                            value: captureVM.latestInclinePercent.map {
+                                RunLabFormatting.formatGrade(percent: $0)
+                            } ?? "—"
+                        )
                         if captureVM.isSignalStale {
                             Label("Signal Stale", systemImage: "exclamationmark.triangle")
                                 .foregroundStyle(RunLabTheme.warning)
                         }
                     }
                 }
+
                 Section("Capabilities (0x2ACC)") {
                     if let flags = captureVM.featureFlags, captureVM.isConnected || captureVM.isReplayMode {
                         capability("Average Speed", flags.supportsAverageSpeed)
@@ -71,6 +97,7 @@ struct BLEProbeSheet: View {
                             .foregroundStyle(.secondary)
                     }
                 }
+
                 if !captureVM.parserWarnings.isEmpty {
                     Section("Parser Warnings") {
                         ForEach(captureVM.parserWarnings, id: \.self) { warning in
@@ -78,53 +105,84 @@ struct BLEProbeSheet: View {
                         }
                     }
                 }
-                Section("Raw Frames") {
+
+                Section {
                     if !captureVM.isReplayMode && !captureVM.isConnected
                         && (!captureVM.diagnosticPackets.isEmpty || !captureVM.parserWarnings.isEmpty) {
                         Text("Previous session or replay")
                             .font(.footnote)
                             .foregroundStyle(.secondary)
                     }
-                    Button("Export Raw BLE Log", systemImage: "square.and.arrow.up") {
-                        prepareRawLogExport()
+
+                    Button {
+                        exportAndShareLog()
+                    } label: {
+                        Label("Export Raw BLE Log", systemImage: "square.and.arrow.up")
+                            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                     }
-                    .frame(minHeight: 44)
-                    .disabled(captureVM.diagnosticPackets.isEmpty && captureVM.parserWarnings.isEmpty && captureVM.featureFlags == nil)
-                    .accessibilityHint("Generates a sanitized JSONL diagnostic file without hardware identifiers.")
-                    if let url = exportedLogURL {
-                        ShareLink(item: url) {
-                            Label("Share JSONL", systemImage: "doc.badge.arrow.up")
-                                .frame(minHeight: 44)
-                        }
-                    }
+                    .tint(RunLabTheme.tint)
+                    .disabled(!canExport)
+                    .accessibilityHint("Generates and shares a sanitized JSONL diagnostic file without hardware identifiers.")
+
                     if let exportError {
                         Text(exportError)
                             .font(.footnote)
                             .foregroundStyle(RunLabTheme.critical)
                     }
-                    Button("Clear Log", systemImage: "trash", role: .destructive) {
-                        clearExportFile()
-                        captureVM.clearDiagnostics()
+
+                    Button(role: .destructive) {
+                        showingClearConfirmation = true
+                    } label: {
+                        Label("Clear Log", systemImage: "trash")
+                            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                     }
-                    .frame(minHeight: 44)
                     .disabled(captureVM.diagnosticPackets.isEmpty && captureVM.parserWarnings.isEmpty)
                     .accessibilityHint("Clears frames and parser warnings.")
+
                     if captureVM.diagnosticPackets.isEmpty {
-                        Text("No frames received").foregroundStyle(.secondary)
+                        Text("No frames received")
+                            .foregroundStyle(.secondary)
                     }
+
                     ForEach(captureVM.diagnosticPackets.prefix(100)) { packet in
                         frame(packet)
+                    }
+                } header: {
+                    Text("Raw Frames")
+                } footer: {
+                    if captureVM.diagnosticPackets.count > 100 {
+                        Text("Showing latest 100 of \(captureVM.diagnosticPackets.count) frames")
                     }
                 }
             }
             .monospacedDigit()
             .navigationTitle("BLE Probe")
+            #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
+            #endif
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Done") { dismiss() }
                 }
             }
+            .confirmationDialog(
+                "Clear BLE Log?",
+                isPresented: $showingClearConfirmation,
+                titleVisibility: .visible
+            ) {
+                Button("Clear Log", role: .destructive) {
+                    clearExportFile()
+                    captureVM.clearDiagnostics()
+                }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text("This removes captured frames and parser warnings from the current log.")
+            }
+            #if canImport(UIKit)
+            .sheet(item: $exportedLogItem, onDismiss: clearExportFile) { item in
+                BLELogShareSheet(url: item.url)
+            }
+            #endif
             .onChange(of: captureVM.isReplayMode) {
                 clearExportFile()
             }
@@ -134,7 +192,7 @@ struct BLEProbeSheet: View {
         }
     }
 
-    private func prepareRawLogExport() {
+    private func exportAndShareLog() {
         clearExportFile()
         exportError = nil
         do {
@@ -145,19 +203,20 @@ struct BLEProbeSheet: View {
                 parserWarnings: captureVM.parserWarnings,
                 isReplay: captureVM.isReplayMode
             )
-            exportedLogURL = try logExporter.exportToTemporaryFile(
+            let url = try logExporter.exportToTemporaryFile(
                 jsonl: jsonl,
                 isReplay: captureVM.isReplayMode
             )
+            exportedLogItem = ExportedLogItem(url: url)
         } catch {
             exportError = error.localizedDescription
         }
     }
 
     private func clearExportFile() {
-        if let url = exportedLogURL {
-            logExporter.cleanup(at: url)
-            exportedLogURL = nil
+        if let item = exportedLogItem {
+            logExporter.cleanup(at: item.url)
+            exportedLogItem = nil
         }
     }
 
@@ -190,15 +249,49 @@ struct BLEProbeSheet: View {
     private func frame(_ packet: BLEDiagnosticPacket) -> some View {
         VStack(alignment: .leading, spacing: RunLabSpacing.xs) {
             Text("\(packet.characteristicUUID) · \(packet.receivedAt.formatted(.dateTime.hour().minute().second().secondFraction(.fractional(3))))")
-                .font(.caption.monospaced()).foregroundStyle(.secondary)
+                .font(.caption.monospaced())
+                .foregroundStyle(.secondary)
             Text(packet.rawHex.isEmpty ? "No payload" : packet.rawHex)
-                .font(.footnote.monospaced()).textSelection(.enabled)
-            Text(packet.summary).font(.subheadline)
+                .font(.footnote.monospaced())
+            Text(packet.summary)
+                .font(.subheadline)
             if let warning = packet.warning {
-                Text(warning).font(.caption).foregroundStyle(RunLabTheme.warning)
+                Text(warning)
+                    .font(.caption)
+                    .foregroundStyle(RunLabTheme.warning)
             }
         }
         .fixedSize(horizontal: false, vertical: true)
         .accessibilityElement(children: .combine)
+        .contextMenu {
+            if !packet.rawHex.isEmpty {
+                Button("Copy Hex", systemImage: "doc.on.doc") {
+                    copyHex(packet.rawHex)
+                }
+            }
+        }
+    }
+
+    private func copyHex(_ hex: String) {
+        #if canImport(UIKit)
+        UIPasteboard.general.string = hex
+        #endif
     }
 }
+
+private struct ExportedLogItem: Identifiable {
+    let id = UUID()
+    let url: URL
+}
+
+#if canImport(UIKit)
+private struct BLELogShareSheet: UIViewControllerRepresentable {
+    let url: URL
+
+    func makeUIViewController(context: Context) -> UIActivityViewController {
+        UIActivityViewController(activityItems: [url], applicationActivities: nil)
+    }
+
+    func updateUIViewController(_ uiViewController: UIActivityViewController, context: Context) {}
+}
+#endif

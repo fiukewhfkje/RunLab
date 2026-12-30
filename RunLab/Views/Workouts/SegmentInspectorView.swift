@@ -11,12 +11,18 @@ struct SegmentInspectorView: View {
     @State private var startSeconds: Double = 0
     @State private var endSeconds: Double = 60
     @State private var didInitializeRange = false
+    @State private var cachedResult: SegmentAnalysisResult?
 
     private struct SegmentPreset: Identifiable {
         let id: String
         let title: String
         let start: Double
         let end: Double
+    }
+
+    private struct TimelinePoint {
+        let elapsed: Double
+        let value: Double
     }
 
     private var totalDuration: Double {
@@ -26,7 +32,7 @@ struct SegmentInspectorView: View {
     }
 
     private var stepSeconds: Double {
-        totalDuration >= 60 ? 15.0 : max(1.0, (totalDuration / 4.0).rounded(.down))
+        totalDuration >= 60 ? 5.0 : max(1.0, (totalDuration / 4.0).rounded(.down))
     }
 
     private var minimumSpan: Double {
@@ -41,8 +47,9 @@ struct SegmentInspectorView: View {
         max(min(totalDuration, endSeconds), min(totalDuration, clampedStart + minimumSpan))
     }
 
-    private var segmentResult: SegmentAnalysisResult {
-        WorkoutAnalyzer.analyzeSegment(
+    private var currentResult: SegmentAnalysisResult {
+        if let cachedResult { return cachedResult }
+        return WorkoutAnalyzer.analyzeSegment(
             session: session,
             startElapsedSeconds: clampedStart,
             endElapsedSeconds: clampedEnd,
@@ -102,26 +109,31 @@ struct SegmentInspectorView: View {
     }
 
     var body: some View {
-        let result = segmentResult
-        VStack(alignment: .leading, spacing: RunLabSpacing.md) {
+        let result = currentResult
+        VStack(alignment: .leading, spacing: RunLabSpacing.lg) {
             rangeHeader(result)
             presetStrip
+            rangeTimeline
             rangeControls
-            Rectangle()
-                .fill(RunLabTheme.hairlineBorder)
-                .frame(height: 1)
+            Divider()
             telemetryGrid(result)
         }
         .monospacedDigit()
-        .padding(RunLabSpacing.lg)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .runLabSurface()
         .onAppear {
             initializeRangeIfNeeded()
+            recomputeResult()
         }
         .onChange(of: session.id) {
             didInitializeRange = false
             initializeRangeIfNeeded()
+            recomputeResult()
+        }
+        .onChange(of: startSeconds) {
+            recomputeResult()
+        }
+        .onChange(of: endSeconds) {
+            recomputeResult()
         }
     }
 
@@ -132,8 +144,17 @@ struct SegmentInspectorView: View {
         didInitializeRange = true
     }
 
+    private func recomputeResult() {
+        cachedResult = WorkoutAnalyzer.analyzeSegment(
+            session: session,
+            startElapsedSeconds: clampedStart,
+            endElapsedSeconds: clampedEnd,
+            profile: profile
+        )
+    }
+
     private func isActivePreset(_ preset: SegmentPreset) -> Bool {
-        abs(clampedStart - preset.start) < 1.0 && abs(clampedEnd - preset.end) < 1.0
+        abs(clampedStart - preset.start) < 0.5 && abs(clampedEnd - preset.end) < 0.5
     }
 
     private func applyPreset(_ preset: SegmentPreset) {
@@ -154,11 +175,11 @@ struct SegmentInspectorView: View {
                         .font(.headline)
                         .foregroundStyle(.primary)
                     if result.hasGap {
-                        Text("Gap · \(coveragePct)%")
-                            .font(.caption2.weight(.semibold))
+                        Text("Gap · \(coveragePct)% data")
+                            .font(.caption.weight(.semibold))
                             .foregroundStyle(RunLabTheme.warning)
                     } else if coveragePct < 100 {
-                        Text("\(coveragePct)%")
+                        Text("\(coveragePct)% data")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
@@ -173,11 +194,11 @@ struct SegmentInspectorView: View {
                         .foregroundStyle(.secondary)
                     Spacer(minLength: RunLabSpacing.xs)
                     if result.hasGap {
-                        Text("Gap · \(coveragePct)%")
-                            .font(.caption2.weight(.semibold))
+                        Text("Gap · \(coveragePct)% data")
+                            .font(.caption.weight(.semibold))
                             .foregroundStyle(RunLabTheme.warning)
                     } else if coveragePct < 100 {
-                        Text("\(coveragePct)%")
+                        Text("\(coveragePct)% data")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
@@ -186,7 +207,7 @@ struct SegmentInspectorView: View {
         }
         .accessibilityElement(children: .combine)
         .accessibilityLabel(
-            "Segment \(Duration.seconds(result.startOffsetSeconds).formatted(.units())) to \(Duration.seconds(result.endOffsetSeconds).formatted(.units())), \(coveragePct) percent coverage\(result.hasGap ? ", signal gap" : "")"
+            "Segment \(Duration.seconds(result.startOffsetSeconds).formatted(.units())) to \(Duration.seconds(result.endOffsetSeconds).formatted(.units())), \(coveragePct) percent data\(result.hasGap ? ", signal gap" : "")"
         )
     }
 
@@ -202,19 +223,187 @@ struct SegmentInspectorView: View {
                             .font(.caption.weight(.semibold))
                             .foregroundStyle(active ? RunLabTheme.onTint : Color.primary)
                             .padding(.horizontal, RunLabSpacing.md)
-                            .padding(.vertical, 7)
+                            .padding(.vertical, 6)
                             .background(
                                 active ? RunLabTheme.tint : RunLabTheme.surfaceElevated,
                                 in: Capsule()
                             )
-                            .frame(minHeight: 44)
-                            .contentShape(Rectangle())
+                            .overlay {
+                                if !active {
+                                    Capsule().strokeBorder(RunLabTheme.hairlineBorder, lineWidth: 1)
+                                }
+                            }
+                            .frame(minHeight: 36)
+                            .contentShape(Capsule())
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("\(preset.title), \(formatTime(preset.start)) to \(formatTime(preset.end))")
                     .accessibilityAddTraits(active ? [.isButton, .isSelected] : .isButton)
                 }
             }
+        }
+    }
+
+    private var rangeTimeline: some View {
+        let trace = analysis.synchronizedTrace
+        let duration = max(1.0, totalDuration)
+        let hrSeries = buildTimelineSegments(trace: trace) { $0.heartRateBPM }
+        let spdSeries = buildTimelineSegments(trace: trace) { $0.speedMetersPerSecond }
+
+        return VStack(spacing: 4) {
+            Canvas { context, size in
+                func xFor(_ seconds: Double) -> CGFloat {
+                    CGFloat(min(1, max(0, seconds / duration))) * size.width
+                }
+
+                let startX = xFor(clampedStart)
+                let endX = xFor(clampedEnd)
+
+                // Draw Speed and HR traces across full duration
+                if let range = spdSeries.range {
+                    drawMiniLine(
+                        context: &context,
+                        size: size,
+                        segments: spdSeries.segments,
+                        range: range,
+                        minimumSpan: 0.5,
+                        color: RunLabTheme.speed,
+                        xFor: xFor
+                    )
+                }
+                if let range = hrSeries.range {
+                    drawMiniLine(
+                        context: &context,
+                        size: size,
+                        segments: hrSeries.segments,
+                        range: range,
+                        minimumSpan: 20,
+                        color: RunLabTheme.heartRate,
+                        xFor: xFor
+                    )
+                }
+
+                // Dim outside regions
+                if startX > 0 {
+                    context.fill(
+                        Path(CGRect(x: 0, y: 0, width: startX, height: size.height)),
+                        with: .color(RunLabTheme.canvasBackground.opacity(0.68))
+                    )
+                }
+                if endX < size.width {
+                    context.fill(
+                        Path(CGRect(x: endX, y: 0, width: size.width - endX, height: size.height)),
+                        with: .color(RunLabTheme.canvasBackground.opacity(0.68))
+                    )
+                }
+
+                // Highlight selected border
+                let selectionRect = CGRect(
+                    x: startX,
+                    y: 1,
+                    width: max(2, endX - startX),
+                    height: size.height - 2
+                )
+                context.stroke(
+                    Path(roundedRect: selectionRect, cornerRadius: 6),
+                    with: .color(RunLabTheme.tint),
+                    lineWidth: 2
+                )
+            }
+            .frame(height: 56)
+            .background(
+                RunLabTheme.surfacePrimary,
+                in: RoundedRectangle(cornerRadius: RunLabRadius.compact, style: .continuous)
+            )
+            .clipShape(RoundedRectangle(cornerRadius: RunLabRadius.compact, style: .continuous))
+            .overlay {
+                RoundedRectangle(cornerRadius: RunLabRadius.compact, style: .continuous)
+                    .strokeBorder(RunLabTheme.hairlineBorder, lineWidth: 1)
+            }
+            .accessibilityHidden(true)
+
+            HStack {
+                Text("0:00")
+                Spacer()
+                Text(formatTime(totalDuration))
+            }
+            .font(.caption2)
+            .foregroundStyle(.secondary)
+            .accessibilityHidden(true)
+        }
+    }
+
+    private func buildTimelineSegments(
+        trace: [SynchronizedTracePoint],
+        value: (SynchronizedTracePoint) -> Double?
+    ) -> (segments: [[TimelinePoint]], range: ClosedRange<Double>?) {
+        var segments: [[TimelinePoint]] = []
+        var current: [TimelinePoint] = []
+        var low = Double.infinity
+        var high = -Double.infinity
+
+        for point in trace {
+            guard !point.isGap, let y = value(point), y.isFinite else {
+                if !current.isEmpty {
+                    segments.append(current)
+                    current = []
+                }
+                continue
+            }
+            low = min(low, y)
+            high = max(high, y)
+            current.append(TimelinePoint(elapsed: point.elapsedSeconds, value: y))
+        }
+        if !current.isEmpty {
+            segments.append(current)
+        }
+        let range = low <= high ? low...high : nil
+        return (segments, range)
+    }
+
+    private func drawMiniLine(
+        context: inout GraphicsContext,
+        size: CGSize,
+        segments: [[TimelinePoint]],
+        range: ClosedRange<Double>,
+        minimumSpan: Double,
+        color: Color,
+        xFor: (Double) -> CGFloat
+    ) {
+        let pad: CGFloat = 7
+        let usableHeight = max(1, size.height - pad * 2)
+        let rawSpan = range.upperBound - range.lowerBound
+        let lower: Double
+        let upper: Double
+        if rawSpan >= minimumSpan {
+            let margin = rawSpan * 0.1
+            lower = range.lowerBound - margin
+            upper = range.upperBound + margin
+        } else {
+            let mid = (range.lowerBound + range.upperBound) / 2
+            lower = mid - minimumSpan / 2
+            upper = mid + minimumSpan / 2
+        }
+        let span = max(0.0001, upper - lower)
+
+        for segment in segments {
+            guard segment.count >= 2 else { continue }
+            var path = Path()
+            for (index, pt) in segment.enumerated() {
+                let x = xFor(pt.elapsed)
+                let fraction = min(1, max(0, (pt.value - lower) / span))
+                let y = size.height - pad - CGFloat(fraction) * usableHeight
+                if index == 0 {
+                    path.move(to: CGPoint(x: x, y: y))
+                } else {
+                    path.addLine(to: CGPoint(x: x, y: y))
+                }
+            }
+            context.stroke(
+                path,
+                with: .color(color.opacity(0.9)),
+                style: StrokeStyle(lineWidth: 1.6, lineCap: .round, lineJoin: .round)
+            )
         }
     }
 
@@ -316,7 +505,7 @@ struct SegmentInspectorView: View {
         Button(action: action) {
             Image(systemName: systemImage)
                 .font(.caption.weight(.bold))
-                .foregroundStyle(enabled ? Color.primary : Color.secondary.opacity(0.4))
+                .foregroundStyle(enabled ? Color.primary : Color.secondary.opacity(0.45))
                 .frame(minWidth: 44, minHeight: 44)
                 .background(
                     RunLabTheme.surfaceElevated,
@@ -337,7 +526,7 @@ struct SegmentInspectorView: View {
         let hrDisplay: (value: String, subtitle: String?) = {
             switch (result.averageHeartRateBPM, result.peakHeartRateBPM) {
             case let (avg?, peak?):
-                return ("\(number(avg, 0)) / \(number(peak, 0))", "bpm")
+                return ("\(number(avg, 0)) / \(number(peak, 0))", "avg / peak bpm")
             case let (avg?, nil):
                 return ("\(number(avg, 0))", "avg bpm")
             case let (nil, peak?):
@@ -406,7 +595,7 @@ struct SegmentInspectorView: View {
     ) -> some View {
         VStack(alignment: .leading, spacing: 3) {
             Text(title)
-                .font(.caption2.weight(.medium))
+                .font(.caption.weight(.medium))
                 .foregroundStyle(.secondary)
             Text(value)
                 .font(.headline.weight(.bold))
@@ -421,7 +610,11 @@ struct SegmentInspectorView: View {
         }
         .padding(RunLabSpacing.md)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(RunLabTheme.surfaceElevated, in: RoundedRectangle(cornerRadius: RunLabRadius.compact, style: .continuous))
+        .background(RunLabTheme.surfacePrimary, in: RoundedRectangle(cornerRadius: RunLabRadius.compact, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: RunLabRadius.compact, style: .continuous)
+                .strokeBorder(RunLabTheme.hairlineBorder, lineWidth: 1)
+        }
         .accessibilityElement(children: .combine)
         .accessibilityLabel("\(title), \(value)\(subtitle.map { ", \($0)" } ?? "")")
     }

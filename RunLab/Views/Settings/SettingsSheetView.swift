@@ -8,25 +8,26 @@ import UIKit
 struct SettingsSheetView: View {
     @Bindable var appStore: RunLabAppStore
 
+    let localStore: LocalSessionStore
+    let healthAvailable: Bool
+
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.dismiss) private var dismiss
 
     private enum Field { case age, maximum, resting, treadmill }
     @FocusState private var focusedField: Field?
 
-    @State private var ageText: String = ""
-    @State private var customMaxHRText: String = ""
-    @State private var restingHRText: String = ""
-    @State private var treadmillLabelText: String = ""
-    @State private var profileInitialized = false
-    @State private var profileSavedBannerVisible = false
+    @State private var edits: [Field: String] = [:]
+    @State private var isSaving = false
+    @State private var savePending = false
+    @State private var closeAfterSave = false
+    @State private var saveError: String?
 
     @State private var exportItem: ExportFileItem?
     @State private var lastExportURL: URL?
     @State private var exportErrorMessage: String?
 
     @State private var isShowingDeleteConfirmation = false
-    @State private var isShowingUnsavedProfileDialog = false
-    @State private var isShowingOnboarding = false
     @State private var deleteErrorMessage: String?
     private let reportExporter = BMEReportExporter()
 
@@ -48,75 +49,100 @@ struct SettingsSheetView: View {
         )
     }
 
-    private var demoModeBinding: Binding<Bool> {
-        Binding(
-            get: { appStore.isDemoMode },
-            set: { newValue in
-                Task { await appStore.toggleDemoMode(newValue) }
-            }
-        )
+    private func value(_ field: Field) -> String {
+        if let edit = edits[field] { return edit }
+        let profile = appStore.preferences.profile
+        switch field {
+        case .age: return profile.ageYears.map(String.init) ?? ""
+        case .maximum: return profile.customMaxHeartRateBPM.map { $0.formatted() } ?? ""
+        case .resting: return profile.restingHeartRateBPM.map { $0.formatted() } ?? ""
+        case .treadmill: return profile.preferredTreadmillLabel ?? ""
+        }
+    }
+
+    private func binding(_ field: Field) -> Binding<String> {
+        Binding(get: { value(field) }, set: { edits[field] = $0 })
     }
 
     private var ageStepperBinding: Binding<Int> {
         Binding(
-            get: {
-                if let parsed = Int(ageText.trimmingCharacters(in: .whitespaces)),
-                   (10...95).contains(parsed)
-                {
-                    return parsed
-                }
-                return appStore.preferences.profile.ageYears ?? 25
-            },
-            set: { newValue in
-                ageText = String(newValue)
-                profileSavedBannerVisible = false
+            get: { Int(value(.age)) ?? 18 },
+            set: { age in
+                edits[.age] = Int(value(.age)) == nil ? "18" : String(age)
+                saveProfile()
             }
         )
     }
 
     private var parsedProfile: (profile: UserPhysiologyProfile?, error: String?) {
-        let trimmedAge = ageText.trimmingCharacters(in: .whitespacesAndNewlines)
-        var parsedAge: Int?
-        if !trimmedAge.isEmpty {
-            guard let age = Int(trimmedAge), (10...95).contains(age) else {
-                return (nil, "Age must be a whole number between 10 and 95.")
+        var profile = appStore.preferences.profile
+        for (field, edit) in edits {
+            let text = edit.trimmingCharacters(in: .whitespacesAndNewlines)
+            switch field {
+            case .age:
+                let age = Int(text)
+                guard text.isEmpty || age.map({ (10...95).contains($0) }) == true else {
+                    return (nil, "Age must be a whole number between 10 and 95.")
+                }
+                profile.ageYears = age
+            case .maximum, .resting:
+                let range = field == .maximum ? 130...230 : 30...110
+                let bpm = Double(text.replacingOccurrences(of: ",", with: "."))
+                let validRange = Double(range.lowerBound)...Double(range.upperBound)
+                guard text.isEmpty || bpm.map(validRange.contains) == true else {
+                    let label = field == .maximum ? "Custom Max HR" : "Resting HR"
+                    return (nil, "\(label) must be between \(range.lowerBound) and \(range.upperBound) bpm.")
+                }
+                if field == .maximum {
+                    profile.customMaxHeartRateBPM = bpm
+                } else {
+                    profile.restingHeartRateBPM = bpm
+                }
+            case .treadmill:
+                profile.preferredTreadmillLabel = text.isEmpty ? nil : text
             }
-            parsedAge = age
         }
-
-        let trimmedMaxHR = customMaxHRText.trimmingCharacters(in: .whitespacesAndNewlines)
-        var parsedMaxHR: Double?
-        if !trimmedMaxHR.isEmpty {
-            guard let maxHR = Double(trimmedMaxHR), (130...230).contains(maxHR) else {
-                return (nil, "Custom Max HR must be between 130 and 230 bpm.")
-            }
-            parsedMaxHR = maxHR
-        }
-
-        let trimmedRestingHR = restingHRText.trimmingCharacters(in: .whitespacesAndNewlines)
-        var parsedRestingHR: Double?
-        if !trimmedRestingHR.isEmpty {
-            guard let resting = Double(trimmedRestingHR), (30...110).contains(resting) else {
-                return (nil, "Resting HR must be between 30 and 110 bpm.")
-            }
-            parsedRestingHR = resting
-        }
-
-        let trimmedLabel = treadmillLabelText.trimmingCharacters(in: .whitespacesAndNewlines)
-        let label = trimmedLabel.isEmpty ? nil : trimmedLabel
-
-        let profile = UserPhysiologyProfile(
-            ageYears: parsedAge,
-            customMaxHeartRateBPM: parsedMaxHR,
-            restingHeartRateBPM: parsedRestingHR,
-            preferredTreadmillLabel: label
-        )
         return (profile, nil)
     }
 
-    private var hasUnsavedProfileChanges: Bool {
-        guard let draft = parsedProfile.profile else { return true }
-        return draft != appStore.preferences.profile
+    private func saveProfile(close: Bool = false) {
+        if close { closeAfterSave = true }
+        guard !isSaving else {
+            savePending = true
+            return
+        }
+        savePending = false
+        guard let profile = parsedProfile.profile else {
+            closeAfterSave = false
+            return
+        }
+        guard profile != appStore.preferences.profile || saveError != nil else {
+            edits.removeAll()
+            if closeAfterSave { dismiss() }
+            return
+        }
+
+        let submitted = edits
+        isSaving = true
+        Task {
+            await appStore.updateProfile(profile)
+            do {
+                let saved = try await localStore.loadPreferences()
+                guard saved.profile == profile else {
+                    throw LocalStoreError.writeFailed("Profile changes weren’t saved. Try again.")
+                }
+                saveError = nil
+                for (field, text) in submitted where edits[field] == text {
+                    edits[field] = nil
+                }
+                isSaving = false
+                if closeAfterSave || savePending { saveProfile() }
+            } catch {
+                isSaving = false
+                closeAfterSave = false
+                saveError = error.localizedDescription
+            }
+        }
     }
 
     var body: some View {
@@ -125,9 +151,7 @@ struct SettingsSheetView: View {
                 displayAndUnitsSection
                 physiologyProfileSection
                 appleHealthSection
-                demoModeSection
                 exportAndStorageSection
-                introductionSection
             }
             .scrollDismissesKeyboard(.interactively)
             .navigationTitle("Settings")
@@ -144,57 +168,19 @@ struct SettingsSheetView: View {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Done") {
                         focusedField = nil
-                        if hasUnsavedProfileChanges {
-                            isShowingUnsavedProfileDialog = true
-                        } else {
-                            dismiss()
-                        }
+                        saveProfile(close: true)
                     }
                     .fontWeight(.semibold)
                 }
             }
-            .onAppear {
-                if !profileInitialized {
-                    loadProfileFields(from: appStore.preferences.profile)
-                    profileInitialized = true
-                }
+            .onChange(of: focusedField) { previous, _ in
+                if previous != nil { saveProfile() }
             }
+            .onSubmit { focusedField = nil }
+            .interactiveDismissDisabled(isSaving || !edits.isEmpty || saveError != nil)
             .onDisappear {
-                if exportItem == nil {
-                    cleanupLastExport()
-                }
-            }
-            .onChange(of: appStore.preferences.profile.ageYears) { previous, current in
-                if ageText == (previous.map(String.init) ?? "") {
-                    ageText = current.map(String.init) ?? ""
-                }
-            }
-            .sheet(isPresented: $isShowingOnboarding) {
-                OnboardingSheetView(appStore: appStore) {
-                    isShowingOnboarding = false
-                }
-            }
-            .confirmationDialog(
-                "Unsaved Profile Changes",
-                isPresented: $isShowingUnsavedProfileDialog,
-                titleVisibility: .visible
-            ) {
-                if let validProfile = parsedProfile.profile {
-                    Button("Save & Close") {
-                        Task {
-                            await appStore.updateProfile(validProfile)
-                            dismiss()
-                        }
-                    }
-                }
-                Button("Discard Changes", role: .destructive) {
-                    dismiss()
-                }
-                Button("Cancel", role: .cancel) {}
-            } message: {
-                if let error = parsedProfile.error {
-                    Text(error)
-                }
+                if !edits.isEmpty { saveProfile() }
+                if exportItem == nil { cleanupLastExport() }
             }
             .confirmationDialog(
                 "Delete All Saved Runs?",
@@ -241,8 +227,6 @@ struct SettingsSheetView: View {
         }
     }
 
-    // MARK: - 1. Display & Units
-
     private var displayAndUnitsSection: some View {
         Section("Display & Units") {
             Picker("Units", selection: unitsBinding) {
@@ -262,114 +246,70 @@ struct SettingsSheetView: View {
         }
     }
 
-    // MARK: - 2. Profile
-
-    private var physiologyProfileSection: some View {
-        let evaluation = parsedProfile
-
-        return Section {
-            LabeledContent("Age (years)") {
-                HStack(spacing: RunLabSpacing.sm) {
-                    TextField("—", text: $ageText)
-                        #if os(iOS)
-                        .keyboardType(.numberPad)
-                        #endif
-                        .focused($focusedField, equals: .age)
-                        .multilineTextAlignment(.trailing)
-                        .monospacedDigit()
-                        .frame(maxWidth: 72)
-                        .onChange(of: ageText) { _, _ in
-                            profileSavedBannerVisible = false
-                        }
-                        .accessibilityLabel("Age in years")
-
-                    Stepper("Adjust age", value: ageStepperBinding, in: 10...95)
-                        .labelsHidden()
-                }
-            }
-
-            LabeledContent("Custom Max HR (bpm)") {
-                TextField("—", text: $customMaxHRText)
-                    #if os(iOS)
-                    .keyboardType(.numberPad)
-                    #endif
-                    .focused($focusedField, equals: .maximum)
-                    .multilineTextAlignment(.trailing)
-                    .monospacedDigit()
-                    .frame(maxWidth: 96)
-                    .onChange(of: customMaxHRText) { _, _ in
-                        profileSavedBannerVisible = false
-                    }
-                    .accessibilityLabel("Custom maximum heart rate in beats per minute")
-            }
-
-            LabeledContent("Resting HR (bpm)") {
-                TextField("—", text: $restingHRText)
-                    #if os(iOS)
-                    .keyboardType(.numberPad)
-                    #endif
-                    .focused($focusedField, equals: .resting)
-                    .multilineTextAlignment(.trailing)
-                    .monospacedDigit()
-                    .frame(maxWidth: 96)
-                    .onChange(of: restingHRText) { _, _ in
-                        profileSavedBannerVisible = false
-                    }
-                    .accessibilityLabel("Resting heart rate in beats per minute")
-            }
-
-            LabeledContent("Treadmill Model") {
-                TextField("Model only", text: $treadmillLabelText)
-                    .focused($focusedField, equals: .treadmill)
-                    .multilineTextAlignment(.trailing)
-                    .autocorrectionDisabled()
-                    .onChange(of: treadmillLabelText) { _, _ in
-                        profileSavedBannerVisible = false
-                    }
-                    .accessibilityLabel("Preferred treadmill model label")
-            }
-
-            if let error = evaluation.error {
-                Text(error)
-                    .font(.caption)
-                    .foregroundStyle(RunLabTheme.critical)
-            }
-
-            if profileSavedBannerVisible {
-                Label("Profile saved", systemImage: "checkmark.circle")
-                    .font(.caption.weight(.medium))
-                    .foregroundStyle(RunLabTheme.positiveDelta)
-            }
-
-            Button {
-                focusedField = nil
-                guard let profile = evaluation.profile else { return }
-                Task {
-                    await appStore.updateProfile(profile)
-                    profileSavedBannerVisible = true
-                }
-            } label: {
-                Text("Save Profile")
-                    .fontWeight(.semibold)
-                    .frame(maxWidth: .infinity, minHeight: 44)
-                    .contentShape(Rectangle())
-            }
-            .disabled(!hasUnsavedProfileChanges || evaluation.profile == nil)
-        } header: {
-            Text("Profile")
+    private func profileRow<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
+        let layout = dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: RunLabSpacing.sm))
+            : AnyLayout(HStackLayout(spacing: RunLabSpacing.md))
+        return layout {
+            Text(title).fixedSize(horizontal: false, vertical: true)
+            content()
+                .multilineTextAlignment(dynamicTypeSize.isAccessibilitySize ? .leading : .trailing)
+                .frame(maxWidth: .infinity, alignment: dynamicTypeSize.isAccessibilitySize ? .leading : .trailing)
         }
     }
 
-    // MARK: - 3. Apple Health
+    private var physiologyProfileSection: some View {
+        Section("Profile") {
+            profileRow("Age (years)") {
+                HStack {
+                    TextField("—", text: binding(.age))
+                        .keyboardType(.numberPad)
+                        .focused($focusedField, equals: .age)
+                        .monospacedDigit()
+                        .accessibilityLabel("Age in years")
+                    Stepper("Adjust age", value: ageStepperBinding, in: 10...95)
+                        .labelsHidden()
+                        .accessibilityValue(value(.age))
+                }
+            }
+            profileRow("Custom Max HR (bpm)") {
+                TextField("—", text: binding(.maximum))
+                    .keyboardType(.decimalPad)
+                    .focused($focusedField, equals: .maximum)
+                    .monospacedDigit()
+                    .accessibilityLabel("Custom maximum heart rate in beats per minute")
+            }
+            profileRow("Resting HR (bpm)") {
+                TextField("—", text: binding(.resting))
+                    .keyboardType(.decimalPad)
+                    .focused($focusedField, equals: .resting)
+                    .monospacedDigit()
+                    .accessibilityLabel("Resting heart rate in beats per minute")
+            }
+            profileRow("Treadmill Model") {
+                TextField("Model only", text: binding(.treadmill))
+                    .focused($focusedField, equals: .treadmill)
+                    .autocorrectionDisabled()
+                    .accessibilityLabel("Preferred treadmill model label")
+            }
+            if let error = parsedProfile.error ?? saveError {
+                Text(error).font(.footnote).foregroundStyle(RunLabTheme.critical)
+                if parsedProfile.error != nil {
+                    Button("Reset Fields") { edits.removeAll() }.disabled(isSaving)
+                } else {
+                    Button("Try Again") { saveProfile() }.disabled(isSaving)
+                    Button("Close Without Saving") {
+                        edits.removeAll()
+                        dismiss()
+                    }
+                    .disabled(isSaving)
+                }
+            }
+        }
+    }
 
     private var appleHealthSection: some View {
         Section {
-            LabeledContent("Access") {
-                Text(healthStatusLabel(appStore.healthAuthState))
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-            }
-
             LabeledContent("Last Sync") {
                 if let lastSync = appStore.lastHealthSyncAt {
                     Text(lastSync.formatted(date: .abbreviated, time: .shortened))
@@ -382,65 +322,28 @@ struct SettingsSheetView: View {
                 }
             }
 
-            Button {
-                Task {
-                    if appStore.healthAuthState == .notRequested {
-                        await appStore.requestHealthAccessAndSync()
-                    } else {
-                        await appStore.syncHealthKit(forceFullRefresh: false)
+            if healthAvailable {
+                Button {
+                    Task { await appStore.syncHealthKit(forceFullRefresh: false) }
+                } label: {
+                    HStack {
+                        Text("Sync Now")
+                        Spacer()
+                        if appStore.isSyncingHealth {
+                            ProgressView().controlSize(.small)
+                        } else {
+                            Image(systemName: "arrow.triangle.2.circlepath")
+                        }
                     }
                 }
-            } label: {
-                HStack {
-                    Text(appStore.healthAuthState == .notRequested ? "Request Read Access" : "Sync Now")
-                    Spacer()
-                    if appStore.isSyncingHealth {
-                        ProgressView()
-                            .controlSize(.small)
-                    } else {
-                        Image(systemName: "arrow.triangle.2.circlepath")
-                            .foregroundStyle(.secondary)
-                    }
-                }
+                .disabled(appStore.isSyncingHealth)
             }
-            .disabled(
-                appStore.isSyncingHealth ||
-                appStore.healthAuthState == .notAvailableOnDevice ||
-                appStore.isDemoMode
-            )
-
-            #if canImport(UIKit)
-            Button("Open iOS Settings") {
-                guard let url = URL(string: UIApplication.openSettingsURLString) else { return }
-                UIApplication.shared.open(url)
-            }
-            #endif
         } header: {
             Text("Apple Health")
         } footer: {
-            if appStore.isDemoMode {
-                Text("Exit Demo Mode to sync runs.")
-            } else if appStore.healthAuthState == .requested || appStore.healthAuthState == .failed {
-                Text("Manage access in Health → Sharing → Apps → RunLab.")
-            }
+            Text("Manage permissions in Health → Sharing → Apps → RunLab.")
         }
     }
-
-    // MARK: - 4. Demo Mode
-
-    private var demoModeSection: some View {
-        Section {
-            Toggle("Demo Mode", isOn: demoModeBinding)
-
-            if appStore.isDemoMode {
-                Button("Reset Demo Runs") {
-                    appStore.resetDemoData()
-                }
-            }
-        }
-    }
-
-    // MARK: - 5. Exports & Storage
 
     private var exportAndStorageSection: some View {
         Section {
@@ -450,14 +353,14 @@ struct SettingsSheetView: View {
             } label: {
                 Label("Export CSV", systemImage: "square.and.arrow.up")
             }
-            .disabled(appStore.activeSessions.isEmpty)
+            .disabled(appStore.realSessions.isEmpty)
 
             Button {
                 prepareAndShareBMEReport()
             } label: {
                 Label("Export Report", systemImage: "doc.richtext")
             }
-            .disabled(appStore.activeSessions.isEmpty)
+            .disabled(appStore.realSessions.isEmpty)
             #else
             if let item = exportItem {
                 ShareLink(item: item.url) {
@@ -469,13 +372,16 @@ struct SettingsSheetView: View {
                 } label: {
                     Label("Export CSV", systemImage: "square.and.arrow.up")
                 }
-                .disabled(appStore.activeSessions.isEmpty)
+                .disabled(appStore.realSessions.isEmpty)
             }
             #endif
 
             LabeledContent("Saved Runs") {
                 Text("\(appStore.storageSummary?.sessionCount ?? appStore.realSessions.count)")
                     .monospacedDigit()
+            }
+            if let bytes = appStore.storageSummary?.totalBytes {
+                LabeledContent("Storage", value: ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file))
             }
             if let count = appStore.storageSummary?.quarantineCount, count > 0 {
                 LabeledContent("Quarantined Files", value: "\(count)")
@@ -490,35 +396,6 @@ struct SettingsSheetView: View {
             .disabled(appStore.realSessions.isEmpty)
         } header: {
             Text("Exports & Storage")
-        }
-    }
-
-    private var introductionSection: some View {
-        Section {
-            Button {
-                focusedField = nil
-                isShowingOnboarding = true
-            } label: {
-                Label("Show Introduction", systemImage: "hand.wave")
-            }
-        }
-    }
-
-    // MARK: - Helpers
-
-    private func loadProfileFields(from profile: UserPhysiologyProfile) {
-        ageText = profile.ageYears.map(String.init) ?? ""
-        customMaxHRText = profile.customMaxHeartRateBPM.map { String(format: "%.0f", $0) } ?? ""
-        restingHRText = profile.restingHeartRateBPM.map { String(format: "%.0f", $0) } ?? ""
-        treadmillLabelText = profile.preferredTreadmillLabel ?? ""
-    }
-
-    private func healthStatusLabel(_ state: HealthAuthorizationState) -> String {
-        switch state {
-        case .notAvailableOnDevice: "Unavailable"
-        case .notRequested: "Not requested"
-        case .requested: "Requested"
-        case .failed: "Failed"
         }
     }
 
@@ -544,16 +421,16 @@ struct SettingsSheetView: View {
         do {
             cleanupLastExport()
             let markdown = reportExporter.generateMarkdownReport(
-                sessions: appStore.activeSessions,
+                sessions: appStore.realSessions,
                 analyses: appStore.analysisBySessionID,
                 agreement: appStore.deviceAgreementSummary,
                 vo2Max: appStore.longitudinalVO2Max,
                 units: appStore.preferences.units,
-                isDemo: appStore.isDemoMode
+                isDemo: false
             )
             let url = try reportExporter.exportReportToTemporaryFile(
                 markdown: markdown,
-                isDemo: appStore.isDemoMode
+                isDemo: false
             )
             lastExportURL = url
             exportItem = ExportFileItem(url: url)

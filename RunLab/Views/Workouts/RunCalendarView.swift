@@ -15,6 +15,7 @@ struct RunCalendarView<Row: View>: View {
             let runs = sessions.filter { $0.startDate >= interval.start && $0.startDate < interval.end }
             let dates = Dictionary(grouping: runs) { calendar.startOfDay(for: $0.startDate) }
             let day = selection.flatMap { dates[$0] == nil ? nil : $0 } ?? dates.keys.max()
+
             Section {
                 VStack(spacing: RunLabSpacing.md) {
                     HStack {
@@ -30,13 +31,32 @@ struct RunCalendarView<Row: View>: View {
                         monthButton(1)
                     }
                     grid(interval.start, dates: dates, selection: day)
+
+                    if runs.isEmpty {
+                        VStack(spacing: RunLabSpacing.sm) {
+                            Text("No runs this month")
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
+                            if !calendar.isDate(month, equalTo: .now, toGranularity: .month) {
+                                Button("Today") {
+                                    month = .now
+                                    selection = calendar.startOfDay(for: .now)
+                                }
+                                .buttonStyle(.bordered)
+                                .buttonBorderShape(.capsule)
+                                .controlSize(.small)
+                            }
+                        }
+                        .padding(.top, RunLabSpacing.xs)
+                    }
                 }
-                .padding(.vertical, RunLabSpacing.sm)
-                .padding(.horizontal, RunLabSpacing.sm)
+                .padding(RunLabSpacing.md)
+                .runLabSurface()
                 .listRowInsets(EdgeInsets())
-                .listRowBackground(RunLabTheme.surfacePrimary)
+                .listRowBackground(Color.clear)
                 .listRowSeparator(.hidden)
             }
+
             if let day, let selected = dates[day] {
                 Section {
                     ForEach(selected) { run in row(run) }
@@ -57,7 +77,7 @@ struct RunCalendarView<Row: View>: View {
             ForEach(0..<7, id: \.self) { index in
                 Text(calendar.veryShortStandaloneWeekdaySymbols[(calendar.firstWeekday - 1 + index) % 7])
                     .font(.caption2.weight(.semibold))
-                    .foregroundStyle(.tertiary)
+                    .foregroundStyle(.secondary)
                     .padding(.bottom, 4)
                     .accessibilityHidden(true)
             }
@@ -66,29 +86,39 @@ struct RunCalendarView<Row: View>: View {
                     let runs = dates[date] ?? []
                     let hasRuns = !runs.isEmpty
                     let isSelected = date == selection
+                    let isToday = calendar.isDateInToday(date)
+
                     Button { self.selection = date } label: {
-                        VStack(spacing: 3) {
+                        VStack(spacing: 2) {
                             Text("\(index + 1)")
-                                .font(.callout.weight(hasRuns ? .semibold : .regular))
+                                .font(.callout.weight(hasRuns || isToday ? .semibold : .regular))
                                 .foregroundStyle(
-                                    isSelected ? RunLabTheme.onTint : (hasRuns ? Color.primary : Color.secondary.opacity(0.45))
+                                    isSelected
+                                        ? RunLabTheme.onTint
+                                        : (hasRuns ? Color.primary : Color.secondary)
                                 )
                                 .lineLimit(1)
                                 .minimumScaleFactor(0.6)
+                                .frame(width: 32, height: 32)
+                                .background {
+                                    if isSelected {
+                                        Circle()
+                                            .fill(RunLabTheme.tint)
+                                    } else if isToday {
+                                        Circle()
+                                            .strokeBorder(RunLabTheme.tint, lineWidth: 1.5)
+                                    }
+                                }
                             Circle()
-                                .fill(hasRuns ? (isSelected ? RunLabTheme.onTint : RunLabTheme.tint) : Color.clear)
+                                .fill(hasRuns ? RunLabTheme.tint : Color.clear)
                                 .frame(width: 5, height: 5)
                         }
                         .frame(maxWidth: .infinity, minHeight: 44)
-                        .background(
-                            isSelected ? RunLabTheme.tint : Color.clear,
-                            in: RoundedRectangle(cornerRadius: RunLabRadius.compact, style: .continuous)
-                        )
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                     .disabled(!hasRuns)
-                    .accessibilityLabel("\(date.formatted(date: .complete, time: .omitted)), \(summary(runs))")
+                    .accessibilityLabel("\(date.formatted(date: .complete, time: .omitted))\(isToday ? ", today" : ""), \(summary(runs))")
                     .accessibilityAddTraits(isSelected ? .isSelected : [])
                 } else {
                     Color.clear.frame(height: 44)

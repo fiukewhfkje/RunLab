@@ -1,4 +1,3 @@
-import Charts
 import RunLabCore
 import SwiftUI
 
@@ -11,38 +10,66 @@ struct RacePredictionDetailSheet: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
-    private var maxConservativeMinutes: Double {
-        let maxSeconds = predictionSet.predictions.map(\.conservativeSeconds).max() ?? 3600
-        return max(10, maxSeconds / 60.0)
-    }
-
-    private var chartAccessibilitySummary: String {
-        let parts = predictionSet.predictions.map { prediction in
-            let predicted = RunLabFormatting.formatDuration(seconds: prediction.predictedSeconds)
-            let optimistic = RunLabFormatting.formatDuration(seconds: prediction.optimisticSeconds)
-            let conservative = RunLabFormatting.formatDuration(seconds: prediction.conservativeSeconds)
-            return "\(prediction.distance.displayName): predicted \(predicted), range \(optimistic) to \(conservative)"
-        }
-        return "Race finish time uncertainty bands. " + parts.joined(separator: ". ")
-    }
-
     var body: some View {
         NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: RunLabSpacing.lg) {
-                    uncertaintyChartCard
-                    anchorRun
+            List {
+                Section {
+                    ForEach(predictionSet.predictions) { prediction in
+                        predictionRangeRow(prediction)
+                    }
+                } header: {
+                    Text("Finish Time Range")
+                } footer: {
+                    if quality.showsWarningPill {
+                        Text(quality.displayLabel)
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    } else {
+                        Text("Optimistic to conservative estimate per distance.")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    }
                 }
-                .padding(.horizontal, RunLabSpacing.lg)
-                .padding(.vertical, RunLabSpacing.md)
+
+                Section("Based On") {
+                    VStack(alignment: .leading, spacing: RunLabSpacing.xs) {
+                        Text(predictionSet.anchorDescription)
+                            .font(.subheadline.weight(.medium))
+                            .foregroundStyle(.primary)
+                        Text(predictionSet.anchorDate.formatted(date: .abbreviated, time: .shortened))
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    .padding(.vertical, RunLabSpacing.xs)
+
+                    Button {
+                        onOpenAnchorSession(predictionSet.anchorSessionID)
+                    } label: {
+                        HStack {
+                            Text("Open Anchor Run")
+                                .font(.subheadline.weight(.medium))
+                            Spacer()
+                            Image(systemName: "chevron.right")
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(.tertiary)
+                                .accessibilityHidden(true)
+                        }
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
+                    }
+                    .tint(RunLabTheme.tint)
+                    .accessibilityHint("Opens the run recorded \(predictionSet.anchorDate.formatted(date: .abbreviated, time: .shortened)).")
+                }
             }
-            .background(RunLabTheme.canvasBackground.ignoresSafeArea())
+            #if os(iOS)
+            .listStyle(.insetGrouped)
+            #endif
             .navigationTitle("Race Estimates")
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
             #endif
             .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
+                ToolbarItem(placement: .confirmationAction) {
                     Button("Done") {
                         dismiss()
                     }
@@ -51,168 +78,89 @@ struct RacePredictionDetailSheet: View {
         }
     }
 
-    private var anchorRun: some View {
-        let date = predictionSet.anchorDate.formatted(date: .abbreviated, time: .shortened)
-
-        return Button {
-            onOpenAnchorSession(predictionSet.anchorSessionID)
-        } label: {
-            HStack {
-                Text("Open Anchor Run").font(.subheadline.weight(.medium))
-                Spacer()
-                Image(systemName: "chevron.right")
-                    .font(.caption.bold()).foregroundStyle(.secondary)
-                    .accessibilityHidden(true)
-            }
-            .frame(minHeight: 44)
-            .contentShape(Rectangle())
-        }
-        .accessibilityHint("Opens the run recorded \(date).")
-    }
-
-    private var uncertaintyChartCard: some View {
-        VStack(alignment: .leading, spacing: RunLabSpacing.md) {
-            Text("Finish Time Range")
-                .font(.headline)
-                .accessibilityAddTraits(.isHeader)
-            Chart(predictionSet.predictions) { prediction in
-                let label = prediction.distance.raceLabel
-                BarMark(
-                    x: .value("Distance", label),
-                    yStart: .value("Optimistic (min)", prediction.optimisticSeconds / 60.0),
-                    yEnd: .value("Conservative (min)", prediction.conservativeSeconds / 60.0),
-                    width: .ratio(0.36)
-                )
-                .foregroundStyle(RunLabTheme.speed.opacity(0.28))
-                .cornerRadius(6)
-
-                RectangleMark(
-                    x: .value("Distance", label),
-                    y: .value("Predicted (min)", prediction.predictedSeconds / 60.0),
-                    width: .ratio(0.44),
-                    height: .fixed(2.5)
-                )
-                .foregroundStyle(RunLabTheme.speed)
-
-                PointMark(
-                    x: .value("Distance", label),
-                    y: .value("Predicted (min)", prediction.predictedSeconds / 60.0)
-                )
-                .foregroundStyle(RunLabTheme.speed)
-                .symbolSize(64)
-            }
-            .chartYScale(domain: 0...(maxConservativeMinutes * 1.12))
-            .chartYAxisLabel("Minutes")
-            .chartYAxis {
-                AxisMarks(values: .automatic(desiredCount: 5)) { value in
-                    AxisGridLine()
-                    AxisTick()
-                    AxisValueLabel {
-                        if let mins = value.as(Double.self) {
-                            Text(String(format: "%.0f", mins))
-                                .font(.caption2.monospacedDigit())
-                        }
-                    }
-                }
-            }
-            .chartXAxis {
-                AxisMarks { _ in
-                    AxisValueLabel()
-                        .font(.caption.weight(.medium))
-                }
-            }
-            .frame(height: 230)
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(chartAccessibilitySummary)
-
-            HStack(spacing: RunLabSpacing.md) {
-                HStack(spacing: RunLabSpacing.xs) {
-                    RoundedRectangle(cornerRadius: 3, style: .continuous)
-                        .fill(RunLabTheme.speed.opacity(0.32))
-                        .frame(width: 14, height: 10)
-                    Text("Range")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-
-                HStack(spacing: RunLabSpacing.xs) {
-                    Circle()
-                        .fill(RunLabTheme.speed)
-                        .frame(width: 8, height: 8)
-                    Text("Estimate")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-            }
-            .accessibilityHidden(true)
-
-            Divider()
-
-            VStack(alignment: .leading, spacing: 0) {
-                ForEach(Array(predictionSet.predictions.enumerated()), id: \.element.id) { index, prediction in
-                    predictionBreakdownRow(prediction)
-                    if index < predictionSet.predictions.count - 1 {
-                        Divider()
-                            .padding(.vertical, RunLabSpacing.sm)
-                    }
-                }
-            }
-        }
-        .padding(RunLabSpacing.lg)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .runLabSurface()
-    }
-
-    private func predictionBreakdownRow(_ prediction: RacePrediction) -> some View {
+    private func predictionRangeRow(_ prediction: RacePrediction) -> some View {
         let predicted = RunLabFormatting.formatDuration(seconds: prediction.predictedSeconds)
         let optimistic = RunLabFormatting.formatDuration(seconds: prediction.optimisticSeconds)
         let conservative = RunLabFormatting.formatDuration(seconds: prediction.conservativeSeconds)
         let pace = RunLabFormatting.formatPace(metersPerSecond: prediction.predictedPaceMetersPerSecond, units: units)
+        let fraction = estimateFraction(for: prediction)
 
-        return Group {
-            if dynamicTypeSize >= .xxLarge {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(prediction.distance.displayName)
+        return VStack(alignment: .leading, spacing: RunLabSpacing.sm) {
+            if dynamicTypeSize.isAccessibilitySize {
+                VStack(alignment: .leading, spacing: RunLabSpacing.xs) {
+                    Text(prediction.distance.raceLabel)
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(.primary)
                     Text(predicted)
-                        .font(.headline.weight(.semibold).monospacedDigit())
+                        .font(.title3.bold().monospacedDigit())
                         .foregroundStyle(.primary)
-                    Text("\(optimistic)–\(conservative)")
-                        .font(.caption.monospacedDigit())
-                        .foregroundStyle(.secondary)
                     Text(pace)
                         .font(.caption.monospacedDigit())
                         .foregroundStyle(RunLabTheme.speed)
                 }
             } else {
                 HStack(alignment: .firstTextBaseline, spacing: RunLabSpacing.sm) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(prediction.distance.displayName)
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(.primary)
-                        Text("\(optimistic)–\(conservative)")
-                            .font(.caption.monospacedDigit())
-                            .foregroundStyle(.secondary)
-                    }
+                    Text(prediction.distance.raceLabel)
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(.primary)
 
                     Spacer(minLength: RunLabSpacing.xs)
 
-                    VStack(alignment: .trailing, spacing: 2) {
-                        Text(predicted)
-                            .font(.subheadline.weight(.semibold).monospacedDigit())
-                            .foregroundStyle(.primary)
-                        Text(pace)
-                            .font(.caption.monospacedDigit())
-                            .foregroundStyle(RunLabTheme.speed)
-                    }
+                    Text(predicted)
+                        .font(.headline.bold().monospacedDigit())
+                        .foregroundStyle(.primary)
+
+                    Text(pace)
+                        .font(.caption.monospacedDigit())
+                        .foregroundStyle(RunLabTheme.speed)
                 }
             }
+
+            GeometryReader { geometry in
+                let width = max(1, geometry.size.width)
+                let dotDiameter: CGFloat = 10
+                let usableWidth = max(1, width - dotDiameter)
+                let dotX = dotDiameter / 2 + fraction * usableWidth
+
+                ZStack(alignment: .leading) {
+                    Capsule(style: .continuous)
+                        .fill(RunLabTheme.speed.opacity(0.24))
+                        .frame(width: width, height: 6)
+
+                    Circle()
+                        .fill(RunLabTheme.speed)
+                        .frame(width: dotDiameter, height: dotDiameter)
+                        .overlay {
+                            Circle()
+                                .strokeBorder(RunLabTheme.surfacePrimary, lineWidth: 1.5)
+                        }
+                        .position(x: dotX, y: geometry.size.height / 2)
+                }
+            }
+            .frame(height: 14)
+            .accessibilityHidden(true)
+
+            HStack(spacing: RunLabSpacing.sm) {
+                Text(optimistic)
+                    .font(.caption.monospacedDigit())
+                    .foregroundStyle(.secondary)
+                Spacer(minLength: RunLabSpacing.xs)
+                Text(conservative)
+                    .font(.caption.monospacedDigit())
+                    .foregroundStyle(.secondary)
+            }
         }
+        .padding(.vertical, RunLabSpacing.xs)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(
-            "\(prediction.distance.displayName): predicted \(predicted), range \(optimistic) to \(conservative), pace \(pace)."
+            "\(prediction.distance.displayName): estimate \(predicted), pace \(pace), range \(optimistic) to \(conservative)."
         )
+    }
+
+    private func estimateFraction(for prediction: RacePrediction) -> Double {
+        let span = prediction.conservativeSeconds - prediction.optimisticSeconds
+        guard span > 0 else { return 0.5 }
+        return min(1, max(0, (prediction.predictedSeconds - prediction.optimisticSeconds) / span))
     }
 }
 

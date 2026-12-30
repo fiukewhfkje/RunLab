@@ -28,7 +28,6 @@ public actor HealthKitService: HealthKitServiceProtocol {
             .runningSpeed,
             .runningStrideLength,
             .runningGroundContactTime,
-            .runningVerticalOscillation,
             .vo2Max
         ]
         for identifier in quantityIdentifiers {
@@ -37,6 +36,23 @@ public actor HealthKitService: HealthKitServiceProtocol {
 
         types.insert(HKCharacteristicType(.dateOfBirth))
         return types
+    }
+
+    public enum AuthorizationPromptStatus: Sendable, Equatable {
+        case unavailable, shouldRequest, alreadyRequested, unknown
+    }
+
+    public func authorizationPromptStatus() async -> AuthorizationPromptStatus {
+        guard isHealthDataAvailable else { return .unavailable }
+        do {
+            switch try await healthStore.statusForAuthorizationRequest(toShare: [], read: Self.readObjectTypes) {
+            case .shouldRequest: return .shouldRequest
+            case .unnecessary: return .alreadyRequested
+            default: return .unknown
+            }
+        } catch {
+            return .unknown
+        }
     }
 
     public func requestReadAuthorization() async throws -> HealthAuthorizationState {

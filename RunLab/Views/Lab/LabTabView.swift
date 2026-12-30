@@ -28,13 +28,7 @@ struct LabTabView: View {
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: RunLabSpacing.lg) {
-                    DemoModeBanner(isDemoModeEnabled: appStore.isDemoMode) {
-                        Task {
-                            await appStore.toggleDemoMode(false)
-                        }
-                    }
-
+                VStack(alignment: .leading, spacing: RunLabSpacing.xl) {
                     Picker("Lab Section", selection: $selectedSection) {
                         ForEach(LabSection.allCases) { section in
                             Text(section.rawValue)
@@ -64,7 +58,7 @@ struct LabTabView: View {
                     .accessibilityLabel("Compare runs")
                     .accessibilityHint(
                         appStore.activeSessions.count < 2
-                            ? "Requires at least two recorded or demo runs."
+                            ? "Requires at least two recorded runs."
                             : "Opens side-by-side heart rate and metric comparison."
                     )
 
@@ -86,10 +80,10 @@ struct LabTabView: View {
         switch selectedSection {
         case .records:
             if appStore.activeSessions.isEmpty {
-                emptyState(
-                    title: "No PRs Yet",
+                ContentUnavailableView(
+                    "No PRs Yet",
                     systemImage: "stopwatch",
-                    description: "Log or sync an indoor run to unlock PRs."
+                    description: Text("Log or sync an indoor run to see your records.")
                 )
             } else {
                 PersonalRecordsSectionView(
@@ -99,10 +93,10 @@ struct LabTabView: View {
             }
         case .trends:
             if appStore.activeSessions.isEmpty {
-                emptyState(
-                    title: "No Trends Yet",
+                ContentUnavailableView(
+                    "No Trends Yet",
                     systemImage: "chart.xyaxis.line",
-                    description: "Add indoor runs to see trends."
+                    description: Text("Add indoor runs to see trends.")
                 )
             } else {
                 TrendsAndComparisonSectionView(
@@ -111,34 +105,7 @@ struct LabTabView: View {
                 )
             }
         case .agreement:
-            if appStore.activeSessions.isEmpty {
-                emptyState(
-                    title: "No Comparison Yet",
-                    systemImage: "arrow.left.and.right.square",
-                    description: "Match a Watch run with a treadmill run to compare distance."
-                )
-            } else {
-                DeviceAgreementSectionView(
-                    appStore: appStore,
-                    onSelectSession: onSelectSession
-                )
-            }
+            DeviceAgreementSectionView(appStore: appStore, onSelectSession: onSelectSession)
         }
-    }
-
-    private func emptyState(title: String, systemImage: String, description: String) -> some View {
-        RunLabEmptyStateView(
-            title: title,
-            systemImage: systemImage,
-            description: description,
-            onExploreDemoMode: {
-                Task {
-                    await appStore.toggleDemoMode(true)
-                }
-            }
-        )
-        .padding(.vertical, RunLabSpacing.xl)
-        .frame(maxWidth: .infinity)
-        .runLabSurface()
     }
 }

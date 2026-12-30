@@ -20,12 +20,17 @@ enum RunLabTheme {
 
     static let surfaceElevated = adaptiveColor(
         dark: rgb(0x1B, 0x21, 0x2E),
-        light: tertiarySystemGroupedBackground
+        light: secondarySystemGroupedBackground
+    )
+
+    static let surfaceInset = adaptiveColor(
+        dark: rgb(0x1B, 0x21, 0x2E),
+        light: rgb(0xEA, 0xEC, 0xF0)
     )
 
     static let hairlineBorder = adaptiveColor(
-        dark: rgba(1.0, 1.0, 1.0, 0.07),
-        light: rgba(0.0, 0.0, 0.0, 0.07)
+        dark: rgba(1.0, 1.0, 1.0, 0.06),
+        light: rgba(0.0, 0.0, 0.0, 0.06)
     )
 
     // MARK: - Single Committed App Tint
@@ -56,7 +61,7 @@ enum RunLabTheme {
 
     static let incline = adaptiveColor(
         dark: rgb(0xF5, 0x9E, 0x0B),
-        light: rgb(0x92, 0x40, 0x0E)
+        light: rgb(0xC2, 0x41, 0x0C)
     )
 
     static let vo2 = adaptiveColor(
@@ -71,7 +76,7 @@ enum RunLabTheme {
 
     static let warning = adaptiveColor(
         dark: rgb(0xFB, 0xBF, 0x24),
-        light: rgb(0x92, 0x40, 0x0E)
+        light: rgb(0xB4, 0x53, 0x09)
     )
 
     static let critical = adaptiveColor(
@@ -103,13 +108,6 @@ enum RunLabTheme {
 
     static let provenanceExperimental = vo2
 
-    // MARK: - Banner Fills
-
-    static let demoBannerBackground = adaptiveColor(
-        dark: rgba(251.0 / 255.0, 191.0 / 255.0, 36.0 / 255.0, 0.12),
-        light: rgba(146.0 / 255.0, 64.0 / 255.0, 14.0 / 255.0, 0.08)
-    )
-
     // MARK: - Color Construction
 
     #if canImport(UIKit)
@@ -117,7 +115,6 @@ enum RunLabTheme {
 
     private static var systemGroupedBackground: PlatformColor { .systemGroupedBackground }
     private static var secondarySystemGroupedBackground: PlatformColor { .secondarySystemGroupedBackground }
-    private static var tertiarySystemGroupedBackground: PlatformColor { .tertiarySystemGroupedBackground }
 
     private static func rgb(_ red: UInt8, _ green: UInt8, _ blue: UInt8) -> PlatformColor {
         UIColor(
@@ -140,7 +137,6 @@ enum RunLabTheme {
     #else
     private static var systemGroupedBackground: Color { Color(white: 0.95) }
     private static var secondarySystemGroupedBackground: Color { .white }
-    private static var tertiarySystemGroupedBackground: Color { Color(white: 0.98) }
 
     private static func rgb(_ red: UInt8, _ green: UInt8, _ blue: UInt8) -> Color {
         Color(
@@ -209,9 +205,9 @@ extension MeasurementProvenance {
 extension QualityFlag {
     var showsWarningPill: Bool {
         switch self {
-        case .exploratoryTeen, .partial, .gap, .syntheticDemo:
+        case .exploratoryTeen, .partial, .gap:
             true
-        case .good, .interpolated, .stale, .ambiguous, .insufficientData:
+        case .good, .syntheticDemo, .interpolated, .stale, .ambiguous, .insufficientData:
             false
         }
     }
@@ -243,13 +239,18 @@ extension QualityFlag {
 }
 
 private struct RunLabSurfaceModifier: ViewModifier {
+    @Environment(\.colorScheme) private var colorScheme
     let elevated: Bool
     let cornerRadius: CGFloat
 
     func body(content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
         content
-            .background(elevated ? RunLabTheme.surfaceElevated : RunLabTheme.surfacePrimary, in: shape)
+            .background {
+                shape.fill(elevated ? RunLabTheme.surfaceElevated : RunLabTheme.surfacePrimary)
+                    .shadow(color: elevated && colorScheme == .light ? Color.black.opacity(0.06) : .clear,
+                            radius: 10, y: 3)
+            }
             .overlay {
                 shape.strokeBorder(RunLabTheme.hairlineBorder, lineWidth: 1)
             }

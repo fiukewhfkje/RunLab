@@ -31,19 +31,10 @@ struct FlatEquivalentDeltaBanner: View {
     }
 
     private var deltaText: String {
-        if abs(result.timeDeltaSeconds) < 0.5 {
-            return "0:00"
-        }
-        return RunLabFormatting.formatSignedDurationDelta(seconds: result.timeDeltaSeconds)
-    }
-
-    private var deltaCaption: String {
-        if result.timeDeltaSeconds <= -0.5 {
-            return "faster flat"
-        } else if result.timeDeltaSeconds >= 0.5 {
-            return "slower flat"
-        }
-        return "flat"
+        let delta = result.timeDeltaSeconds
+        guard abs(delta) >= 0.5 else { return "Flat run" }
+        let duration = RunLabFormatting.formatDuration(seconds: abs(delta))
+        return delta < 0 ? "\(duration) faster on flat ground" : "\(duration) slower on flat ground"
     }
 
     private var deltaColor: Color {
@@ -79,7 +70,7 @@ struct FlatEquivalentDeltaBanner: View {
             "Flat-Equivalent Time comparison",
             "Actual time \(actualTimeText) over \(distanceText) at \(averageGradeText) average grade",
             "Estimated flat-equivalent time \(flatTimeText) at \(flatPaceText)",
-            "Delta \(deltaText), \(deltaCaption)",
+            deltaText,
             "Equivalent elevation gain \(elevationText)",
             "Source: \(MeasurementProvenance.experimentalEstimate.displayName)"
         ]
@@ -123,6 +114,8 @@ struct FlatEquivalentDeltaBanner: View {
                 }
             }
 
+            Divider()
+
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: RunLabSpacing.sm) {
                     summary
@@ -133,6 +126,11 @@ struct FlatEquivalentDeltaBanner: View {
                     summary
                     climb
                 }
+            }
+            if quality.showsWarningPill {
+                Label(quality.displayLabel, systemImage: quality.warningSymbolName)
+                    .font(.caption)
+                    .foregroundStyle(quality.warningTint)
             }
         }
         .padding(RunLabSpacing.md)
@@ -145,7 +143,7 @@ struct FlatEquivalentDeltaBanner: View {
     }
 
     private var flatColumn: some View {
-        time("Flat-Equiv.", duration: flatTimeText)
+        time("Estimated flat", duration: flatTimeText)
     }
 
     private func time(_ title: String, duration: String) -> some View {
@@ -155,15 +153,10 @@ struct FlatEquivalentDeltaBanner: View {
         }
     }
 
-    @ViewBuilder
     private var summary: some View {
         Text(deltaText)
             .font(.footnote.bold().monospacedDigit())
             .foregroundStyle(deltaColor)
-            .padding(.horizontal, RunLabSpacing.sm)
-            .padding(.vertical, 3)
-            .background(deltaColor.opacity(0.10), in: Capsule())
-        Text(deltaCaption).font(.footnote).foregroundStyle(.secondary)
     }
 
     private var climb: some View {

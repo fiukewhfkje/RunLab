@@ -5,18 +5,62 @@ struct RootTabView: View {
     @Bindable var appStore: RunLabAppStore
     @Bindable var captureVM: TreadmillCaptureViewModel
 
+    let healthService: HealthKitService
+    let localStore: LocalSessionStore
+
+    private enum LaunchStage {
+        case loading, needsHealthAccess, ready
+    }
+
     private enum RootTab: Hashable {
         case overview, workouts, capture, lab
     }
 
-    @AppStorage("runlab.hasSeenOnboarding") private var hasSeenOnboarding: Bool = false
+    @State private var launchStage: LaunchStage = .loading
     @State private var selectedTab: RootTab = .overview
     @State private var selectedWorkoutID: UUID?
     @State private var showingSettings: Bool = false
     @State private var showingManualEntry: Bool = false
-    @State private var showingOnboarding: Bool = false
 
     var body: some View {
+        Group {
+            switch launchStage {
+            case .loading:
+                ZStack {
+                    RunLabTheme.canvasBackground.ignoresSafeArea()
+                    ProgressView()
+                }
+            case .needsHealthAccess:
+                OnboardingSheetView(healthService: healthService, onAuthorized: openAndSync)
+            case .ready:
+                tabs
+            }
+        }
+        .tint(RunLabTheme.tint)
+        .preferredColorScheme(appStore.preferences.appearance.preferredColorScheme)
+        .task {
+            guard launchStage == .loading else { return }
+            await appStore.bootstrap()
+            if appStore.isDemoMode {
+                await appStore.toggleDemoMode(false)
+            }
+            switch await healthService.authorizationPromptStatus() {
+            case .shouldRequest, .unknown:
+                launchStage = .needsHealthAccess
+            case .alreadyRequested:
+                openAndSync()
+            case .unavailable:
+                launchStage = .ready
+            }
+        }
+    }
+
+    private func openAndSync() {
+        launchStage = .ready
+        Task { await appStore.syncHealthKit(forceFullRefresh: false) }
+    }
+
+    private var tabs: some View {
         TabView(selection: $selectedTab) {
             OverviewTabView(
                 appStore: appStore,
@@ -56,26 +100,16 @@ struct RootTabView: View {
             .tabItem { Label("Lab", systemImage: "waveform.path.ecg") }
             .tag(RootTab.lab)
         }
-        .sheet(isPresented: $showingSettings) { SettingsSheetView(appStore: appStore) }
+        .sheet(isPresented: $showingSettings) {
+            SettingsSheetView(
+                appStore: appStore,
+                localStore: localStore,
+                healthAvailable: healthService.isHealthDataAvailable
+            )
+        }
         .sheet(isPresented: $showingManualEntry) {
             ManualConsoleEntrySheet(appStore: appStore, existingSessionID: nil)
         }
-        .sheet(isPresented: $showingOnboarding, onDismiss: {
-            hasSeenOnboarding = true
-        }) {
-            OnboardingSheetView(appStore: appStore) {
-                hasSeenOnboarding = true
-                showingOnboarding = false
-            }
-        }
-        .onChange(of: appStore.hasLoaded) {
-            if appStore.hasLoaded && !hasSeenOnboarding && appStore.realSessions.isEmpty && !appStore.isDemoMode {
-                showingOnboarding = true
-            }
-        }
-        .onChange(of: appStore.isDemoMode) { selectedWorkoutID = nil }
-        .tint(RunLabTheme.tint)
-        .preferredColorScheme(appStore.preferences.appearance.preferredColorScheme)
     }
 
     private func selectSession(_ id: UUID) {

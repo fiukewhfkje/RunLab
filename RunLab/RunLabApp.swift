@@ -6,24 +6,27 @@ import SwiftUI
 struct RunLabApp: App {
     @State private var appStore: RunLabAppStore
     @State private var captureVM: TreadmillCaptureViewModel
-    @State private var started = false
+    private let healthService: HealthKitService
+    private let localStore: LocalSessionStore
 
     init() {
+        healthService = HealthKitService()
+        localStore = LocalSessionStore()
         _appStore = State(initialValue: RunLabAppStore(
-            store: LocalSessionStore(),
-            healthService: HealthKitService()
+            store: localStore,
+            healthService: healthService
         ))
         _captureVM = State(initialValue: TreadmillCaptureViewModel(liveClient: FTMSTreadmillManager()))
     }
 
     var body: some Scene {
         WindowGroup {
-            RootTabView(appStore: appStore, captureVM: captureVM)
-                .task {
-                    guard !started else { return }
-                    started = true
-                    await appStore.bootstrap()
-                }
+            RootTabView(
+                appStore: appStore,
+                captureVM: captureVM,
+                healthService: healthService,
+                localStore: localStore
+            )
         }
     }
 }

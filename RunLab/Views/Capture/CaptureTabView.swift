@@ -1,6 +1,10 @@
 import RunLabCore
 import SwiftUI
 
+#if canImport(UIKit)
+import UIKit
+#endif
+
 extension BLEConnectionState {
     var hasActivePeripheral: Bool {
         switch self {
@@ -11,11 +15,11 @@ extension BLEConnectionState {
 
     var captureStatus: String {
         switch self {
-        case .idle: "Idle"
-        case .scanning: "Scanning"
-        case .connecting: "Connecting"
+        case .idle: "Ready to Scan"
+        case .scanning: "Scanning…"
+        case .connecting: "Connecting…"
         case .connected: "Connected"
-        case .reconnecting: "Reconnecting"
+        case .reconnecting: "Reconnecting…"
         case .poweredOff: "Bluetooth Off"
         case .unauthorized: "Permission Needed"
         case .unsupported: "Bluetooth Unavailable"
@@ -33,207 +37,538 @@ struct CaptureTabView: View {
 
     @Environment(\.dynamicTypeSize) private var typeSize
     @State private var showingProbe = false
+    @State private var showingEndConfirmation = false
     @State private var saving = false
     @State private var pendingRecord: TreadmillSessionRecord?
     @State private var saveError: String?
 
     private var units: UnitPreference { appStore.preferences.units }
     private var state: BLEConnectionState { captureVM.connectionState }
+    private var showLiveTelemetry: Bool { captureVM.isConnected || captureVM.isRecording }
+
+    private var canScan: Bool {
+        switch state {
+        case .poweredOff, .unauthorized, .unsupported: false
+        default: true
+        }
+    }
+
+    private var showsBottomControlsBar: Bool {
+        saving || pendingRecord != nil || (!captureVM.isReplayMode && showLiveTelemetry)
+    }
 
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: RunLabSpacing.lg) {
-                    DemoModeBanner(isDemoModeEnabled: appStore.isDemoMode) {
-                        Task { await appStore.toggleDemoMode(false) }
-                    }
-                    connectionPanel
-                    telemetry
-                    recordingControls
-                    if !state.hasActivePeripheral && state != .scanning && !captureVM.isRecording
-                        && !captureVM.isReplayMode && pendingRecord == nil {
-                        Button("Log Manually", action: onOpenManualEntry)
-                            .font(.subheadline)
-                            .frame(maxWidth: .infinity, minHeight: 44)
+                VStack(alignment: .leading, spacing: RunLabSpacing.xl) {
+                    if showLiveTelemetry {
+                        connectedHeaderBar
+                        liveTelemetryView
+                    } else {
+                        scannerCard
                     }
                 }
-                .padding(RunLabSpacing.lg)
+                .padding(.horizontal, RunLabSpacing.lg)
+                .padding(.top, RunLabSpacing.sm)
+                .padding(.bottom, RunLabSpacing.xxl)
             }
             .background(RunLabTheme.canvasBackground.ignoresSafeArea())
+            .safeAreaInset(edge: .bottom) {
+                if showsBottomControlsBar {
+                    bottomControlsBar
+                }
+            }
             .navigationTitle("Capture")
+            #if os(iOS)
             .navigationBarTitleDisplayMode(.large)
+            #endif
             .toolbar {
                 ToolbarItemGroup(placement: .topBarTrailing) {
-                    Button("BLE Probe", systemImage: "antenna.radiowaves.left.and.right") { showingProbe = true }
+                    Menu {
+                        Button(action: onOpenManualEntry) {
+                            Label("Log Manually", systemImage: "pencil.line")
+                        }
+                        Button {
+                            showingProbe = true
+                        } label: {
+                            Label("BLE Probe", systemImage: "antenna.radiowaves.left.and.right")
+                        }
                         .disabled(saving || pendingRecord != nil)
-                    Button("Manual Log", systemImage: "square.and.pencil", action: onOpenManualEntry)
-                    Button("Settings", systemImage: "gearshape", action: onOpenSettings)
+                    } label: {
+                        Image(systemName: "ellipsis.circle")
+                    }
+                    .accessibilityLabel("More capture options")
+
+                    Button(action: onOpenSettings) {
+                        Image(systemName: "gearshape")
+                    }
+                    .accessibilityLabel("Settings")
                 }
             }
             .sheet(isPresented: $showingProbe) {
                 BLEProbeSheet(captureVM: captureVM, units: units)
             }
+            .confirmationDialog(
+                "End Treadmill Run?",
+                isPresented: $showingEndConfirmation,
+                titleVisibility: .visible
+            ) {
+                Button("End & Save", role: .destructive) {
+                    Task {
+                        guard let record = await captureVM.stopAndFinalize(), record.captureMode == .ftmsLive else {
+                            return
+                        }
+                        await save(record)
+                    }
+                }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text("Stops recording and saves this session to RunLab.")
+            }
+            .onAppear {
+                updateIdleTimer()
+            }
+            .onChange(of: captureVM.isConnected) {
+                updateIdleTimer()
+            }
+            .onChange(of: captureVM.isRecording) {
+                updateIdleTimer()
+            }
+            .onDisappear {
+                setIdleTimerDisabled(false)
+            }
         }
     }
 
-    private var rowLayout: AnyLayout {
-        typeSize >= .xxLarge ? AnyLayout(VStackLayout(alignment: .leading)) : AnyLayout(HStackLayout())
-    }
+    // MARK: - Disconnected / Scanner State
 
-    private var connectionPanel: some View {
-        VStack(alignment: .leading, spacing: RunLabSpacing.sm) {
+    private var scannerCard: some View {
+        VStack(alignment: .leading, spacing: RunLabSpacing.md) {
             rowLayout {
-                VStack(alignment: .leading, spacing: RunLabSpacing.xs) {
-                    Text(captureVM.isReplayMode ? captureVM.selectedReplayScenario.displayName
-                         : captureVM.connectedDeviceName ?? "Treadmill")
-                        .font(.headline)
-                    HStack(spacing: RunLabSpacing.xs) {
-                        Circle()
-                            .fill(captureVM.isSignalStale ? RunLabTheme.warning :
-                                    captureVM.isConnected ? RunLabTheme.positiveDelta : Color.secondary)
-                            .frame(width: 8, height: 8)
-                            .accessibilityHidden(true)
-                        Text(captureVM.isReplayMode ? "Synthetic Replay" : state.captureStatus)
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
+                HStack(spacing: RunLabSpacing.sm) {
+                    statusDot
+
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(captureVM.isReplayMode
+                             ? captureVM.selectedReplayScenario.displayName
+                             : (captureVM.connectedDeviceName ?? "Treadmill"))
+                            .font(.headline)
+                            .foregroundStyle(.primary)
+
+                        HStack(spacing: RunLabSpacing.xs) {
+                            Text(captureVM.isReplayMode ? "Synthetic Replay" : state.captureStatus)
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
+
+                            if state == .scanning || isConnecting {
+                                ProgressView()
+                                    .controlSize(.small)
+                                    .accessibilityHidden(true)
+                            }
+                        }
                     }
-                    .accessibilityElement(children: .combine)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityElement(children: .combine)
+
                 if captureVM.isReplayMode {
-                    Button("Stop Replay") { Task { await captureVM.stopReplay() } }
-                        .buttonStyle(.bordered)
-                } else if !captureVM.isRecording {
-                    if state.hasActivePeripheral {
-                        Button("Disconnect") { Task { await captureVM.disconnect() } }
-                            .buttonStyle(.bordered)
-                    } else if state == .scanning {
-                        Button("Stop Scan") { Task { await captureVM.stopScanning() } }
-                            .buttonStyle(.bordered)
-                    } else {
-                        Button("Scan") { Task { await captureVM.startScanning() } }
-                            .buttonStyle(.borderedProminent)
-                            .foregroundStyle(RunLabTheme.onTint)
-                            .tint(RunLabTheme.tint)
+                    Button("Stop Replay") {
+                        Task { await captureVM.stopReplay() }
+                    }
+                    .buttonStyle(RunLabSecondaryButtonStyle())
+                } else if state.hasActivePeripheral {
+                    Button("Disconnect") {
+                        Task { await captureVM.disconnect() }
+                    }
+                    .buttonStyle(RunLabSecondaryButtonStyle())
+                } else if state == .scanning {
+                    Button("Stop Scan") {
+                        Task { await captureVM.stopScanning() }
+                    }
+                    .buttonStyle(RunLabSecondaryButtonStyle())
+                } else if canScan {
+                    Button("Scan") {
+                        Task { await captureVM.startScanning() }
+                    }
+                    .buttonStyle(RunLabPrimaryButtonStyle())
+                }
+            }
+
+            if let btMessage = bluetoothStateMessage {
+                Text(btMessage)
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+
+                if state == .unauthorized {
+                    Button("Open Settings", action: openSystemSettings)
+                        .buttonStyle(RunLabSecondaryButtonStyle())
+                }
+            }
+
+            if !captureVM.isReplayMode && !state.hasActivePeripheral && canScan {
+                Divider()
+
+                if captureVM.discoveredDevices.isEmpty {
+                    Text(state == .scanning
+                         ? "Looking for nearby Bluetooth treadmills…"
+                         : "Tap Scan to find a Bluetooth FTMS treadmill nearby.")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                } else {
+                    VStack(spacing: 0) {
+                        ForEach(Array(captureVM.discoveredDevices.enumerated()), id: \.element.id) { index, device in
+                            discoveredDeviceRow(device)
+                            if index < captureVM.discoveredDevices.count - 1 {
+                                Divider()
+                            }
+                        }
                     }
                 }
-            }
-            .controlSize(.large)
-            if captureVM.isSignalStale {
-                Label("Stale signal · Last readings", systemImage: "exclamationmark.triangle")
-                    .font(.footnote).foregroundStyle(RunLabTheme.warning)
-            }
-            if !captureVM.isReplayMode {
-                if case .disconnected(let reason?) = state {
-                    Text(reason).font(.footnote).foregroundStyle(.secondary)
-                }
-                if !state.hasActivePeripheral && !captureVM.isRecording {
-                    discovery
-                }
-            }
-        }
-        .padding(RunLabSpacing.md)
-        .runLabSurface()
-    }
 
-    @ViewBuilder private var discovery: some View {
-        Toggle("Include all Bluetooth devices", isOn: $captureVM.includeAllBluetoothDevices)
-            .font(.subheadline)
-            .frame(minHeight: 44)
-            .onChange(of: captureVM.includeAllBluetoothDevices) {
-                if state == .scanning { Task { await captureVM.startScanning() } }
-            }
-        ForEach(captureVM.discoveredDevices) { device in
-            Divider()
-            rowLayout {
-                VStack(alignment: .leading, spacing: RunLabSpacing.xs) {
-                    Text(device.name).font(.headline)
-                    Text("\(device.rssi) dBm\(device.advertisesFTMS ? " · FTMS" : "")")
-                        .font(.footnote.monospacedDigit()).foregroundStyle(.secondary)
-                        .accessibilityLabel("Signal strength, \(device.rssi) decibel milliwatts\(device.advertisesFTMS ? ", FTMS" : "")")
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                Button("Connect") { Task { await captureVM.connect(to: device) } }
-                    .buttonStyle(.bordered).controlSize(.large)
-                    .accessibilityLabel("Connect to \(device.name)")
-            }
-        }
-    }
+                Divider()
 
-    private var telemetry: some View {
-        let visible = captureVM.isConnected || captureVM.isRecording
-        let speed = visible ? captureVM.latestSpeedMetersPerSecond : nil
-        let incline = visible ? captureVM.latestInclinePercent : nil
-        let distance = visible ? captureVM.cumulativeDistanceMeters : nil
-        let columns = Array(repeating: GridItem(.flexible(), spacing: RunLabSpacing.md, alignment: .topLeading),
-                            count: typeSize >= .xxLarge ? 1 : 2)
-        return VStack(spacing: RunLabSpacing.xl) {
-            LazyVGrid(columns: columns, spacing: RunLabSpacing.xl) {
-                reading("Speed", speed.map { RunLabFormatting.formatSpeed(metersPerSecond: $0, units: units) } ?? "—", color: RunLabTheme.speed)
-                reading("Pace", speed.map { RunLabFormatting.formatPace(metersPerSecond: $0, units: units) } ?? "—")
-                reading("Incline", incline.map { RunLabFormatting.formatGrade(percent: $0) } ?? "—", color: RunLabTheme.incline)
-                reading("Distance", distance.map { RunLabFormatting.formatDistance(meters: $0, units: units) } ?? "—")
-                    .accessibilityHint(distance != nil && captureVM.distanceProvenance == .derived ? "From speed" : "")
+                Toggle("Include all Bluetooth devices", isOn: $captureVM.includeAllBluetoothDevices)
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .frame(minHeight: 44)
+                    .onChange(of: captureVM.includeAllBluetoothDevices) {
+                        if state == .scanning {
+                            Task { await captureVM.startScanning() }
+                        }
+                    }
             }
-            reading("Time", visible ? RunLabFormatting.formatDuration(seconds: captureVM.elapsedSeconds) : "—")
         }
         .padding(RunLabSpacing.lg)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .runLabSurface()
+    }
+
+    private func discoveredDeviceRow(_ device: DiscoveredTreadmill) -> some View {
+        let signal = SignalStrength(rssi: device.rssi)
+
+        return rowLayout {
+            VStack(alignment: .leading, spacing: RunLabSpacing.xs) {
+                Text(device.name)
+                    .font(.headline)
+                    .foregroundStyle(.primary)
+
+                HStack(spacing: RunLabSpacing.sm) {
+                    signalBars(for: signal)
+                    Text(device.advertisesFTMS ? "\(signal.label) · FTMS" : signal.label)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("Signal \(signal.label)\(device.advertisesFTMS ? ", FTMS treadmill" : "")")
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+
+            Button("Connect") {
+                Task { await captureVM.connect(to: device) }
+            }
+            .buttonStyle(RunLabSecondaryButtonStyle())
+            .accessibilityLabel("Connect to \(device.name)")
+        }
+        .padding(.vertical, RunLabSpacing.sm)
+    }
+
+    // MARK: - Connected / Recording State
+
+    private var connectedHeaderBar: some View {
+        VStack(alignment: .leading, spacing: RunLabSpacing.sm) {
+            rowLayout {
+                HStack(spacing: RunLabSpacing.sm) {
+                    statusDot
+
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(captureVM.isReplayMode
+                             ? captureVM.selectedReplayScenario.displayName
+                             : (captureVM.connectedDeviceName ?? "Treadmill"))
+                            .font(.headline)
+                            .foregroundStyle(.primary)
+
+                        Text(activeStatusText)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityElement(children: .combine)
+
+                if captureVM.isReplayMode {
+                    Button("Stop Replay") {
+                        Task { await captureVM.stopReplay() }
+                    }
+                    .buttonStyle(RunLabSecondaryButtonStyle())
+                } else if !captureVM.isRecording {
+                    Button("Disconnect") {
+                        Task { await captureVM.disconnect() }
+                    }
+                    .buttonStyle(RunLabSecondaryButtonStyle())
+                }
+            }
+
+            if captureVM.isSignalStale {
+                Label("Stale signal · Showing last readings", systemImage: "exclamationmark.triangle")
+                    .font(.footnote)
+                    .foregroundStyle(RunLabTheme.warning)
+            }
+        }
+        .padding(.horizontal, RunLabSpacing.lg)
+        .padding(.vertical, RunLabSpacing.md)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .runLabSurface()
+    }
+
+    private var liveTelemetryView: some View {
+        let speed = captureVM.latestSpeedMetersPerSecond
+        let incline = captureVM.latestInclinePercent
+        let distance = captureVM.cumulativeDistanceMeters
+        let isDerivedDistance = distance != nil && captureVM.distanceProvenance == .derived
+        let columns = Array(
+            repeating: GridItem(.flexible(), spacing: RunLabSpacing.md, alignment: .topLeading),
+            count: typeSize.isAccessibilitySize ? 1 : 2
+        )
+
+        return VStack(spacing: RunLabSpacing.xl) {
+            VStack(spacing: RunLabSpacing.xs) {
+                Text("Elapsed Time")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+
+                Text(RunLabFormatting.formatDuration(seconds: captureVM.elapsedSeconds))
+                    .font(.largeTitle.bold().monospacedDigit())
+                    .foregroundStyle(.primary)
+                    .lineLimit(typeSize.isAccessibilitySize ? nil : 1)
+                    .minimumScaleFactor(0.75)
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, RunLabSpacing.sm)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Elapsed Time")
+            .accessibilityValue(RunLabFormatting.formatDuration(seconds: captureVM.elapsedSeconds))
+
+            Divider()
+
+            LazyVGrid(columns: columns, spacing: RunLabSpacing.xl) {
+                reading(
+                    "Speed",
+                    speed.map { RunLabFormatting.formatSpeed(metersPerSecond: $0, units: units) } ?? "—",
+                    color: RunLabTheme.speed
+                )
+                reading(
+                    "Pace",
+                    speed.map { RunLabFormatting.formatPace(metersPerSecond: $0, units: units) } ?? "—"
+                )
+                reading(
+                    "Incline",
+                    incline.map { RunLabFormatting.formatGrade(percent: $0) } ?? "—",
+                    color: RunLabTheme.incline
+                )
+                reading(
+                    "Distance",
+                    distance.map { RunLabFormatting.formatDistance(meters: $0, units: units) } ?? "—",
+                    caption: isDerivedDistance ? "From speed" : nil
+                )
+            }
+        }
+        .padding(RunLabSpacing.lg)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .runLabSurface(elevated: true)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Live Telemetry")
     }
 
-    private func reading(_ name: String, _ value: String, color: Color = .primary) -> some View {
+    private func reading(
+        _ name: String,
+        _ value: String,
+        color: Color = .primary,
+        caption: String? = nil
+    ) -> some View {
         VStack(alignment: .leading, spacing: RunLabSpacing.xs) {
-            Text(name).font(.subheadline).foregroundStyle(.secondary)
-            Text(value).font(.title.bold().monospacedDigit())
+            Text(name)
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+
+            Text(value)
+                .font(.title.bold().monospacedDigit())
                 .foregroundStyle(value == "—" ? Color.secondary : color)
                 .lineLimit(typeSize.isAccessibilitySize ? nil : 1)
                 .minimumScaleFactor(0.75)
+
+            if let caption {
+                Text(caption)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(name)
-        .accessibilityValue(value == "—" ? "Unavailable" : value)
+        .accessibilityValue(
+            value == "—"
+                ? "Unavailable"
+                : (caption.map { "\(value), \($0)" } ?? value)
+        )
     }
 
-    @ViewBuilder private var recordingControls: some View {
-        if saving {
-            ProgressView("Saving recording…")
-        } else if let pendingRecord {
-            SyncStatusBanner(tone: .error, message: "Recording hasn’t been saved", detail: saveError,
-                             actionTitle: "Retry Save", action: { Task { await save(pendingRecord) } })
-        } else if !captureVM.isReplayMode {
-            if captureVM.isRecording {
-                Button {
-                    if captureVM.isPaused { captureVM.resumeRecording() } else { captureVM.pauseRecording() }
-                } label: {
-                    Label(captureVM.isPaused ? "Resume" : "Pause", systemImage: captureVM.isPaused ? "play.fill" : "pause.fill")
-                        .frame(maxWidth: .infinity)
-                }
-                .buttonStyle(RunLabSecondaryButtonStyle())
-                Button {
-                    Task {
-                        guard let record = await captureVM.stopAndFinalize(), record.captureMode == .ftmsLive else { return }
-                        await save(record)
+    // MARK: - Bottom Controls Bar
+
+    private var bottomControlsBar: some View {
+        VStack(spacing: 0) {
+            Divider()
+
+            VStack(spacing: RunLabSpacing.sm) {
+                if saving {
+                    ProgressView("Saving recording…")
+                        .frame(maxWidth: .infinity, minHeight: 48)
+                } else if let pendingRecord {
+                    SyncStatusBanner(
+                        tone: .error,
+                        message: "Recording hasn’t been saved",
+                        detail: saveError,
+                        actionTitle: "Retry Save",
+                        action: { Task { await save(pendingRecord) } }
+                    )
+                } else if captureVM.isRecording {
+                    if captureVM.isPaused {
+                        controlsLayout {
+                            Button {
+                                captureVM.resumeRecording()
+                            } label: {
+                                Label("Resume", systemImage: "play.fill")
+                                    .frame(maxWidth: .infinity)
+                            }
+                            .buttonStyle(RunLabPrimaryButtonStyle())
+
+                            Button(role: .destructive) {
+                                showingEndConfirmation = true
+                            } label: {
+                                Label("End & Save", systemImage: "stop.fill")
+                                    .foregroundStyle(RunLabTheme.critical)
+                                    .frame(maxWidth: .infinity)
+                            }
+                            .buttonStyle(RunLabSecondaryButtonStyle())
+                        }
+                    } else {
+                        controlsLayout {
+                            Button {
+                                captureVM.pauseRecording()
+                            } label: {
+                                Label("Pause", systemImage: "pause.fill")
+                                    .frame(maxWidth: .infinity)
+                            }
+                            .buttonStyle(RunLabPrimaryButtonStyle())
+
+                            Button {
+                                showingEndConfirmation = true
+                            } label: {
+                                Label("End", systemImage: "stop.fill")
+                                    .frame(maxWidth: .infinity)
+                            }
+                            .buttonStyle(RunLabSecondaryButtonStyle())
+                        }
                     }
-                } label: {
-                    Label("Stop & Save", systemImage: "stop.fill").frame(maxWidth: .infinity)
-                }
-                .buttonStyle(RunLabPrimaryButtonStyle())
-            } else if captureVM.isConnected {
-                Button {
-                    captureVM.startRecording()
-                } label: {
-                    Label("Start Recording", systemImage: "record.circle").frame(maxWidth: .infinity)
-                }
-                .buttonStyle(RunLabPrimaryButtonStyle())
-                .disabled(appStore.isDemoMode || captureVM.isSignalStale)
-                if appStore.isDemoMode {
-                    Text("Exit Demo Mode to record.").font(.footnote)
+                } else if captureVM.isConnected {
+                    Button {
+                        captureVM.startRecording()
+                    } label: {
+                        Label("Start Recording", systemImage: "record.circle")
+                            .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(RunLabPrimaryButtonStyle())
+                    .disabled(captureVM.isSignalStale)
+
+                    if captureVM.isSignalStale {
+                        Text("Waiting for fresh treadmill signal")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
                 }
             }
+            .padding(.horizontal, RunLabSpacing.lg)
+            .padding(.vertical, RunLabSpacing.md)
         }
+        .background(.ultraThinMaterial)
+    }
+
+    // MARK: - Helpers
+
+    private var rowLayout: AnyLayout {
+        typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: RunLabSpacing.sm))
+            : AnyLayout(HStackLayout(alignment: .center, spacing: RunLabSpacing.sm))
+    }
+
+    private var controlsLayout: AnyLayout {
+        typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(spacing: RunLabSpacing.sm))
+            : AnyLayout(HStackLayout(spacing: RunLabSpacing.md))
+    }
+
+    private var isConnecting: Bool {
+        switch state {
+        case .connecting, .reconnecting: true
+        default: false
+        }
+    }
+
+    private var activeStatusText: String {
+        if captureVM.isReplayMode {
+            return "Synthetic Replay"
+        }
+        if captureVM.isRecording {
+            return captureVM.isPaused ? "Paused" : "Recording"
+        }
+        return state.captureStatus
+    }
+
+    private var statusDot: some View {
+        Circle()
+            .fill(statusDotColor)
+            .frame(width: 8, height: 8)
+            .accessibilityHidden(true)
+    }
+
+    private var statusDotColor: Color {
+        if captureVM.isSignalStale {
+            return RunLabTheme.warning
+        }
+        if captureVM.isRecording && !captureVM.isPaused {
+            return RunLabTheme.critical
+        }
+        if captureVM.isConnected || captureVM.isReplayMode {
+            return RunLabTheme.positiveDelta
+        }
+        return .secondary
+    }
+
+    private var bluetoothStateMessage: String? {
+        guard !captureVM.isReplayMode else { return nil }
+        switch state {
+        case .poweredOff:
+            return "Turn on Bluetooth in Settings or Control Center to scan for treadmills."
+        case .unauthorized:
+            return "Bluetooth access is required to discover nearby treadmills."
+        case .unsupported:
+            return "This device does not support Bluetooth treadmill connections."
+        case .disconnected(let reason?):
+            return reason
+        default:
+            return nil
+        }
+    }
+
+    private func signalBars(for strength: SignalStrength) -> some View {
+        HStack(alignment: .bottom, spacing: 2) {
+            ForEach(0..<3, id: \.self) { index in
+                let filled = index < strength.filledBars
+                RoundedRectangle(cornerRadius: 1, style: .continuous)
+                    .fill(filled ? strength.color : Color.secondary.opacity(0.28))
+                    .frame(width: 3, height: CGFloat(5 + index * 3))
+            }
+        }
+        .accessibilityHidden(true)
     }
 
     private func save(_ record: TreadmillSessionRecord) async {
@@ -241,10 +576,6 @@ struct CaptureTabView: View {
         saving = true
         defer { saving = false }
         pendingRecord = record
-        guard !appStore.isDemoMode else {
-            saveError = "Exit Demo Mode and retry to save this real session."
-            return
-        }
         do {
             let saved = try await appStore.saveRecordedTreadmillSession(record, title: "Treadmill Run")
             pendingRecord = nil
@@ -252,6 +583,63 @@ struct CaptureTabView: View {
             onSavedSession(saved.id)
         } catch {
             saveError = error.localizedDescription
+        }
+    }
+
+    private func updateIdleTimer() {
+        setIdleTimerDisabled(captureVM.isConnected || captureVM.isRecording)
+    }
+
+    private func setIdleTimerDisabled(_ disabled: Bool) {
+        #if canImport(UIKit)
+        UIApplication.shared.isIdleTimerDisabled = disabled
+        #endif
+    }
+
+    private func openSystemSettings() {
+        #if canImport(UIKit)
+        guard let url = URL(string: UIApplication.openSettingsURLString) else { return }
+        UIApplication.shared.open(url)
+        #endif
+    }
+}
+
+private enum SignalStrength {
+    case strong
+    case fair
+    case weak
+
+    init(rssi: Int) {
+        if rssi >= -60 {
+            self = .strong
+        } else if rssi >= -75 {
+            self = .fair
+        } else {
+            self = .weak
+        }
+    }
+
+    var label: String {
+        switch self {
+        case .strong: "Strong"
+        case .fair: "Fair"
+        case .weak: "Weak"
+        }
+    }
+
+    var filledBars: Int {
+        switch self {
+        case .strong: 3
+        case .fair: 2
+        case .weak: 1
+        }
+    }
+
+    var color: Color {
+        switch self {
+        case .strong: RunLabTheme.positiveDelta
+        case .fair: RunLabTheme.warning
+        case .weak: .secondary
         }
     }
 }

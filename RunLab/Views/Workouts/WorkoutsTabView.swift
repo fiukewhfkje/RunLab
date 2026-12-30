@@ -20,30 +20,31 @@ struct WorkoutsTabView: View {
         }
     }
 
+    private struct MatchTarget: Identifiable {
+        let id: UUID
+    }
+
+    @State private var path: [UUID] = []
     @State private var calendar = false
     @State private var filter = Filter.all
     @State private var adding = false
+    @State private var matchTarget: MatchTarget?
     @State private var deletion: MatchedRunSession?
     @State private var failure: String?
     @State private var pending = Set<UUID>()
 
+    @Environment(\.calendar) private var deviceCalendar
     @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         let runs = appStore.activeSessions
         let ambiguousCount = runs.filter(Filter.review.includes).count
         let activeFilter: Filter = (filter == .review && ambiguousCount == 0) ? .all : filter
-        NavigationStack {
-            List {
-                if appStore.isDemoMode {
-                    DemoModeBanner(isDemoModeEnabled: true) {
-                        Task { await appStore.toggleDemoMode(false) }
-                    }
-                    .listRowBackground(Color.clear)
-                    .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 2, trailing: 16))
-                    .listRowSeparator(.hidden)
-                }
+        let visible = runs.filter(activeFilter.includes)
+        let monthGroups = groupedByMonth(visible)
 
+        NavigationStack(path: $path) {
+            List {
                 if !runs.isEmpty {
                     Section {
                         VStack(spacing: RunLabSpacing.sm) {
@@ -59,19 +60,16 @@ struct WorkoutsTabView: View {
                         }
                     }
                     .listRowBackground(Color.clear)
-                    .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 6, trailing: 16))
+                    .listRowInsets(EdgeInsets(top: 4, leading: 0, bottom: 4, trailing: 0))
                     .listRowSeparator(.hidden)
                 }
 
                 if runs.isEmpty {
                     RunLabEmptyStateView(
                         title: "No Workouts",
-                        description: "Connect a treadmill, log a console run, or try Demo Mode.",
+                        description: "Connect a treadmill or log a console run.",
                         onConnectTreadmill: onOpenCapture,
-                        onLogManualRun: { adding = true },
-                        onExploreDemoMode: appStore.isDemoMode ? nil : {
-                            Task { await appStore.toggleDemoMode(true) }
-                        }
+                        onLogManualRun: { adding = true }
                     )
                     .listRowBackground(Color.clear)
                     .listRowSeparator(.hidden)
@@ -79,23 +77,34 @@ struct WorkoutsTabView: View {
                     RunCalendarView(sessions: runs, units: appStore.preferences.units) { run in
                         row(run)
                     }
-                } else {
-                    let visible = runs.filter(activeFilter.includes)
-                    if visible.isEmpty {
+                } else if visible.isEmpty {
+                    Section {
                         ContentUnavailableView("No Matching Runs", systemImage: "line.3.horizontal.decrease.circle")
                             .listRowBackground(Color.clear)
                             .listRowSeparator(.hidden)
                     }
-                    ForEach(visible) { run in row(run) }
+                } else {
+                    ForEach(monthGroups, id: \.month) { group in
+                        Section {
+                            ForEach(group.sessions) { run in
+                                row(run)
+                            }
+                        } header: {
+                            Text(group.month, format: .dateTime.month(.wide).year())
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundStyle(.secondary)
+                                .textCase(nil)
+                        }
+                    }
                 }
             }
-            .listStyle(.plain)
+            .listStyle(.insetGrouped)
             .scrollContentBackground(.hidden)
             .background(RunLabTheme.canvasBackground.ignoresSafeArea())
             .monospacedDigit()
             .navigationTitle("Workouts")
             .navigationBarTitleDisplayMode(.large)
-            .navigationDestination(item: $selectedSessionID) { id in
+            .navigationDestination(for: UUID.self) { id in
                 WorkoutDetailView(appStore: appStore, sessionID: id)
             }
             .toolbar {
@@ -107,11 +116,31 @@ struct WorkoutsTabView: View {
             .sheet(isPresented: $adding) {
                 ManualConsoleEntrySheet(appStore: appStore, existingSessionID: nil)
             }
+            .sheet(item: $matchTarget) { target in
+                SessionMatchSheet(appStore: appStore, sessionID: target.id)
+            }
             .refreshable {
-                guard !appStore.isDemoMode else { return }
                 await appStore.syncHealthKit(forceFullRefresh: false)
             }
-            .onChange(of: appStore.isDemoMode) { filter = .all }
+            .onAppear {
+                if let id = selectedSessionID, path.last != id {
+                    path = [id]
+                }
+            }
+            .onChange(of: selectedSessionID) { _, newValue in
+                if let id = newValue {
+                    if path.last != id {
+                        path = [id]
+                    }
+                } else if !path.isEmpty {
+                    path = []
+                }
+            }
+            .onChange(of: path) { _, newPath in
+                if selectedSessionID != newPath.last {
+                    selectedSessionID = newPath.last
+                }
+            }
             .onChange(of: ambiguousCount) {
                 if ambiguousCount == 0 && filter == .review { filter = .all }
             }
@@ -128,6 +157,17 @@ struct WorkoutsTabView: View {
             .alert("Update Failed", isPresented: .init(
                 get: { failure != nil }, set: { if !$0 { failure = nil } }
             )) {} message: { Text(failure ?? "") }
+        }
+    }
+
+    private func groupedByMonth(_ runs: [MatchedRunSession]) -> [(month: Date, sessions: [MatchedRunSession])] {
+        let grouped = Dictionary(grouping: runs) { run -> Date in
+            let components = deviceCalendar.dateComponents([.year, .month], from: run.startDate)
+            return deviceCalendar.date(from: components) ?? deviceCalendar.startOfDay(for: run.startDate)
+        }
+        return grouped.keys.sorted(by: >).map { month in
+            let sessions = (grouped[month] ?? []).sorted { $0.startDate > $1.startDate }
+            return (month: month, sessions: sessions)
         }
     }
 
@@ -153,10 +193,10 @@ struct WorkoutsTabView: View {
                         }
                         .font(.subheadline.weight(.medium))
                         .padding(.horizontal, RunLabSpacing.md)
-                        .padding(.vertical, 7)
+                        .padding(.vertical, 6)
                         .foregroundStyle(isSelected ? RunLabTheme.onTint : Color.primary)
                         .background(
-                            isSelected ? RunLabTheme.tint : RunLabTheme.surfaceElevated,
+                            isSelected ? RunLabTheme.tint : RunLabTheme.surfacePrimary,
                             in: Capsule()
                         )
                         .overlay {
@@ -164,8 +204,8 @@ struct WorkoutsTabView: View {
                                 Capsule().strokeBorder(RunLabTheme.hairlineBorder, lineWidth: 1)
                             }
                         }
-                        .frame(minHeight: 44)
-                        .contentShape(Rectangle())
+                        .frame(minHeight: 36)
+                        .contentShape(Capsule())
                     }
                     .buttonStyle(.plain)
                     .accessibilityAddTraits(isSelected ? .isSelected : [])
@@ -178,6 +218,7 @@ struct WorkoutsTabView: View {
     private func row(_ run: MatchedRunSession) -> some View {
         let analysis = appStore.analysis(for: run.id)
         let primaryDistance = run.primaryDistanceMeters
+        let canMatch = !run.isMatched && !appStore.matchCandidates(for: run).isEmpty
         let paceSpeed: Double? = {
             if let s = analysis?.averageSpeedMetersPerSecond, s > 0.1, s.isFinite {
                 return s
@@ -189,41 +230,39 @@ struct WorkoutsTabView: View {
         }()
 
         return VStack(alignment: .leading, spacing: RunLabSpacing.sm) {
-            Button { selectedSessionID = run.id } label: {
-                HStack(alignment: .center, spacing: RunLabSpacing.md) {
-                    VStack(alignment: .leading, spacing: 4) {
-                        HStack(alignment: .firstTextBaseline, spacing: RunLabSpacing.sm) {
-                            Text(run.title)
-                                .font(.headline)
-                                .foregroundStyle(.primary)
-                                .lineLimit(1)
-                            Spacer(minLength: RunLabSpacing.xs)
-                            Text(run.startDate, format: .dateTime.month(.abbreviated).day())
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        }
+            NavigationLink(value: run.id) {
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(alignment: .firstTextBaseline, spacing: RunLabSpacing.sm) {
+                        Text(run.title)
+                            .font(.headline)
+                            .foregroundStyle(.primary)
+                            .lineLimit(1)
+                        sourceCue(run)
+                        Spacer(minLength: RunLabSpacing.xs)
+                        Text(run.startDate, format: .dateTime.month(.abbreviated).day())
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
 
-                        if let distance = primaryDistance {
-                            Text(RunLabFormatting.formatDistance(meters: distance.value, units: appStore.preferences.units))
-                                .font(.title3.weight(.bold))
-                                .foregroundStyle(.primary)
-                        } else {
+                    if let distance = primaryDistance {
+                        Text(RunLabFormatting.formatDistance(meters: distance.value, units: appStore.preferences.units))
+                            .font(.title3.weight(.bold))
+                            .foregroundStyle(.primary)
+                    } else {
+                        HStack(alignment: .firstTextBaseline, spacing: RunLabSpacing.sm) {
                             Text(RunLabFormatting.formatDuration(seconds: run.activeDurationSeconds))
                                 .font(.title3.weight(.bold))
                                 .foregroundStyle(.primary)
+                            Text("No distance")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
                         }
-
-                        metricsStrip(run: run, analysis: analysis, paceSpeed: paceSpeed, hasDistance: primaryDistance != nil)
                     }
 
-                    Image(systemName: "chevron.right")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(.tertiary)
+                    metricsStrip(run: run, analysis: analysis, paceSpeed: paceSpeed, hasDistance: primaryDistance != nil)
                 }
-                .padding(.vertical, 6)
-                .contentShape(Rectangle())
+                .padding(.vertical, 2)
             }
-            .buttonStyle(.plain)
             .accessibilityElement(children: .combine)
             .accessibilityHint("Opens workout details.")
 
@@ -234,19 +273,56 @@ struct WorkoutsTabView: View {
                         .foregroundStyle(.secondary)
                     Spacer(minLength: RunLabSpacing.xs)
                     Button("Indoor") { classify(run.id, indoor: true) }
-                        .buttonStyle(RunLabPrimaryButtonStyle())
+                        .buttonStyle(.borderedProminent)
+                        .buttonBorderShape(.capsule)
+                        .controlSize(.small)
+                        .tint(RunLabTheme.tint)
+                        .foregroundStyle(RunLabTheme.onTint)
                     Button("Outdoor") { classify(run.id, indoor: false) }
-                        .buttonStyle(RunLabSecondaryButtonStyle())
+                        .buttonStyle(.bordered)
+                        .buttonBorderShape(.capsule)
+                        .controlSize(.small)
                 }
-                .padding(.top, 2)
             }
         }
         .disabled(pending.contains(run.id))
         .listRowBackground(RunLabTheme.surfacePrimary)
-        .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 8, trailing: 16))
-        .swipeActions(allowsFullSwipe: false) {
-            Button("Delete", systemImage: "trash") { deletion = run }
-                .tint(RunLabTheme.critical)
+        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+            Button("Delete", systemImage: "trash", role: .destructive) { deletion = run }
+            if canMatch {
+                Button("Match", systemImage: "link") {
+                    matchTarget = MatchTarget(id: run.id)
+                }
+                .tint(RunLabTheme.speed)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func sourceCue(_ run: MatchedRunSession) -> some View {
+        if run.isMatched {
+            HStack(spacing: 2) {
+                Image(systemName: "applewatch")
+                Image(systemName: "figure.run")
+            }
+            .font(.caption2)
+            .foregroundStyle(.secondary)
+            .accessibilityLabel("Matched Watch and treadmill")
+        } else if run.healthKitWorkout != nil {
+            Image(systemName: "applewatch")
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+                .accessibilityLabel("Apple Watch")
+        } else if run.treadmillSession?.manualEntry != nil {
+            Image(systemName: "pencil.line")
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+                .accessibilityLabel("Manual console entry")
+        } else if run.treadmillSession != nil {
+            Image(systemName: "figure.run")
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+                .accessibilityLabel("Treadmill")
         }
     }
 
@@ -298,6 +374,7 @@ struct WorkoutsTabView: View {
             .font(.subheadline.weight(.medium))
             .foregroundStyle(.secondary)
             .lineLimit(1)
+            .minimumScaleFactor(0.85)
         }
     }
 
@@ -311,7 +388,7 @@ struct WorkoutsTabView: View {
         HStack(spacing: 3) {
             Image(systemName: "heart.fill")
                 .imageScale(.small)
-            Text("\(bpm)")
+            Text("\(bpm) bpm")
         }
         .foregroundStyle(RunLabTheme.heartRate)
         .accessibilityLabel("Average heart rate \(bpm) beats per minute")

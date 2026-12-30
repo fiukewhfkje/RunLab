@@ -39,7 +39,7 @@ struct ProvenanceBadge: View {
 
     @ViewBuilder
     private var labels: some View {
-        tag(provenance.shortBadge, symbol: provenance.symbolName, color: provenance.badgeTint)
+        tag(compact ? provenance.shortBadge : provenance.displayName, symbol: provenance.symbolName, color: provenance.badgeTint)
         if let warningQuality {
             tag(warningQuality.displayLabel, symbol: warningQuality.warningSymbolName, color: warningQuality.warningTint)
         }

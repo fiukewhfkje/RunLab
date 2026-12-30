@@ -203,12 +203,11 @@ struct RunLabEmptyStateView: View {
     let description: String
     let onConnectTreadmill: (() -> Void)?
     let onLogManualRun: (() -> Void)?
-    let onExploreDemoMode: (() -> Void)?
 
     init(
         title: String = "No Runs Yet",
         systemImage: String = "figure.run",
-        description: String = "Connect your treadmill, sync Apple Health, or try demo runs.",
+        description: String = "Record an indoor run on Apple Watch, connect a treadmill, or log one manually.",
         onConnectTreadmill: (() -> Void)? = nil,
         onLogManualRun: (() -> Void)? = nil,
         onExploreDemoMode: (() -> Void)? = nil
@@ -218,7 +217,6 @@ struct RunLabEmptyStateView: View {
         self.description = description
         self.onConnectTreadmill = onConnectTreadmill
         self.onLogManualRun = onLogManualRun
-        self.onExploreDemoMode = onExploreDemoMode
     }
 
     var body: some View {
@@ -242,18 +240,6 @@ struct RunLabEmptyStateView: View {
                             .frame(maxWidth: .infinity)
                     }
                     .buttonStyle(RunLabSecondaryButtonStyle())
-                }
-
-                if let onExploreDemoMode {
-                    Button(action: onExploreDemoMode) {
-                        Label("Try Demo Runs", systemImage: "testtube.2")
-                            .font(.subheadline.weight(.medium))
-                            .foregroundStyle(RunLabTheme.tint)
-                            .frame(minHeight: 44)
-                            .padding(.horizontal, RunLabSpacing.md)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
                 }
             }
             .padding(.top, RunLabSpacing.sm)
