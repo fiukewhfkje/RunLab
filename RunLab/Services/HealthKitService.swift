@@ -18,32 +18,44 @@ public actor HealthKitService: HealthKitServiceProtocol {
         HKHealthStore.isHealthDataAvailable()
     }
 
+    struct Topic: Sendable {
+        let name: String
+        let type: HKObjectType
+
+        init(_ name: String, _ type: HKObjectType) {
+            self.name = name
+            self.type = type
+        }
+    }
+
+    static let readGroups: [(name: String, topics: [Topic])] = [
+        ("Body Measurements", [Topic("Date of Birth", HKCharacteristicType(.dateOfBirth))]),
+        ("Heart and Lungs", [
+            Topic("Cardio Fitness", HKQuantityType(.vo2Max)),
+            Topic("Cardio Recovery", HKQuantityType(.heartRateRecoveryOneMinute)),
+            Topic("Heart Rate", HKQuantityType(.heartRate)),
+            Topic("Resting Heart Rate", HKQuantityType(.restingHeartRate))
+        ]),
+        ("Movement", [
+            Topic("Active Energy", HKQuantityType(.activeEnergyBurned)),
+            Topic("Resting Energy", HKQuantityType(.basalEnergyBurned)),
+            Topic("Running Ground Contact Time", HKQuantityType(.runningGroundContactTime)),
+            Topic("Running Speed", HKQuantityType(.runningSpeed)),
+            Topic("Running Stride Length", HKQuantityType(.runningStrideLength)),
+            Topic("Steps", HKQuantityType(.stepCount)),
+            Topic("Walking + Running Distance", HKQuantityType(.distanceWalkingRunning)),
+            Topic("Workouts", HKWorkoutType.workoutType())
+        ])
+    ]
+
+    static let writeTopics = [Topic("Cardio Fitness", HKQuantityType(.vo2Max))]
+
     private static var shareObjectTypes: Set<HKSampleType> {
-        [HKQuantityType(.vo2Max)]
+        Set(writeTopics.compactMap { $0.type as? HKSampleType })
     }
 
     private static var readObjectTypes: Set<HKObjectType> {
-        var types: Set<HKObjectType> = [HKWorkoutType.workoutType()]
-
-        let quantityIdentifiers: [HKQuantityTypeIdentifier] = [
-            .heartRate,
-            .restingHeartRate,
-            .heartRateRecoveryOneMinute,
-            .distanceWalkingRunning,
-            .stepCount,
-            .runningSpeed,
-            .runningStrideLength,
-            .runningGroundContactTime,
-            .activeEnergyBurned,
-            .basalEnergyBurned,
-            .vo2Max
-        ]
-        for identifier in quantityIdentifiers {
-            types.insert(HKQuantityType(identifier))
-        }
-
-        types.insert(HKCharacteristicType(.dateOfBirth))
-        return types
+        Set(readGroups.flatMap { $0.topics.map(\.type) })
     }
 
     public enum AuthorizationPromptStatus: Sendable, Equatable {

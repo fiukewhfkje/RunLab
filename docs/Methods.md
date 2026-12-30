@@ -170,7 +170,7 @@ No PhysioNet or external catalog data listed above have been downloaded or bundl
 
 ## Workout energy, recovery and pauses
 
-Run detail uses the workout’s HealthKit energy statistics in kcal. Total calories include active and resting energy. When either is missing, RunLab omits the total. It never adds a treadmill estimate to the Watch’s calories.
+Run detail shows only Active Calories in kcal to isolate the energy attributed to exercise. The import retains total calories when both active and resting energy are available. It never adds a treadmill estimate to the Watch’s calories.
 
 [One-minute Cardio Recovery](https://developer.apple.com/documentation/healthkit/hkquantitytypeidentifier/heartraterecoveryoneminute) uses peak exercise heart rate as its reference. RunLab displays a single positive HealthKit sample linked to the workout. Missing or ambiguous samples leave the row hidden. Subtracting two readings from the post-workout graph would instead use the finishing heart rate, which can be lower than the peak after a cooldown. Within-run interval recovery stays separate.
 

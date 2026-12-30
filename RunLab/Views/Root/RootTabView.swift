@@ -18,6 +18,7 @@ struct RootTabView: View {
 
     @Environment(\.scenePhase) private var scenePhase
 
+    @AppStorage("runlab.completedOnboarding") private var completedOnboarding = false
     @State private var launchStage: LaunchStage = .loading
     @State private var selectedTab: RootTab = .overview
     @State private var labSection: LabSection = .trends
@@ -51,13 +52,25 @@ struct RootTabView: View {
         }
         .task {
             guard launchStage == .loading else { return }
+            if !completedOnboarding, (try? await localStore.loadHealthKitAnchor()) != nil {
+                completedOnboarding = true
+            }
             await appStore.bootstrap()
             if appStore.isDemoMode {
                 await appStore.toggleDemoMode(false)
             }
             switch await healthService.authorizationPromptStatus() {
             case .shouldRequest, .unknown:
-                launchStage = .needsHealthAccess
+                guard completedOnboarding else {
+                    launchStage = .needsHealthAccess
+                    return
+                }
+                launchStage = .ready
+                if case .requested = try? await healthService.requestReadAuthorization() {
+                    openAndSync()
+                } else {
+                    await appStore.syncIfStale()
+                }
             case .alreadyRequested:
                 appStore.markHealthAuthorizationAlreadyRequested()
                 openAndSync()
@@ -68,6 +81,7 @@ struct RootTabView: View {
     }
 
     private func openAndSync() {
+        completedOnboarding = true
         launchStage = .ready
         Task { await appStore.syncHealthKit(forceFullRefresh: false) }
     }
