@@ -16,26 +16,34 @@ struct RunCalendarView<Row: View>: View {
             let dates = Dictionary(grouping: runs) { calendar.startOfDay(for: $0.startDate) }
             let day = selection.flatMap { dates[$0] == nil ? nil : $0 } ?? dates.keys.max()
             Section {
-                VStack(spacing: 8) {
+                VStack(spacing: RunLabSpacing.md) {
                     HStack {
                         monthButton(-1)
-                        Text(month, format: .dateTime.month(.wide).year())
-                            .font(.headline).frame(maxWidth: .infinity)
+                        VStack(spacing: 2) {
+                            Text(month, format: .dateTime.month(.wide).year())
+                                .font(.headline)
+                            Text(summary(runs))
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                        .frame(maxWidth: .infinity)
                         monthButton(1)
                     }
-                    Text(summary(runs)).font(.subheadline)
-                    if !runs.isEmpty { ProvenanceBadge(provenance: .derived, compact: true) }
                     grid(interval.start, dates: dates, selection: day)
                 }
-                .padding(.vertical, 8)
+                .padding(.vertical, RunLabSpacing.sm)
+                .padding(.horizontal, RunLabSpacing.sm)
                 .listRowInsets(EdgeInsets())
                 .listRowBackground(RunLabTheme.surfacePrimary)
+                .listRowSeparator(.hidden)
             }
             if let day, let selected = dates[day] {
                 Section {
                     ForEach(selected) { run in row(run) }
                 } header: {
-                    Text("\(day.formatted(date: .abbreviated, time: .omitted)) · \(summary(selected))")
+                    Text("\(day.formatted(.dateTime.month(.abbreviated).day())) · \(summary(selected))")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.secondary)
                         .textCase(nil)
                 }
             }
@@ -45,28 +53,43 @@ struct RunCalendarView<Row: View>: View {
     private func grid(_ start: Date, dates: [Date: [MatchedRunSession]], selection: Date?) -> some View {
         let blanks = (calendar.component(.weekday, from: start) - calendar.firstWeekday + 7) % 7
         let days = calendar.range(of: .day, in: .month, for: start)?.count ?? 0
-        return LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 0), count: 7), spacing: 0) {
+        return LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 0), count: 7), spacing: 4) {
             ForEach(0..<7, id: \.self) { index in
                 Text(calendar.veryShortStandaloneWeekdaySymbols[(calendar.firstWeekday - 1 + index) % 7])
-                    .font(.caption).foregroundStyle(.secondary).accessibilityHidden(true)
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(.tertiary)
+                    .padding(.bottom, 4)
+                    .accessibilityHidden(true)
             }
             ForEach(-blanks..<days, id: \.self) { index in
                 if index >= 0, let date = calendar.date(byAdding: .day, value: index, to: start) {
                     let runs = dates[date] ?? []
-                    let selected = date == selection
+                    let hasRuns = !runs.isEmpty
+                    let isSelected = date == selection
                     Button { self.selection = date } label: {
                         VStack(spacing: 3) {
-                            Text("\(index + 1)").font(.callout).lineLimit(1).minimumScaleFactor(0.6)
-                            Circle().fill(runs.isEmpty ? Color.clear : RunLabTheme.tint).frame(width: 6, height: 6)
+                            Text("\(index + 1)")
+                                .font(.callout.weight(hasRuns ? .semibold : .regular))
+                                .foregroundStyle(
+                                    isSelected ? RunLabTheme.onTint : (hasRuns ? Color.primary : Color.secondary.opacity(0.45))
+                                )
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.6)
+                            Circle()
+                                .fill(hasRuns ? (isSelected ? RunLabTheme.onTint : RunLabTheme.tint) : Color.clear)
+                                .frame(width: 5, height: 5)
                         }
                         .frame(maxWidth: .infinity, minHeight: 44)
-                        .background(selected ? RunLabTheme.tint.opacity(0.16) : Color.clear, in: RoundedRectangle(cornerRadius: 12))
+                        .background(
+                            isSelected ? RunLabTheme.tint : Color.clear,
+                            in: RoundedRectangle(cornerRadius: RunLabRadius.compact, style: .continuous)
+                        )
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    .disabled(runs.isEmpty)
+                    .disabled(!hasRuns)
                     .accessibilityLabel("\(date.formatted(date: .complete, time: .omitted)), \(summary(runs))")
-                    .accessibilityAddTraits(selected ? .isSelected : [])
+                    .accessibilityAddTraits(isSelected ? .isSelected : [])
                 } else {
                     Color.clear.frame(height: 44)
                 }
@@ -83,7 +106,10 @@ struct RunCalendarView<Row: View>: View {
             }
         } label: {
             Image(systemName: amount < 0 ? "chevron.left" : "chevron.right")
-                .frame(width: 44, height: 44).contentShape(Rectangle())
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(.secondary)
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityLabel(amount < 0 ? "Previous month" : "Next month")
@@ -94,6 +120,6 @@ struct RunCalendarView<Row: View>: View {
         let count = runs.count == 1 ? "1 run" : "\(runs.count) runs"
         guard !distances.isEmpty else { return count }
         let total = RunLabFormatting.formatDistance(meters: distances.reduce(0, +), units: units)
-        return "\(count) · \(total)" + (distances.count == runs.count ? "" : " recorded")
+        return "\(count) · \(total)"
     }
 }

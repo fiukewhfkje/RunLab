@@ -2,8 +2,6 @@ import RunLabCore
 import SwiftUI
 
 struct HealthPermissionGuidanceCard: View {
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-
     let state: HealthAuthorizationState
     let isRequesting: Bool
     let onRequestAccess: () -> Void
@@ -21,117 +19,44 @@ struct HealthPermissionGuidanceCard: View {
         self.onOpenSettings = onOpenSettings
     }
 
-    private var titleText: String {
-        switch state {
-        case .notAvailableOnDevice:
-            "Apple Health Unavailable"
-        case .notRequested:
-            "Connect Apple Health (Read-Only)"
-        case .requested:
-            "Apple Health Read Access"
-        case .failed:
-            "Couldn’t Connect Apple Health"
-        }
-    }
-
     private var bodyCopy: String {
         switch state {
-        case .notAvailableOnDevice:
-            "Health data is not available on this device. You can still record Bluetooth FTMS treadmill runs or log console totals manually."
-        case .notRequested:
-            "RunLab reads indoor runs, heart rate, distance, steps, and outdoor cardio fitness locally on your iPhone. It never writes to Apple Health."
-        case .requested:
-            "Apple Health keeps read permissions private—if access was denied, workouts simply appear empty instead of showing an error. You can retry the prompt or review permissions in the Health app."
-        case .failed:
-            "RunLab could not complete the Apple Health read request. Retry below, or review RunLab permissions inside the Health app."
-        }
-    }
-
-    private var primaryButtonTitle: String {
-        switch state {
-        case .notRequested: "Request Access"
-        case .requested, .failed: "Retry Access"
-        case .notAvailableOnDevice: ""
+        case .notAvailableOnDevice: "Apple Health is unavailable on this device."
+        case .notRequested: "Read indoor runs and heart rate."
+        case .requested, .failed: "Allow access in Health → Sharing → Apps → RunLab."
         }
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: RunLabSpacing.md) {
-            HStack(alignment: .top, spacing: RunLabSpacing.md) {
-                Image(systemName: state == .failed ? "exclamationmark.triangle" : "heart.text.square")
-                    .font(.title3)
-                    .foregroundStyle(state == .failed ? RunLabTheme.warning : RunLabTheme.heartRate)
-                    .accessibilityHidden(true)
-
-                VStack(alignment: .leading, spacing: RunLabSpacing.xs) {
-                    Text(titleText)
-                        .font(.headline)
-                        .foregroundStyle(.primary)
-
-                    Text(bodyCopy)
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-            }
-
+            Label(state == .failed ? "Connection Failed" : "Apple Health", systemImage: "heart.text.square")
+                .font(.headline)
+                .labelStyle(.titleAndIcon)
+            Text(bodyCopy)
+                .font(.footnote)
+                .foregroundStyle(.secondary)
             if state != .notAvailableOnDevice {
-                Text("Path: Health app → Sharing → Apps → RunLab")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                Button(action: onRequestAccess) {
+                    HStack {
+                        if isRequesting { ProgressView().tint(RunLabTheme.onTint) }
+                        Text(isRequesting ? "Requesting…" : state == .notRequested ? "Connect Apple Health" : "Retry Access")
+                    }
+                    .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(RunLabPrimaryButtonStyle())
+                .disabled(isRequesting)
 
-                actionsLayout
+                if let onOpenSettings {
+                    Button(action: onOpenSettings) {
+                        Text("Open Settings").frame(maxWidth: .infinity, minHeight: 44)
+                    }
+                    .font(.subheadline)
+                }
             }
         }
         .padding(RunLabSpacing.lg)
         .frame(maxWidth: .infinity, alignment: .leading)
         .runLabSurface()
-    }
-
-    @ViewBuilder
-    private var actionsLayout: some View {
-        let requestButton = Button(action: onRequestAccess) {
-            HStack(spacing: RunLabSpacing.sm) {
-                if isRequesting {
-                    ProgressView()
-                        .tint(RunLabTheme.onTint)
-                }
-                Text(isRequesting ? "Requesting…" : primaryButtonTitle)
-            }
-        }
-        .buttonStyle(RunLabPrimaryButtonStyle())
-        .disabled(isRequesting)
-
-        let settingsButton: AnyView? = onOpenSettings.map { openSettings in
-            AnyView(
-                Button("Open Health App Settings", action: openSettings)
-                    .buttonStyle(RunLabSecondaryButtonStyle())
-            )
-        }
-
-        if dynamicTypeSize.isAccessibilitySize {
-            VStack(alignment: .leading, spacing: RunLabSpacing.sm) {
-                requestButton
-                if let settingsButton {
-                    settingsButton
-                }
-            }
-        } else {
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: RunLabSpacing.sm) {
-                    requestButton
-                    if let settingsButton {
-                        settingsButton
-                    }
-                }
-                VStack(alignment: .leading, spacing: RunLabSpacing.sm) {
-                    requestButton
-                    if let settingsButton {
-                        settingsButton
-                    }
-                }
-            }
-        }
     }
 }
 
@@ -281,9 +206,9 @@ struct RunLabEmptyStateView: View {
     let onExploreDemoMode: (() -> Void)?
 
     init(
-        title: String = "No Indoor Runs Yet",
+        title: String = "No Runs Yet",
         systemImage: String = "figure.indoor.run",
-        description: String = "Connect a Bluetooth FTMS treadmill, log a manual console run, or explore isolated demo workouts.",
+        description: String = "Connect your treadmill, sync Apple Health, or try demo runs.",
         onConnectTreadmill: (() -> Void)? = nil,
         onLogManualRun: (() -> Void)? = nil,
         onExploreDemoMode: (() -> Void)? = nil
@@ -306,20 +231,22 @@ struct RunLabEmptyStateView: View {
                 if let onConnectTreadmill {
                     Button(action: onConnectTreadmill) {
                         Label("Connect Treadmill", systemImage: "dot.radiowaves.left.and.right")
+                            .frame(maxWidth: .infinity)
                     }
                     .buttonStyle(RunLabPrimaryButtonStyle())
                 }
 
                 if let onLogManualRun {
                     Button(action: onLogManualRun) {
-                        Label("Log Manual Console Run", systemImage: "pencil.line")
+                        Label("Log a Run", systemImage: "pencil.line")
+                            .frame(maxWidth: .infinity)
                     }
                     .buttonStyle(RunLabSecondaryButtonStyle())
                 }
 
                 if let onExploreDemoMode {
                     Button(action: onExploreDemoMode) {
-                        Label("Explore Demo Mode", systemImage: "testtube.2")
+                        Label("Try Demo Runs", systemImage: "testtube.2")
                             .font(.subheadline.weight(.medium))
                             .foregroundStyle(RunLabTheme.tint)
                             .frame(minHeight: 44)

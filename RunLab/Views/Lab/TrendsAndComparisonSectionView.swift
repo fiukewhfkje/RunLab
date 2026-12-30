@@ -5,7 +5,7 @@ import SwiftUI
 struct TrendsAndComparisonSectionView: View {
     private enum VolumeMetric: String, CaseIterable, Identifiable {
         case distance = "Distance"
-        case elevation = "Equiv. Climb"
+        case elevation = "Climb"
 
         var id: String { rawValue }
     }
@@ -134,57 +134,63 @@ struct TrendsAndComparisonSectionView: View {
         }.max() ?? 0
 
         return VStack(alignment: .leading, spacing: RunLabSpacing.md) {
-            VStack(alignment: .leading, spacing: RunLabSpacing.xs) {
+            if dynamicTypeSize.isAccessibilitySize {
+                VStack(alignment: .leading, spacing: RunLabSpacing.sm) {
+                    Text("Weekly Volume")
+                        .font(.headline)
+                        .foregroundStyle(.primary)
+                        .accessibilityAddTraits(.isHeader)
+                    Picker("Volume Metric", selection: $volumeMetric) {
+                        ForEach(VolumeMetric.allCases) { metric in
+                            Text(metric.rawValue).tag(metric)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                    .accessibilityLabel("Weekly volume chart metric")
+                }
+            } else {
                 HStack(alignment: .center, spacing: RunLabSpacing.sm) {
                     Text("Weekly Volume")
                         .font(.headline)
                         .foregroundStyle(.primary)
+                        .accessibilityAddTraits(.isHeader)
                     Spacer(minLength: RunLabSpacing.xs)
-                    if volumeMetric == .elevation {
-                        ProvenanceBadge(provenance: .derived, compact: true)
+                    Picker("Volume Metric", selection: $volumeMetric) {
+                        ForEach(VolumeMetric.allCases) { metric in
+                            Text(metric.rawValue).tag(metric)
+                        }
                     }
+                    .pickerStyle(.segmented)
+                    .frame(maxWidth: 164)
+                    .accessibilityLabel("Weekly volume chart metric")
                 }
-
-                Picker("Volume Metric", selection: $volumeMetric) {
-                    ForEach(VolumeMetric.allCases) { metric in
-                        Text(metric.rawValue).tag(metric)
-                    }
-                }
-                .pickerStyle(.segmented)
-                .accessibilityLabel("Weekly volume chart metric")
             }
 
-            if dynamicTypeSize.isAccessibilitySize {
-                VStack(alignment: .leading, spacing: RunLabSpacing.sm) {
-                    weeklyRollingStats
-                }
-            } else {
-                HStack(spacing: RunLabSpacing.lg) {
-                    weeklyRollingStats
+            HStack(spacing: RunLabSpacing.lg) {
+                if volumeMetric == .distance {
+                    compactStat(
+                        label: "7d",
+                        value: RunLabFormatting.formatDistance(meters: stats.last7DaysDistanceMeters, units: units)
+                    )
+                    compactStat(
+                        label: "30d",
+                        value: RunLabFormatting.formatDistance(meters: stats.last30DaysDistanceMeters, units: units)
+                    )
+                } else {
+                    compactStat(
+                        label: "Total",
+                        value: RunLabFormatting.formatElevation(meters: stats.totalEquivalentElevationGainMeters, units: units)
+                    )
+                    compactStat(label: "Weeks", value: "\(stats.weeklyBuckets.count)")
                 }
             }
 
             if buckets.isEmpty {
-                UnavailableMetricRow(
-                    title: "Weekly Volume",
-                    reason: "No weekly buckets available yet.",
-                    guidance: "Add indoor workouts to visualize weekly totals.",
-                    showsSurface: false
-                )
+                inlineEmpty("No weekly data yet.")
             } else if volumeMetric == .distance && !hasDistanceData {
-                UnavailableMetricRow(
-                    title: "Weekly Distance",
-                    reason: "No distance telemetry recorded yet for weekly totals.",
-                    guidance: "Sync an Apple Watch indoor run, record FTMS data, or enter manual console distance.",
-                    showsSurface: false
-                )
+                inlineEmpty("No distance recorded yet.")
             } else if volumeMetric == .elevation && !hasClimbData {
-                UnavailableMetricRow(
-                    title: "Equivalent Climb",
-                    reason: "No incline telemetry recorded yet for equivalent elevation gain.",
-                    guidance: "Record FTMS incline data or enter average incline on a manual run.",
-                    showsSurface: false
-                )
+                inlineEmpty("No incline telemetry yet.")
             } else {
                 Chart(buckets) { bucket in
                     let yVal = volumeMetric == .distance
@@ -220,7 +226,7 @@ struct TrendsAndComparisonSectionView: View {
                         }
                     }
                 }
-                .frame(height: 210)
+                .frame(height: 204)
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(weeklyVolumeAccessibilityLabel(buckets: buckets))
             }
@@ -230,33 +236,10 @@ struct TrendsAndComparisonSectionView: View {
         .runLabSurface()
     }
 
-    @ViewBuilder
-    private var weeklyRollingStats: some View {
-        if volumeMetric == .distance {
-            rollingStat(
-                label: "Last 7 Days",
-                value: RunLabFormatting.formatDistance(meters: stats.last7DaysDistanceMeters, units: units)
-            )
-            rollingStat(
-                label: "Last 30 Days",
-                value: RunLabFormatting.formatDistance(meters: stats.last30DaysDistanceMeters, units: units)
-            )
-        } else {
-            rollingStat(
-                label: "Total Equiv. Climb",
-                value: RunLabFormatting.formatElevation(meters: stats.totalEquivalentElevationGainMeters, units: units)
-            )
-            rollingStat(
-                label: "Weeks Logged",
-                value: "\(stats.weeklyBuckets.count)"
-            )
-        }
-    }
-
-    private func rollingStat(label: String, value: String) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
+    private func compactStat(label: String, value: String) -> some View {
+        VStack(alignment: .leading, spacing: 1) {
             Text(label)
-                .font(.caption)
+                .font(.caption2)
                 .foregroundStyle(.secondary)
             Text(value)
                 .font(.subheadline.weight(.semibold).monospacedDigit())
@@ -275,23 +258,19 @@ struct TrendsAndComparisonSectionView: View {
             || appStore.activeProfile.resolvedMaxHeartRate()?.isTeen == true
 
         return VStack(alignment: .leading, spacing: RunLabSpacing.md) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text("Indoor vs. Outdoor VO\u{2082} Max")
+            HStack(alignment: .firstTextBaseline) {
+                Text("VO\u{2082} Max")
                     .font(.headline)
                     .foregroundStyle(.primary)
-                Text("Shared date axis · mL/kg/min")
+                    .accessibilityAddTraits(.isHeader)
+                Spacer(minLength: RunLabSpacing.xs)
+                Text("mL/kg/min")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
 
             if combined.isEmpty {
-                UnavailableMetricRow(
-                    title: "VO\u{2082} Max Comparison",
-                    reason: "No eligible indoor VO\u{2082} Max estimates or outdoor Apple Health Cardio Fitness samples yet.",
-                    guidance: "Record multi-stage treadmill runs with heart rate, or sync outdoor Apple Watch runs from Apple Health.",
-                    methodVersion: MethodVersion.vo2SubmaxLinear,
-                    showsSurface: false
-                )
+                inlineEmpty("No indoor or outdoor VO\u{2082} Max samples yet.")
             } else {
                 vo2ReadoutStrip(latestIndoor: indoor.last, latestOutdoor: outdoor.last, isTeen: isTeen)
 
@@ -341,40 +320,19 @@ struct TrendsAndComparisonSectionView: View {
                     }
                 }
                 .chartLegend(position: .bottom, alignment: .leading)
-                .frame(height: 230)
+                .frame(height: 224)
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(vo2AccessibilityLabel(indoor: indoor, outdoor: outdoor))
 
-                if outdoor.isEmpty {
-                    Text("No outdoor Apple Health Cardio Fitness samples synced yet. Showing RunLab indoor estimates only.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                } else if indoor.isEmpty {
-                    Text("No eligible indoor runs with multi-stage HR and speed data yet. Showing Apple Health outdoor samples only.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-
                 if let latestIndoorSessionID = indoor.last?.sessionID {
-                    latestSessionJumpRow(
-                        label: "Open Latest Indoor Estimate Run",
-                        sessionID: latestIndoorSessionID
-                    )
+                    latestSessionJumpRow(label: "Latest indoor run", sessionID: latestIndoorSessionID)
                 }
             }
 
-            Divider()
-
-            Text("Apple Cardio Fitness uses outdoor GPS pace + optical HR; RunLab uses submaximal treadmill ACSM extrapolation. Differences reflect model assumptions as well as indoor heat/biomechanics.")
-                .font(.footnote)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-
             if isTeen {
-                Text("Exploratory (<18): Adult HRmax formulas carry higher uncertainty for adolescent runners.")
+                Text("Exploratory under 18")
                     .font(.caption)
                     .foregroundStyle(RunLabTheme.warning)
-                    .fixedSize(horizontal: false, vertical: true)
             }
         }
         .padding(RunLabSpacing.lg)
@@ -382,81 +340,68 @@ struct TrendsAndComparisonSectionView: View {
         .runLabSurface()
     }
 
+    @ViewBuilder
     private func vo2ReadoutStrip(
         latestIndoor: VO2ComparisonPoint?,
         latestOutdoor: VO2ComparisonPoint?,
         isTeen: Bool
     ) -> some View {
-        Group {
-            if dynamicTypeSize.isAccessibilitySize {
-                VStack(alignment: .leading, spacing: RunLabSpacing.md) {
-                    vo2SeriesReadouts(latestIndoor: latestIndoor, latestOutdoor: latestOutdoor, isTeen: isTeen)
-                }
-            } else {
-                HStack(alignment: .top, spacing: RunLabSpacing.lg) {
-                    vo2SeriesReadouts(latestIndoor: latestIndoor, latestOutdoor: latestOutdoor, isTeen: isTeen)
-                }
-            }
-        }
-    }
+        let layout = dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: RunLabSpacing.sm))
+            : AnyLayout(HStackLayout(alignment: .top, spacing: RunLabSpacing.lg))
 
-    @ViewBuilder
-    private func vo2SeriesReadouts(
-        latestIndoor: VO2ComparisonPoint?,
-        latestOutdoor: VO2ComparisonPoint?,
-        isTeen: Bool
-    ) -> some View {
-        if let pooled = appStore.longitudinalVO2Max.value {
-            VStack(alignment: .leading, spacing: 2) {
-                Text("Indoor Estimate")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                Text(String(format: "%.1f mL/kg/min", pooled.vo2MaxMLKgMin))
-                    .font(.subheadline.weight(.semibold).monospacedDigit())
-                    .foregroundStyle(RunLabTheme.vo2)
-                Text("[\(String(format: "%.1f", pooled.lowerBoundMLKgMin)), \(String(format: "%.1f", pooled.upperBoundMLKgMin))]")
-                    .font(.caption2.monospacedDigit())
-                    .foregroundStyle(.secondary)
-                ProvenanceBadge(
-                    provenance: .experimentalEstimate,
-                    quality: isTeen ? .exploratoryTeen : nil,
-                    compact: true
+        layout {
+            if let pooled = appStore.longitudinalVO2Max.value {
+                VStack(alignment: .leading, spacing: 1) {
+                    Text("Indoor")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                    Text(String(format: "%.1f", pooled.vo2MaxMLKgMin))
+                        .font(.title2.weight(.bold).monospacedDigit())
+                        .foregroundStyle(RunLabTheme.vo2)
+                    Text("\(String(format: "%.1f", pooled.lowerBoundMLKgMin))–\(String(format: "%.1f", pooled.upperBoundMLKgMin))")
+                        .font(.caption2.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                }
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(
+                    String(
+                        format: "Indoor VO2 Max estimate %.1f mL/kg/min, interval %.1f to %.1f%@",
+                        pooled.vo2MaxMLKgMin,
+                        pooled.lowerBoundMLKgMin,
+                        pooled.upperBoundMLKgMin,
+                        isTeen ? ", exploratory under 18." : "."
+                    )
                 )
-                .padding(.top, 2)
+            } else if let latestIndoor {
+                VStack(alignment: .leading, spacing: 1) {
+                    Text("Indoor")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                    Text(String(format: "%.1f", latestIndoor.value))
+                        .font(.title2.weight(.bold).monospacedDigit())
+                        .foregroundStyle(RunLabTheme.vo2)
+                }
+                .accessibilityElement(children: .combine)
             }
-        } else if let latestIndoor {
-            VStack(alignment: .leading, spacing: 2) {
-                Text("Latest Indoor")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                Text(String(format: "%.1f mL/kg/min", latestIndoor.value))
-                    .font(.subheadline.weight(.semibold).monospacedDigit())
-                    .foregroundStyle(RunLabTheme.vo2)
-                ProvenanceBadge(
-                    provenance: .experimentalEstimate,
-                    quality: isTeen ? .exploratoryTeen : nil,
-                    compact: true
-                )
-                .padding(.top, 2)
-            }
-        }
 
-        if let latestOutdoor {
-            VStack(alignment: .leading, spacing: 2) {
-                Text("Latest Outdoor · Apple Health")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                Text(String(format: "%.1f mL/kg/min", latestOutdoor.value))
-                    .font(.subheadline.weight(.semibold).monospacedDigit())
-                    .foregroundStyle(RunLabTheme.positiveDelta)
-                Text(latestOutdoor.date.formatted(date: .abbreviated, time: .omitted))
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-                ProvenanceBadge(
-                    provenance: .watchMeasured,
-                    compact: true
-                )
-                .padding(.top, 2)
+            if let latestOutdoor {
+                VStack(alignment: .leading, spacing: 1) {
+                    Text("Outdoor")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                    Text(String(format: "%.1f", latestOutdoor.value))
+                        .font(.title2.weight(.bold).monospacedDigit())
+                        .foregroundStyle(RunLabTheme.positiveDelta)
+                    Text(latestOutdoor.date.formatted(date: .abbreviated, time: .omitted))
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
+                .accessibilityElement(children: .combine)
+            }
+
+            if !dynamicTypeSize.isAccessibilitySize {
+                Spacer(minLength: 0)
             }
         }
     }
@@ -467,62 +412,29 @@ struct TrendsAndComparisonSectionView: View {
         let points = efficiencyPoints
 
         return VStack(alignment: .leading, spacing: RunLabSpacing.md) {
-            HStack(alignment: .top, spacing: RunLabSpacing.sm) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Aerobic Efficiency")
-                        .font(.headline)
-                        .foregroundStyle(.primary)
-                    Text("Meters traveled per heartbeat (m/beat)")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
+            HStack(alignment: .firstTextBaseline, spacing: RunLabSpacing.sm) {
+                Text("Efficiency")
+                    .font(.headline)
+                    .foregroundStyle(.primary)
+                    .accessibilityAddTraits(.isHeader)
+
                 Spacer(minLength: RunLabSpacing.xs)
-                ProvenanceBadge(provenance: .derived, compact: true)
+
+                if let latest = points.last {
+                    HStack(alignment: .firstTextBaseline, spacing: RunLabSpacing.xs) {
+                        Text(String(format: "%.2f", latest.value))
+                            .font(.title3.weight(.bold).monospacedDigit())
+                            .foregroundStyle(RunLabTheme.tint)
+                        Text("m/beat")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
             }
 
             if points.isEmpty {
-                UnavailableMetricRow(
-                    title: "Aerobic Efficiency",
-                    reason: "No runs with both reliable speed and heart rate data yet.",
-                    guidance: "Match an Apple Watch heart-rate workout with treadmill or manual distance.",
-                    methodVersion: MethodVersion.efficiencyMetersPerBeat,
-                    showsSurface: false
-                )
+                inlineEmpty("Needs speed and heart rate data.")
             } else {
-                if let latest = points.last {
-                    Group {
-                        if dynamicTypeSize.isAccessibilitySize {
-                            VStack(alignment: .leading, spacing: 2) {
-                                HStack(alignment: .firstTextBaseline, spacing: RunLabSpacing.xs) {
-                                    Text(String(format: "%.2f", latest.value))
-                                        .font(.title2.weight(.semibold).monospacedDigit())
-                                        .foregroundStyle(RunLabTheme.tint)
-                                    Text("m/beat")
-                                        .font(.subheadline)
-                                        .foregroundStyle(.secondary)
-                                }
-                                Text("Latest · \(latest.date.formatted(date: .abbreviated, time: .omitted))")
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                            }
-                        } else {
-                            HStack(alignment: .firstTextBaseline, spacing: RunLabSpacing.xs) {
-                                Text(String(format: "%.2f", latest.value))
-                                    .font(.title2.weight(.semibold).monospacedDigit())
-                                    .foregroundStyle(RunLabTheme.tint)
-                                Text("m/beat")
-                                    .font(.subheadline)
-                                    .foregroundStyle(.secondary)
-                                Spacer(minLength: RunLabSpacing.xs)
-                                Text("Latest · \(latest.date.formatted(date: .abbreviated, time: .omitted))")
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                            }
-                        }
-                    }
-                    .accessibilityElement(children: .combine)
-                }
-
                 Chart(points) { point in
                     LineMark(
                         x: .value("Date", point.date),
@@ -558,17 +470,14 @@ struct TrendsAndComparisonSectionView: View {
                         }
                     }
                 }
-                .frame(height: 190)
+                .frame(height: 184)
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(
-                    "Aerobic efficiency chart across \(points.count) runs. Latest value \(String(format: "%.2f", points.last?.value ?? 0)) meters per beat."
+                    "Aerobic efficiency across \(points.count) runs. Latest \(String(format: "%.2f", points.last?.value ?? 0)) meters per beat."
                 )
 
                 if let latest = points.last {
-                    latestSessionJumpRow(
-                        label: "Open \(latest.title)",
-                        sessionID: latest.sessionID
-                    )
+                    latestSessionJumpRow(label: latest.title, sessionID: latest.sessionID)
                 }
             }
         }
@@ -583,54 +492,29 @@ struct TrendsAndComparisonSectionView: View {
         let points = driftPoints
 
         return VStack(alignment: .leading, spacing: RunLabSpacing.md) {
-            HStack(alignment: .top, spacing: RunLabSpacing.sm) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Cardiac Drift History")
+            HStack(alignment: .firstTextBaseline, spacing: RunLabSpacing.sm) {
+                VStack(alignment: .leading, spacing: 1) {
+                    Text("Cardiac Drift")
                         .font(.headline)
                         .foregroundStyle(.primary)
-                    Text("Late-half vs. early-half median HR across steady runs (%)")
-                        .font(.caption)
+                        .accessibilityAddTraits(.isHeader)
+                    Text("2nd vs. 1st half HR")
+                        .font(.caption2)
                         .foregroundStyle(.secondary)
                 }
+
                 Spacer(minLength: RunLabSpacing.xs)
-                ProvenanceBadge(provenance: .derived, compact: true)
+
+                if let latest = points.last {
+                    Text("\(formatSigned(latest.value, decimals: 1))%")
+                        .font(.title3.weight(.bold).monospacedDigit())
+                        .foregroundStyle(RunLabTheme.heartRate)
+                }
             }
 
             if points.isEmpty {
-                UnavailableMetricRow(
-                    title: "Cardiac Drift",
-                    reason: "No steady-state runs met heart-rate coverage requirements yet.",
-                    guidance: "Record a continuous run with steady speed and Apple Watch heart rate.",
-                    methodVersion: MethodVersion.cardiacDriftHalfMedian,
-                    showsSurface: false
-                )
+                inlineEmpty("Needs steady speed and heart rate.")
             } else {
-                if let latest = points.last {
-                    Group {
-                        if dynamicTypeSize.isAccessibilitySize {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text("\(formatSigned(latest.value, decimals: 1))%")
-                                    .font(.title2.weight(.semibold).monospacedDigit())
-                                    .foregroundStyle(RunLabTheme.heartRate)
-                                Text("Latest · \(latest.date.formatted(date: .abbreviated, time: .omitted))")
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                            }
-                        } else {
-                            HStack(alignment: .firstTextBaseline, spacing: RunLabSpacing.xs) {
-                                Text("\(formatSigned(latest.value, decimals: 1))%")
-                                    .font(.title2.weight(.semibold).monospacedDigit())
-                                    .foregroundStyle(RunLabTheme.heartRate)
-                                Spacer(minLength: RunLabSpacing.xs)
-                                Text("Latest · \(latest.date.formatted(date: .abbreviated, time: .omitted))")
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                            }
-                        }
-                    }
-                    .accessibilityElement(children: .combine)
-                }
-
                 Chart {
                     RuleMark(y: .value("0%", 0))
                         .foregroundStyle(Color.secondary.opacity(0.6))
@@ -666,17 +550,14 @@ struct TrendsAndComparisonSectionView: View {
                         }
                     }
                 }
-                .frame(height: 190)
+                .frame(height: 184)
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(
-                    "Cardiac drift chart across \(points.count) steady runs. Latest value \(formatSigned(points.last?.value ?? 0, decimals: 1)) percent."
+                    "Cardiac drift across \(points.count) steady runs. Latest \(formatSigned(points.last?.value ?? 0, decimals: 1)) percent."
                 )
 
                 if let latest = points.last {
-                    latestSessionJumpRow(
-                        label: "Open \(latest.title)",
-                        sessionID: latest.sessionID
-                    )
+                    latestSessionJumpRow(label: latest.title, sessionID: latest.sessionID)
                 }
             }
         }
@@ -686,6 +567,13 @@ struct TrendsAndComparisonSectionView: View {
     }
 
     // MARK: - Helpers
+
+    private func inlineEmpty(_ text: String) -> some View {
+        Text(text)
+            .font(.subheadline)
+            .foregroundStyle(.secondary)
+            .padding(.vertical, RunLabSpacing.sm)
+    }
 
     private func latestSessionJumpRow(label: String, sessionID: UUID) -> some View {
         VStack(spacing: 0) {
@@ -697,8 +585,7 @@ struct TrendsAndComparisonSectionView: View {
                     Text(label)
                         .font(.footnote.weight(.medium))
                         .foregroundStyle(RunLabTheme.tint)
-                        .lineLimit(dynamicTypeSize.isAccessibilitySize ? 2 : 1)
-                        .multilineTextAlignment(.leading)
+                        .lineLimit(1)
                     Spacer(minLength: RunLabSpacing.xs)
                     Image(systemName: "chevron.right")
                         .font(.caption.weight(.semibold))
@@ -714,8 +601,7 @@ struct TrendsAndComparisonSectionView: View {
     }
 
     private func vo2Domain(for points: [VO2ComparisonPoint]) -> ClosedRange<Double> {
-        let vals = points.map(\.value)
-        return metricDomain(for: vals, minimumSpan: 8.0)
+        metricDomain(for: points.map(\.value), minimumSpan: 8.0)
     }
 
     private func metricDomain(for values: [Double], minimumSpan: Double) -> ClosedRange<Double> {
@@ -743,25 +629,21 @@ struct TrendsAndComparisonSectionView: View {
     private func weeklyVolumeAccessibilityLabel(buckets: [WeeklyVolumeBucket]) -> String {
         guard let latest = buckets.last else { return "No weekly volume data." }
         if volumeMetric == .distance {
-            return "Weekly distance bar chart across \(buckets.count) weeks. Most recent week \(RunLabFormatting.formatDistance(meters: latest.distanceMeters, units: units))."
+            return "Weekly distance across \(buckets.count) weeks. Latest week \(RunLabFormatting.formatDistance(meters: latest.distanceMeters, units: units))."
         }
-        return "Weekly equivalent elevation gain bar chart across \(buckets.count) weeks. Most recent week \(RunLabFormatting.formatElevation(meters: latest.elevationGainMeters, units: units))."
+        return "Weekly climb across \(buckets.count) weeks. Latest week \(RunLabFormatting.formatElevation(meters: latest.elevationGainMeters, units: units))."
     }
 
     private func vo2AccessibilityLabel(
         indoor: [VO2ComparisonPoint],
         outdoor: [VO2ComparisonPoint]
     ) -> String {
-        var parts: [String] = ["Cardiovascular fitness comparison chart."]
+        var parts: [String] = ["VO2 Max comparison chart."]
         if let latestIndoor = indoor.last {
-            parts.append(String(format: "Latest RunLab indoor experimental estimate %.1f mL/kg/min across %d point(s).", latestIndoor.value, indoor.count))
-        } else {
-            parts.append("No indoor RunLab estimates yet.")
+            parts.append(String(format: "Latest indoor %.1f mL/kg/min.", latestIndoor.value))
         }
         if let latestOutdoor = outdoor.last {
-            parts.append(String(format: "Latest Apple Health outdoor sample %.1f mL/kg/min across %d point(s).", latestOutdoor.value, outdoor.count))
-        } else {
-            parts.append("No outdoor Apple Health samples yet.")
+            parts.append(String(format: "Latest outdoor %.1f mL/kg/min.", latestOutdoor.value))
         }
         return parts.joined(separator: " ")
     }

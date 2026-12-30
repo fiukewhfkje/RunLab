@@ -38,24 +38,28 @@ struct SessionMatchSheet: View {
         NavigationStack {
             List {
                 if options.isEmpty {
-                    ContentUnavailableView("No Nearby Recordings", systemImage: "clock")
+                    ContentUnavailableView("No Nearby Runs", systemImage: "clock")
                 } else {
-                    Section("Ranked by recorded overlap") {
+                    Section("Candidates") {
                         ForEach(options) { pair in candidateRow(pair) }
                     }
+
                     Section {
-                        Stepper("Clock offset \(offset.formatted(.number.sign(strategy: .always()))) s",
-                                value: $offset, in: -60...60)
+                        Stepper(
+                            "Clock offset: \(offset.formatted(.number.sign(strategy: .always())))s",
+                            value: $offset,
+                            in: -60...60
+                        )
                         if let pair = options.first(where: { $0.id == selected }) {
                             adjustedOverlap(pair)
                         }
                     } footer: {
-                        Text("Positive offsets shift treadmill timestamps later. RunLab never auto-shifts heart rate peaks to match speed peaks because heart rate lags physiologically.")
+                        Text("Keep at 0s unless device clocks differed.")
                     }
                 }
             }
             .monospacedDigit()
-            .navigationTitle("Match Recordings")
+            .navigationTitle("Match Run")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
@@ -63,7 +67,7 @@ struct SessionMatchSheet: View {
             .onAppear { if selected == nil { selected = options.first?.id } }
             .disabled(saving)
             .interactiveDismissDisabled(saving)
-            .alert("Couldn’t match recordings", isPresented: .init(
+            .alert("Match Failed", isPresented: .init(
                 get: { failure != nil }, set: { if !$0 { failure = nil } }
             )) {} message: { Text(failure ?? "") }
         }
@@ -71,40 +75,66 @@ struct SessionMatchSheet: View {
 
     private func candidateRow(_ pair: Pair) -> some View {
         let c = pair.candidate
+        let isSelected = selected == pair.id
         return Button {
-            if selected != pair.id { offset = 0 }
+            if !isSelected { offset = 0 }
             selected = pair.id
         } label: {
             VStack(alignment: .leading, spacing: 6) {
-                HStack {
-                    Text(pair.title).font(.headline)
+                HStack(alignment: .center, spacing: RunLabSpacing.sm) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(pair.title)
+                            .font(.headline)
+                            .foregroundStyle(.primary)
+                        Text("\(pair.date.formatted(.dateTime.month(.abbreviated).day().hour().minute())) · \(c.treadmillSession.machineLabel)")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
                     Spacer()
-                    Image(systemName: selected == pair.id ? "checkmark.circle.fill" : "circle")
-                        .foregroundStyle(RunLabTheme.tint)
+                    Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
+                        .foregroundStyle(isSelected ? RunLabTheme.tint : Color.secondary)
                 }
-                Text(pair.date, format: .dateTime.month().day().year().hour().minute())
-                Text(c.treadmillSession.machineLabel)
-                Text("Overlap \(time(c.overlapSeconds)) · \(c.overlapRatio.formatted(.percent.precision(.fractionLength(1))))")
-                    .font(.subheadline.bold())
-                Text("Treadmill − Watch")
-                    .accessibilityLabel("Treadmill relative to Watch")
-                Text("Start \(delta(c.startDeltaSeconds)) · End \(delta(c.endDeltaSeconds))")
-                    .accessibilityLabel("Start \(spokenDelta(c.startDeltaSeconds)), End \(spokenDelta(c.endDeltaSeconds))")
-                Text("Watch pauses \(c.workoutPauseCount) · \(time(c.workoutPauseSeconds))")
-                Text("Treadmill interruptions \(c.treadmillInterruptionCount) · \(time(c.treadmillInterruptionSeconds))")
-                if c.overlapRatio > 0 && c.overlapRatio < 1 {
-                    Text("Partial overlap").foregroundStyle(RunLabTheme.warning)
+
+                HStack(spacing: RunLabSpacing.sm) {
+                    Text("Overlap \(time(c.overlapSeconds))")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(.primary)
+                    Text(c.overlapRatio.formatted(.percent.precision(.fractionLength(0))))
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(c.overlapRatio >= 1 ? RunLabTheme.positiveDelta : RunLabTheme.warning)
+                    if c.overlapRatio > 0 && c.overlapRatio < 1 {
+                        Text("Partial")
+                            .font(.caption2.weight(.semibold))
+                            .foregroundStyle(RunLabTheme.warning)
+                    }
                 }
+
+                HStack(spacing: RunLabSpacing.md) {
+                    Text("Start \(delta(c.startDeltaSeconds))")
+                        .accessibilityLabel("Start \(spokenDelta(c.startDeltaSeconds))")
+                    Text("End \(delta(c.endDeltaSeconds))")
+                        .accessibilityLabel("End \(spokenDelta(c.endDeltaSeconds))")
+                    if c.workoutPauseCount > 0 {
+                        Text("Pauses \(c.workoutPauseCount)")
+                    }
+                    if c.treadmillInterruptionCount > 0 {
+                        Text("Stops \(c.treadmillInterruptionCount)")
+                    }
+                }
+                .font(.caption)
+                .foregroundStyle(.secondary)
+
                 ForEach(c.warnings.indices, id: \.self) { i in
-                    Text(c.warnings[i]).foregroundStyle(RunLabTheme.warning)
+                    Label(c.warnings[i], systemImage: "exclamationmark.triangle")
+                        .font(.caption)
+                        .foregroundStyle(RunLabTheme.warning)
                 }
             }
-            .font(.footnote)
-            .padding(.vertical, 6)
+            .padding(.vertical, 4)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityAddTraits(selected == pair.id ? .isSelected : [])
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 
     private func adjustedOverlap(_ pair: Pair) -> some View {
@@ -113,11 +143,15 @@ struct SessionMatchSheet: View {
         let shifted = TimeIntervalWindow(start: belt.start.addingTimeInterval(Double(offset)),
                                          end: belt.end.addingTimeInterval(Double(offset)))
         let overlap = c.workout.window.overlapDuration(with: shifted)
-        return VStack(alignment: .leading, spacing: 8) {
-            Text("Adjusted overlap \(time(overlap))")
-            if overlap == 0 { Text("The recordings don’t overlap.").foregroundStyle(RunLabTheme.warning) }
+        return VStack(alignment: .leading, spacing: RunLabSpacing.sm) {
+            LabeledContent("Overlap") {
+                Text(overlap > 0 ? time(overlap) : "None")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(overlap > 0 ? Color.primary : RunLabTheme.warning)
+            }
             Button("Confirm Match") { confirm(pair) }
                 .buttonStyle(RunLabPrimaryButtonStyle())
+                .frame(maxWidth: .infinity)
                 .disabled(overlap == 0 || saving)
         }
     }

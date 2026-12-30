@@ -2,8 +2,6 @@ import RunLabCore
 import SwiftUI
 
 struct ProvenanceBadge: View {
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-
     let provenance: MeasurementProvenance
     let quality: QualityFlag?
     let compact: Bool
@@ -16,10 +14,6 @@ struct ProvenanceBadge: View {
         self.provenance = provenance
         self.quality = quality
         self.compact = compact
-    }
-
-    private var provenanceLabel: String {
-        compact ? provenance.shortBadge : provenance.displayName
     }
 
     private var warningQuality: QualityFlag? {
@@ -35,72 +29,31 @@ struct ProvenanceBadge: View {
     }
 
     var body: some View {
-        Group {
-            if dynamicTypeSize.isAccessibilitySize {
-                VStack(alignment: .leading, spacing: RunLabSpacing.xs) {
-                    provenancePill
-                    if let warningQuality {
-                        warningPill(for: warningQuality)
-                    }
-                }
-            } else {
-                ViewThatFits(in: .horizontal) {
-                    HStack(spacing: RunLabSpacing.xs) {
-                        provenancePill
-                        if let warningQuality {
-                            warningPill(for: warningQuality)
-                        }
-                    }
-                    VStack(alignment: .leading, spacing: RunLabSpacing.xs) {
-                        provenancePill
-                        if let warningQuality {
-                            warningPill(for: warningQuality)
-                        }
-                    }
-                }
-            }
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: RunLabSpacing.xs) { labels }
+            VStack(alignment: .leading, spacing: RunLabSpacing.xs) { labels }
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(combinedAccessibilityLabel)
     }
 
-    private var provenancePill: some View {
-        Label {
-            Text(provenanceLabel)
-                .lineLimit(1)
-        } icon: {
-            Image(systemName: provenance.symbolName)
-                .imageScale(.small)
+    @ViewBuilder
+    private var labels: some View {
+        tag(provenance.shortBadge, symbol: provenance.symbolName, color: provenance.badgeTint)
+        if let warningQuality {
+            tag(warningQuality.displayLabel, symbol: warningQuality.warningSymbolName, color: warningQuality.warningTint)
         }
-        .font(.caption2.weight(.medium))
-        .foregroundStyle(provenance.badgeTint)
-        .padding(.horizontal, RunLabSpacing.sm)
-        .padding(.vertical, 3)
-        .background(provenance.badgeTint.opacity(0.13), in: Capsule())
-        .overlay {
-            Capsule()
-                .strokeBorder(provenance.badgeTint.opacity(0.28), lineWidth: 0.75)
-        }
-        .fixedSize(horizontal: true, vertical: false)
     }
 
-    private func warningPill(for flag: QualityFlag) -> some View {
-        Label {
-            Text(flag.displayLabel)
-                .lineLimit(1)
-        } icon: {
-            Image(systemName: flag.warningSymbolName)
-                .imageScale(.small)
+    private func tag(_ title: String, symbol: String, color: Color) -> some View {
+        HStack(spacing: RunLabSpacing.xs) {
+            Image(systemName: symbol).imageScale(.small)
+            Text(title).fixedSize(horizontal: false, vertical: true)
         }
-        .font(.caption2.weight(.medium))
-        .foregroundStyle(flag.warningTint)
-        .padding(.horizontal, RunLabSpacing.sm)
-        .padding(.vertical, 3)
-        .background(flag.warningTint.opacity(0.14), in: Capsule())
-        .overlay {
-            Capsule()
-                .strokeBorder(flag.warningTint.opacity(0.32), lineWidth: 0.75)
-        }
-        .fixedSize(horizontal: true, vertical: false)
+        .font(compact ? .caption2.weight(.medium) : .caption.weight(.medium))
+        .foregroundStyle(color)
+        .padding(.horizontal, compact ? 6 : RunLabSpacing.sm)
+        .padding(.vertical, compact ? 2 : 3)
+        .background(color.opacity(0.10), in: RoundedRectangle(cornerRadius: 6))
     }
 }

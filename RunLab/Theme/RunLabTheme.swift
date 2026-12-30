@@ -24,8 +24,8 @@ enum RunLabTheme {
     )
 
     static let hairlineBorder = adaptiveColor(
-        dark: rgba(1.0, 1.0, 1.0, 0.09),
-        light: rgba(0.0, 0.0, 0.0, 0.08)
+        dark: rgba(1.0, 1.0, 1.0, 0.07),
+        light: rgba(0.0, 0.0, 0.0, 0.07)
     )
 
     // MARK: - Single Committed App Tint
@@ -258,23 +258,30 @@ private struct RunLabSurfaceModifier: ViewModifier {
 
 struct RunLabPrimaryButtonStyle: ButtonStyle {
     @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(.subheadline.weight(.semibold))
             .foregroundStyle(RunLabTheme.onTint)
             .padding(.horizontal, RunLabSpacing.lg)
-            .frame(minHeight: 44)
+            .multilineTextAlignment(.center)
+            .padding(.vertical, RunLabSpacing.sm)
+            .frame(minHeight: 48)
             .background(
-                RunLabTheme.tint.opacity(isEnabled ? (configuration.isPressed ? 0.82 : 1.0) : 0.4),
+                RunLabTheme.tint.opacity(isEnabled ? 1.0 : 0.4),
                 in: RoundedRectangle(cornerRadius: RunLabRadius.compact, style: .continuous)
             )
             .contentShape(RoundedRectangle(cornerRadius: RunLabRadius.compact, style: .continuous))
+            .scaleEffect(configuration.isPressed && !reduceMotion ? 0.98 : 1)
+            .opacity(configuration.isPressed ? 0.85 : 1)
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: configuration.isPressed)
     }
 }
 
 struct RunLabSecondaryButtonStyle: ButtonStyle {
     @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     func makeBody(configuration: Configuration) -> some View {
         let shape = RoundedRectangle(cornerRadius: RunLabRadius.compact, style: .continuous)
@@ -282,15 +289,20 @@ struct RunLabSecondaryButtonStyle: ButtonStyle {
             .font(.subheadline.weight(.medium))
             .foregroundStyle(isEnabled ? Color.primary : Color.secondary)
             .padding(.horizontal, RunLabSpacing.lg)
-            .frame(minHeight: 44)
+            .multilineTextAlignment(.center)
+            .padding(.vertical, RunLabSpacing.sm)
+            .frame(minHeight: 48)
             .background(
-                RunLabTheme.surfaceElevated.opacity(configuration.isPressed ? 0.72 : 1.0),
+                RunLabTheme.surfaceElevated,
                 in: shape
             )
             .overlay {
                 shape.strokeBorder(RunLabTheme.hairlineBorder, lineWidth: 1)
             }
             .contentShape(shape)
+            .scaleEffect(configuration.isPressed && !reduceMotion ? 0.98 : 1)
+            .opacity(configuration.isPressed ? 0.85 : 1)
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: configuration.isPressed)
     }
 }
 

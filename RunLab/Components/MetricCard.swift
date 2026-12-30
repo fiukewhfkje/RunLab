@@ -81,7 +81,7 @@ struct MetricReadoutCard: View {
     }
 
     private var cardContent: some View {
-        VStack(alignment: .leading, spacing: RunLabSpacing.sm) {
+        VStack(alignment: .leading, spacing: RunLabSpacing.xs) {
             HStack(alignment: .firstTextBaseline, spacing: RunLabSpacing.sm) {
                 Text(title)
                     .font(.subheadline.weight(.medium))
@@ -102,7 +102,7 @@ struct MetricReadoutCard: View {
 
             if let subtitle, !subtitle.isEmpty {
                 Text(subtitle)
-                    .font(.footnote.monospacedDigit())
+                    .font(.caption.monospacedDigit())
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -114,7 +114,7 @@ struct MetricReadoutCard: View {
             )
             .padding(.top, 2)
         }
-        .padding(RunLabSpacing.lg)
+        .padding(RunLabSpacing.md)
         .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
         .runLabSurface()
     }
@@ -140,7 +140,7 @@ struct MetricReadoutCard: View {
 
     private var valueText: some View {
         Text(value)
-            .font(.title2.weight(.semibold).monospacedDigit())
+            .font(.title2.bold().monospacedDigit())
             .foregroundStyle(accentColor ?? .primary)
             .lineLimit(2)
             .minimumScaleFactor(0.8)
@@ -174,22 +174,11 @@ struct UnavailableMetricRow: View {
         self.showsSurface = showsSurface
     }
 
-    private var combinedAccessibilityLabel: String {
-        var parts: [String] = ["\(title) withheld", reason]
-        if let guidance, !guidance.isEmpty {
-            parts.append(guidance)
-        }
-        if let methodVersion, !methodVersion.isEmpty {
-            parts.append("Method \(methodVersion)")
-        }
-        return parts.joined(separator: ". ")
-    }
-
     var body: some View {
         Group {
             if showsSurface {
                 rowContent
-                    .padding(RunLabSpacing.lg)
+                    .padding(RunLabSpacing.md)
                     .runLabSurface()
             } else {
                 rowContent
@@ -197,55 +186,21 @@ struct UnavailableMetricRow: View {
             }
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(combinedAccessibilityLabel)
+        .accessibilityLabel("\(title) unavailable. \(reason)")
+        .accessibilityHint(guidance ?? "")
     }
 
     private var rowContent: some View {
-        HStack(alignment: .top, spacing: RunLabSpacing.md) {
-            Image(systemName: "info.circle")
-                .font(.body)
-                .foregroundStyle(.secondary)
-                .padding(.top, 2)
-                .accessibilityHidden(true)
-
-            VStack(alignment: .leading, spacing: RunLabSpacing.xs) {
-                HStack(alignment: .firstTextBaseline, spacing: RunLabSpacing.sm) {
-                    Text(title)
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(.primary)
-
-                    Spacer(minLength: RunLabSpacing.xs)
-
-                    Text("Withheld")
-                        .font(.caption2.weight(.medium))
-                        .foregroundStyle(.secondary)
-                        .padding(.horizontal, RunLabSpacing.sm)
-                        .padding(.vertical, 2)
-                        .background(Color.secondary.opacity(0.14), in: Capsule())
-                        .fixedSize(horizontal: true, vertical: false)
-                }
-
-                Text(reason)
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-
-                if let guidance, !guidance.isEmpty {
-                    Text(guidance)
-                        .font(.footnote)
-                        .foregroundStyle(.primary.opacity(0.86))
-                        .fixedSize(horizontal: false, vertical: true)
-                        .padding(.top, 1)
-                }
-
-                if let methodVersion, !methodVersion.isEmpty {
-                    Text(methodVersion)
-                        .font(.caption2.monospaced())
-                        .foregroundStyle(.tertiary)
-                        .padding(.top, 2)
-                }
+        VStack(alignment: .leading, spacing: RunLabSpacing.xs) {
+            HStack(alignment: .firstTextBaseline) {
+                Text(title).font(.subheadline.weight(.semibold))
+                Spacer(minLength: RunLabSpacing.xs)
+                Text("—").foregroundStyle(.secondary)
             }
+            Text(reason)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }

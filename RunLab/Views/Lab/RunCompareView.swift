@@ -72,17 +72,20 @@ struct RunCompareView: View {
 
                         if let payload = comparisonPayload {
                             if sessionA.id == sessionB.id {
-                                sameRunNotice
-                            }
-
-                            if !payload.result.headlines.isEmpty {
-                                headlinesCard(payload.result.headlines)
+                                Text("Select two different runs.")
+                                    .font(.footnote)
+                                    .foregroundStyle(RunLabTheme.warning)
+                                    .padding(.horizontal, RunLabSpacing.xs)
                             }
 
                             HeartRateOverlayChartCard(
                                 analysisA: payload.analysisA,
                                 analysisB: payload.analysisB
                             )
+
+                            if !payload.result.headlines.isEmpty {
+                                headlinesCard(payload.result.headlines)
+                            }
 
                             comparisonRowsCard(payload.result.rows)
                         } else {
@@ -124,22 +127,20 @@ struct RunCompareView: View {
     }
 
     private var emptyStateCard: some View {
-        VStack(spacing: RunLabSpacing.md) {
+        VStack(spacing: RunLabSpacing.sm) {
             Image(systemName: "arrow.left.arrow.right")
                 .font(.largeTitle)
                 .foregroundStyle(.secondary)
                 .accessibilityHidden(true)
 
-            Text("Need Two Runs to Compare")
+            Text("Need Two Runs")
                 .font(.title3.weight(.semibold))
                 .foregroundStyle(.primary)
-                .multilineTextAlignment(.center)
 
-            Text("Record another Bluetooth FTMS treadmill session, sync Apple Health, or turn on Demo Mode to compare heart rate curves and metrics side by side.")
+            Text("Record or sync another run to compare side by side.")
                 .font(.footnote)
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
-                .fixedSize(horizontal: false, vertical: true)
         }
         .padding(RunLabSpacing.xl)
         .frame(maxWidth: .infinity)
@@ -150,7 +151,7 @@ struct RunCompareView: View {
         HStack(spacing: RunLabSpacing.sm) {
             ProgressView()
                 .controlSize(.small)
-            Text("Preparing workout analyses…")
+            Text("Analyzing…")
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
         }
@@ -159,54 +160,34 @@ struct RunCompareView: View {
         .runLabSurface()
     }
 
-    private var sameRunNotice: some View {
-        HStack(alignment: .top, spacing: RunLabSpacing.sm) {
-            Image(systemName: "info.circle")
-                .font(.footnote)
-                .foregroundStyle(RunLabTheme.warning)
-                .padding(.top, 2)
-                .accessibilityHidden(true)
-
-            Text("Run A and Run B point to the same session. Choose two different runs to inspect meaningful deltas.")
-                .font(.footnote)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-        .padding(RunLabSpacing.md)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(
-            RunLabTheme.surfaceElevated,
-            in: RoundedRectangle(cornerRadius: RunLabRadius.compact, style: .continuous)
-        )
-    }
-
     private func runPickerCard(sessionA: MatchedRunSession, sessionB: MatchedRunSession) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
-            pickerRow(
-                label: "Run A",
-                tint: RunLabTheme.speed,
-                selection: Binding(
-                    get: { sessionAID ?? sessionA.id },
-                    set: { sessionAID = $0 }
-                ),
-                selectedSession: sessionA
-            )
+        HStack(alignment: .center, spacing: RunLabSpacing.sm) {
+            VStack(alignment: .leading, spacing: 0) {
+                pickerRow(
+                    label: "A",
+                    accessibilityName: "Run A",
+                    tint: RunLabTheme.speed,
+                    selection: Binding(
+                        get: { sessionAID ?? sessionA.id },
+                        set: { sessionAID = $0 }
+                    ),
+                    selectedSession: sessionA
+                )
 
-            Divider()
-                .padding(.vertical, RunLabSpacing.xs)
+                Divider()
+                    .padding(.vertical, RunLabSpacing.xs)
 
-            pickerRow(
-                label: "Run B",
-                tint: RunLabTheme.heartRate,
-                selection: Binding(
-                    get: { sessionBID ?? sessionB.id },
-                    set: { sessionBID = $0 }
-                ),
-                selectedSession: sessionB
-            )
-
-            Divider()
-                .padding(.vertical, RunLabSpacing.xs)
+                pickerRow(
+                    label: "B",
+                    accessibilityName: "Run B",
+                    tint: RunLabTheme.heartRate,
+                    selection: Binding(
+                        get: { sessionBID ?? sessionB.id },
+                        set: { sessionBID = $0 }
+                    ),
+                    selectedSession: sessionB
+                )
+            }
 
             Button {
                 let currentA = sessionAID ?? sessionA.id
@@ -214,73 +195,54 @@ struct RunCompareView: View {
                 sessionAID = currentB
                 sessionBID = currentA
             } label: {
-                Label("Swap Run A and Run B", systemImage: "arrow.up.arrow.down")
-                    .font(.subheadline.weight(.medium))
+                Image(systemName: "arrow.up.arrow.down")
+                    .font(.subheadline.weight(.semibold))
                     .foregroundStyle(RunLabTheme.tint)
-                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .center)
+                    .frame(minWidth: 44, minHeight: 44)
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .disabled(sessionA.id == sessionB.id)
+            .accessibilityLabel("Swap Run A and Run B")
         }
-        .padding(.horizontal, RunLabSpacing.lg)
-        .padding(.vertical, RunLabSpacing.sm)
+        .padding(.leading, RunLabSpacing.lg)
+        .padding(.trailing, RunLabSpacing.xs)
+        .padding(.vertical, RunLabSpacing.xs)
         .frame(maxWidth: .infinity, alignment: .leading)
         .runLabSurface()
     }
 
     private func pickerRow(
         label: String,
+        accessibilityName: String,
         tint: Color,
         selection: Binding<UUID>,
         selectedSession: MatchedRunSession
     ) -> some View {
-        Group {
-            if dynamicTypeSize.isAccessibilitySize {
-                VStack(alignment: .leading, spacing: RunLabSpacing.xs) {
-                    runLabelBadge(label: label, tint: tint)
-                    pickerMenu(label: label, selection: selection, selectedSession: selectedSession)
-                }
-            } else {
-                HStack(alignment: .center, spacing: RunLabSpacing.md) {
-                    runLabelBadge(label: label, tint: tint)
-                    Spacer(minLength: RunLabSpacing.xs)
-                    pickerMenu(label: label, selection: selection, selectedSession: selectedSession)
-                }
-            }
-        }
-        .frame(minHeight: 44)
-    }
-
-    private func runLabelBadge(label: String, tint: Color) -> some View {
-        HStack(spacing: RunLabSpacing.sm) {
+        HStack(alignment: .center, spacing: RunLabSpacing.sm) {
             Circle()
                 .fill(tint)
-                .frame(width: 9, height: 9)
+                .frame(width: 8, height: 8)
                 .accessibilityHidden(true)
 
             Text(label)
-                .font(.subheadline.weight(.semibold))
+                .font(.subheadline.weight(.bold))
                 .foregroundStyle(.primary)
-        }
-    }
 
-    private func pickerMenu(
-        label: String,
-        selection: Binding<UUID>,
-        selectedSession: MatchedRunSession
-    ) -> some View {
-        Picker(label, selection: selection) {
-            ForEach(sessions) { session in
-                Text(sessionDisplayLabel(session))
-                    .tag(session.id)
+            Spacer(minLength: RunLabSpacing.xs)
+
+            Picker(accessibilityName, selection: selection) {
+                ForEach(sessions) { session in
+                    Text(sessionDisplayLabel(session))
+                        .tag(session.id)
+                }
             }
+            .pickerStyle(.menu)
+            .labelsHidden()
+            .frame(minHeight: 44)
+            .accessibilityLabel("Select \(accessibilityName)")
+            .accessibilityValue(sessionDisplayLabel(selectedSession))
         }
-        .pickerStyle(.menu)
-        .labelsHidden()
-        .frame(minHeight: 44)
-        .accessibilityLabel("Select \(label)")
-        .accessibilityValue(sessionDisplayLabel(selectedSession))
     }
 
     private func sessionDisplayLabel(_ session: MatchedRunSession) -> String {
@@ -289,18 +251,13 @@ struct RunCompareView: View {
     }
 
     private func headlinesCard(_ headlines: [String]) -> some View {
-        VStack(alignment: .leading, spacing: RunLabSpacing.sm) {
-            Text("Summary")
-                .font(.headline)
-                .foregroundStyle(.primary)
-                .accessibilityAddTraits(.isHeader)
-
+        VStack(alignment: .leading, spacing: RunLabSpacing.xs) {
             ForEach(Array(headlines.enumerated()), id: \.offset) { _, headline in
                 HStack(alignment: .top, spacing: RunLabSpacing.sm) {
-                    Image(systemName: "arrow.left.arrow.right")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(RunLabTheme.tint)
-                        .padding(.top, 3)
+                    Circle()
+                        .fill(RunLabTheme.tint)
+                        .frame(width: 5, height: 5)
+                        .padding(.top, 7)
                         .accessibilityHidden(true)
 
                     Text(headline)
@@ -316,24 +273,19 @@ struct RunCompareView: View {
     }
 
     private func comparisonRowsCard(_ rows: [RunMetricDelta]) -> some View {
-        VStack(alignment: .leading, spacing: RunLabSpacing.md) {
-            Text("Metric Comparison")
-                .font(.headline)
-                .foregroundStyle(.primary)
-                .accessibilityAddTraits(.isHeader)
-
+        VStack(alignment: .leading, spacing: RunLabSpacing.sm) {
             if !dynamicTypeSize.isAccessibilitySize {
                 HStack(alignment: .firstTextBaseline, spacing: RunLabSpacing.sm) {
                     Text("Metric")
                         .frame(maxWidth: .infinity, alignment: .leading)
-                    Text("Run A")
+                    Text("A")
                         .foregroundStyle(RunLabTheme.speed)
-                        .frame(minWidth: 58, alignment: .trailing)
-                    Text("Run B")
+                        .frame(minWidth: 56, alignment: .trailing)
+                    Text("B")
                         .foregroundStyle(RunLabTheme.heartRate)
-                        .frame(minWidth: 58, alignment: .trailing)
-                    Text("Delta")
-                        .frame(minWidth: 58, alignment: .trailing)
+                        .frame(minWidth: 56, alignment: .trailing)
+                    Text("\u{0394}")
+                        .frame(minWidth: 56, alignment: .trailing)
                 }
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(.secondary)
@@ -342,14 +294,11 @@ struct RunCompareView: View {
                 Divider()
             }
 
-            VStack(alignment: .leading, spacing: 0) {
-                ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
-                    metricDeltaRow(row)
+            ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
+                metricDeltaRow(row)
 
-                    if index < rows.count - 1 {
-                        Divider()
-                            .padding(.vertical, RunLabSpacing.sm)
-                    }
+                if index < rows.count - 1 {
+                    Divider()
                 }
             }
         }
@@ -365,41 +314,35 @@ struct RunCompareView: View {
                     Text(row.label)
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(.primary)
-
-                    ProvenanceBadge(provenance: row.provenance, compact: true)
-
                     labeledValueLine(title: "Run A", value: row.runAFormatted, tint: RunLabTheme.speed)
                     labeledValueLine(title: "Run B", value: row.runBFormatted, tint: RunLabTheme.heartRate)
                     labeledValueLine(title: "Delta", value: row.deltaFormatted, tint: .primary)
                 }
             } else {
-                VStack(alignment: .leading, spacing: RunLabSpacing.xs) {
-                    HStack(alignment: .firstTextBaseline, spacing: RunLabSpacing.sm) {
-                        Text(row.label)
-                            .font(.subheadline.weight(.medium))
-                            .foregroundStyle(.primary)
-                            .frame(maxWidth: .infinity, alignment: .leading)
+                HStack(alignment: .firstTextBaseline, spacing: RunLabSpacing.sm) {
+                    Text(row.label)
+                        .font(.subheadline.weight(.medium))
+                        .foregroundStyle(.primary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
 
-                        Text(row.runAFormatted)
-                            .font(.footnote.weight(.medium).monospacedDigit())
-                            .foregroundStyle(RunLabTheme.speed)
-                            .frame(minWidth: 58, alignment: .trailing)
+                    Text(row.runAFormatted)
+                        .font(.footnote.weight(.medium).monospacedDigit())
+                        .foregroundStyle(RunLabTheme.speed)
+                        .frame(minWidth: 56, alignment: .trailing)
 
-                        Text(row.runBFormatted)
-                            .font(.footnote.weight(.medium).monospacedDigit())
-                            .foregroundStyle(RunLabTheme.heartRate)
-                            .frame(minWidth: 58, alignment: .trailing)
+                    Text(row.runBFormatted)
+                        .font(.footnote.weight(.medium).monospacedDigit())
+                        .foregroundStyle(RunLabTheme.heartRate)
+                        .frame(minWidth: 56, alignment: .trailing)
 
-                        Text(row.deltaFormatted)
-                            .font(.footnote.weight(.semibold).monospacedDigit())
-                            .foregroundStyle(.primary)
-                            .frame(minWidth: 58, alignment: .trailing)
-                    }
-
-                    ProvenanceBadge(provenance: row.provenance, compact: true)
+                    Text(row.deltaFormatted)
+                        .font(.footnote.weight(.bold).monospacedDigit())
+                        .foregroundStyle(.primary)
+                        .frame(minWidth: 56, alignment: .trailing)
                 }
             }
         }
+        .padding(.vertical, 2)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(
             "\(row.label). Run A \(row.runAFormatted). Run B \(row.runBFormatted). Delta \(row.deltaFormatted). Source: \(row.provenance.displayName)."
@@ -464,7 +407,7 @@ private struct HeartRateOverlayChartCard: View {
     }
 
     private var accessibilitySummary: String {
-        var parts: [String] = ["Heart rate versus elapsed percent overlay chart."]
+        var parts: [String] = ["Heart rate overlay chart."]
         parts.append(summarySentence(label: "Run A", samples: samplesA))
         parts.append(summarySentence(label: "Run B", samples: samplesB))
         return parts.joined(separator: " ")
@@ -478,53 +421,47 @@ private struct HeartRateOverlayChartCard: View {
         let avg = bpms.reduce(0, +) / Double(bpms.count)
         let minVal = bpms.min() ?? avg
         let maxVal = bpms.max() ?? avg
-        return String(
-            format: "%@ average %.0f beats per minute, range %.0f to %.0f beats per minute.",
-            label,
-            avg,
-            minVal,
-            maxVal
-        )
+        return String(format: "%@ avg %.0f bpm, range %.0f to %.0f.", label, avg, minVal, maxVal)
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: RunLabSpacing.md) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text("Heart Rate Overlay")
+            HStack(alignment: .firstTextBaseline) {
+                Text("Heart Rate")
                     .font(.headline)
                     .foregroundStyle(.primary)
                     .accessibilityAddTraits(.isHeader)
 
-                Text("Normalized to elapsed percent · telemetry gaps omitted")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                Spacer(minLength: RunLabSpacing.xs)
+
+                if !combinedSamples.isEmpty {
+                    HStack(spacing: RunLabSpacing.md) {
+                        legendSwatch(label: "A", color: RunLabTheme.speed)
+                        legendSwatch(label: "B", color: RunLabTheme.heartRate)
+                    }
+                    .accessibilityHidden(true)
+                }
             }
 
             if combinedSamples.isEmpty {
-                Text("Heart rate telemetry is unavailable for the selected runs.")
-                    .font(.footnote)
+                Text("No heart rate data.")
+                    .font(.subheadline)
                     .foregroundStyle(.secondary)
                     .padding(.vertical, RunLabSpacing.sm)
             } else {
-                HStack(spacing: RunLabSpacing.md) {
-                    legendSwatch(label: "Run A", color: RunLabTheme.speed)
-                    legendSwatch(label: "Run B", color: RunLabTheme.heartRate)
-                }
-                .accessibilityHidden(true)
-
                 Chart {
                     ForEach(combinedSamples) { sample in
                         if sample.isSingleton {
                             PointMark(
                                 x: .value("Elapsed (%)", sample.elapsedPercent),
-                                y: .value("Heart Rate (bpm)", sample.bpm)
+                                y: .value("HR (bpm)", sample.bpm)
                             )
                             .foregroundStyle(by: .value("Run", sample.runLabel))
                             .symbolSize(24)
                         } else {
                             LineMark(
                                 x: .value("Elapsed (%)", sample.elapsedPercent),
-                                y: .value("Heart Rate (bpm)", sample.bpm),
+                                y: .value("HR (bpm)", sample.bpm),
                                 series: .value("Segment", sample.seriesKey)
                             )
                             .foregroundStyle(by: .value("Run", sample.runLabel))
@@ -565,7 +502,7 @@ private struct HeartRateOverlayChartCard: View {
                         }
                     }
                 }
-                .frame(height: 220)
+                .frame(height: 216)
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(accessibilitySummary)
             }
@@ -576,12 +513,12 @@ private struct HeartRateOverlayChartCard: View {
     }
 
     private func legendSwatch(label: String, color: Color) -> some View {
-        HStack(spacing: RunLabSpacing.xs) {
+        HStack(spacing: 4) {
             Capsule()
                 .fill(color)
-                .frame(width: 16, height: 3)
+                .frame(width: 12, height: 3)
             Text(label)
-                .font(.caption.weight(.medium))
+                .font(.caption.weight(.semibold))
                 .foregroundStyle(.secondary)
         }
     }

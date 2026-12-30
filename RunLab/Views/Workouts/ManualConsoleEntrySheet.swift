@@ -2,10 +2,15 @@ import RunLabCore
 import SwiftUI
 
 struct ManualConsoleEntrySheet: View {
+    private enum Field: Hashable {
+        case title, machine, minutes, seconds, distance, grade, calibration, notes
+    }
+
     @Bindable var appStore: RunLabAppStore
     let existingSessionID: UUID?
 
     @Environment(\.dismiss) private var dismiss
+    @FocusState private var focusedField: Field?
     @State private var title = ""
     @State private var start = Date.now
     @State private var minutes = ""
@@ -46,32 +51,27 @@ struct ManualConsoleEntrySheet: View {
     private var consoleTotalsValidationMessage: String? {
         let trimmedMinutes = minutes.trimmingCharacters(in: .whitespaces)
         let trimmedSeconds = seconds.trimmingCharacters(in: .whitespaces)
-        guard let m = Int(trimmedMinutes), m >= 0 else {
-            return "Enter a valid number of minutes (0 or greater)."
+        let trimmedDistance = distance.trimmingCharacters(in: .whitespaces)
+        guard !trimmedMinutes.isEmpty || !trimmedDistance.isEmpty else { return nil }
+        if !trimmedMinutes.isEmpty {
+            guard let m = Int(trimmedMinutes), m >= 0 else { return "Invalid minutes" }
+            guard let s = Int(trimmedSeconds), (0..<60).contains(s) else { return "Seconds: 0–59" }
+            let total = Double(m) * 60 + Double(s)
+            if total < 60 { return "Min 1 minute" }
+            if total > 604800 { return "Max 7 days" }
         }
-        guard let s = Int(trimmedSeconds), (0..<60).contains(s) else {
-            return "Seconds must be between 0 and 59."
-        }
-        let total = Double(m) * 60 + Double(s)
-        if total < 60 {
-            return "Duration must be at least 1 minute."
-        }
-        if total > 604800 {
-            return "Duration must be 7 days or less."
-        }
-        guard let value = decimal(distance), value > 0 else {
-            return "Enter a distance greater than 0."
-        }
-        let meters = value * (units == .metric ? 1000 : RunLabFormatting.metersPerMile)
-        guard meters.isFinite else {
-            return "Enter a valid finite distance."
+        if !trimmedDistance.isEmpty {
+            guard let value = decimal(trimmedDistance), value > 0 else { return "Distance must be > 0" }
+            let meters = value * (units == .metric ? 1000 : RunLabFormatting.metersPerMile)
+            guard meters.isFinite else { return "Invalid distance" }
         }
         return nil
     }
 
     private var inclineValidationMessage: String? {
-        guard hasGrade, decimal(grade) == nil else { return nil }
-        return "Enter a valid incline percentage or turn off Average Incline."
+        let trimmed = grade.trimmingCharacters(in: .whitespaces)
+        guard hasGrade, !trimmed.isEmpty, decimal(trimmed) == nil else { return nil }
+        return "Invalid incline %"
     }
 
     private var entry: ManualConsoleEntry? {
@@ -92,45 +92,53 @@ struct ManualConsoleEntrySheet: View {
     var body: some View {
         NavigationStack {
             Form {
-                if appStore.isDemoMode { Text("This entry stays in Demo Mode.").foregroundStyle(RunLabTheme.warning) }
+                if appStore.isDemoMode {
+                    Label("Demo Mode", systemImage: "testtube.2")
+                        .font(.footnote.weight(.medium))
+                        .foregroundStyle(RunLabTheme.warning)
+                }
+
                 Section("Run") {
-                    TextField("Run title", text: $title)
+                    TextField("Title", text: $title)
+                        .focused($focusedField, equals: .title)
                     DatePicker("Start", selection: $start, displayedComponents: [.date, .hourAndMinute])
-                    TextField("Machine label (optional)", text: $machine)
+                    TextField("Treadmill (optional)", text: $machine)
+                        .focused($focusedField, equals: .machine)
                 }
+
                 Section {
-                    field("Minutes", text: $minutes, keyboard: .numberPad)
-                    field("Seconds", text: $seconds, keyboard: .numberPad)
-                    field("Distance (\(units.distanceUnitShort))", text: $distance, keyboard: .decimalPad)
+                    field("Minutes", text: $minutes, keyboard: .numberPad, focus: .minutes)
+                    field("Seconds", text: $seconds, keyboard: .numberPad, focus: .seconds)
+                    field("Distance (\(units.distanceUnitShort))", text: $distance, keyboard: .decimalPad, focus: .distance)
                 } header: {
-                    Text("Console totals")
+                    Text("Totals")
                 } footer: {
-                    VStack(alignment: .leading, spacing: RunLabSpacing.xs) {
-                        if let message = consoleTotalsValidationMessage {
-                            Label(message, systemImage: "exclamationmark.circle")
-                                .foregroundStyle(RunLabTheme.warning)
-                        }
-                        Text("Enter 1 minute to 7 days, with seconds from 0 to 59, and a positive distance.")
+                    if let message = consoleTotalsValidationMessage {
+                        Text(message)
+                            .foregroundStyle(RunLabTheme.warning)
                     }
                 }
+
                 Section {
-                    Toggle("Average incline recorded", isOn: $hasGrade)
-                    if hasGrade { field("Incline (%)", text: $grade, keyboard: .numbersAndPunctuation) }
-                    Toggle("Confirmed constant speed & grade", isOn: $constant)
+                    Toggle("Incline", isOn: $hasGrade)
+                    if hasGrade {
+                        field("Average (%)", text: $grade, keyboard: .numbersAndPunctuation, focus: .grade)
+                    }
+                    Toggle("Constant speed & grade", isOn: $constant)
                 } footer: {
-                    VStack(alignment: .leading, spacing: RunLabSpacing.xs) {
-                        if let message = inclineValidationMessage {
-                            Label(message, systemImage: "exclamationmark.circle")
-                                .foregroundStyle(RunLabTheme.warning)
-                        }
-                        Text("Leave incline off if unknown — RunLab never assumes 0%. Confirm a constant workload only if both settings stayed fixed throughout the run.")
+                    if let message = inclineValidationMessage {
+                        Text(message)
+                            .foregroundStyle(RunLabTheme.warning)
                     }
                 }
-                Section("Experiment notes") {
-                    condition("Fan on", value: $fan)
-                    condition("Rail use", value: $rail)
-                    TextField("Calibration notes", text: $calibration, axis: .vertical)
+
+                Section("Notes") {
+                    condition("Fan", value: $fan)
+                    condition("Rails", value: $rail)
+                    TextField("Calibration", text: $calibration, axis: .vertical)
+                        .focused($focusedField, equals: .calibration)
                     TextField("Session notes", text: $notes, axis: .vertical)
+                        .focused($focusedField, equals: .notes)
                 }
             }
             .monospacedDigit()
@@ -142,26 +150,33 @@ struct ManualConsoleEntrySheet: View {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save", action: save).disabled(entry == nil || saving)
                 }
+                ToolbarItemGroup(placement: .keyboard) {
+                    Spacer()
+                    Button("Done") { focusedField = nil }
+                }
             }
             .disabled(saving)
             .interactiveDismissDisabled(saving)
             .onAppear(perform: load)
-            .alert("Couldn’t save run", isPresented: .init(
+            .alert("Save Failed", isPresented: .init(
                 get: { failure != nil }, set: { if !$0 { failure = nil } }
             )) {} message: { Text(failure ?? "") }
         }
     }
 
-    private func field(_ label: String, text: Binding<String>, keyboard: UIKeyboardType) -> some View {
+    private func field(_ label: String, text: Binding<String>, keyboard: UIKeyboardType, focus: Field) -> some View {
         LabeledContent(label) {
-            TextField(label, text: text).keyboardType(keyboard).multilineTextAlignment(.trailing)
+            TextField(label, text: text)
+                .keyboardType(keyboard)
+                .multilineTextAlignment(.trailing)
+                .focused($focusedField, equals: focus)
                 .accessibilityLabel(label)
         }
     }
 
     private func condition(_ label: String, value: Binding<Bool?>) -> some View {
         Picker(label, selection: value) {
-            Text("Unknown").tag(nil as Bool?)
+            Text("—").tag(nil as Bool?)
             Text("Yes").tag(Optional(true))
             Text("No").tag(Optional(false))
         }

@@ -263,9 +263,10 @@ struct RunShareCardPoster: View {
             if let flatResult = analysis.flatEquivalent.value {
                 flatEquivalentStrip(flatResult)
             }
-            miniTraceSection
+            if traceGeometry.hasAnyTrace {
+                miniTraceSection
+            }
             physiologyStrip
-            footerSection
         }
         .padding(22)
         .frame(width: 390, alignment: .leading)
@@ -298,7 +299,7 @@ struct RunShareCardPoster: View {
     }
 
     private var headerSection: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .center, spacing: 8) {
                 HStack(spacing: 6) {
                     Image(systemName: "waveform.path.ecg")
@@ -313,21 +314,16 @@ struct RunShareCardPoster: View {
                 Spacer(minLength: 8)
 
                 if session.isDemo {
-                    HStack(spacing: 4) {
-                        Image(systemName: "testtube.2")
-                            .font(.system(size: 9, weight: .bold))
-                        Text("SYNTHETIC DEMO")
-                            .font(.system(size: 9, weight: .bold))
-                            .tracking(0.6)
-                    }
-                    .foregroundStyle(RunShareCardPalette.warning)
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 4)
-                    .background(RunShareCardPalette.warning.opacity(0.14), in: Capsule())
-                    .overlay {
-                        Capsule()
-                            .strokeBorder(RunShareCardPalette.warning.opacity(0.35), lineWidth: 0.75)
-                    }
+                    Text("Demo")
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(RunShareCardPalette.warning)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 3)
+                        .background(RunShareCardPalette.warning.opacity(0.14), in: Capsule())
+                        .overlay {
+                            Capsule()
+                                .strokeBorder(RunShareCardPalette.warning.opacity(0.35), lineWidth: 0.75)
+                        }
                 }
             }
 
@@ -349,7 +345,7 @@ struct RunShareCardPoster: View {
             HStack(alignment: .firstTextBaseline, spacing: 10) {
                 if let primary = session.primaryDistanceMeters {
                     Text(RunLabFormatting.formatDistance(meters: primary.value, units: units))
-                        .font(.system(size: 40, weight: .bold))
+                        .font(.system(size: 44, weight: .bold))
                         .foregroundStyle(RunShareCardPalette.textPrimary)
                         .lineLimit(1)
                         .minimumScaleFactor(0.75)
@@ -357,21 +353,21 @@ struct RunShareCardPoster: View {
                     provenancePill(primary.provenance)
                 } else {
                     Text("—")
-                        .font(.system(size: 40, weight: .bold))
+                        .font(.system(size: 44, weight: .bold))
                         .foregroundStyle(RunShareCardPalette.textSecondary)
                 }
             }
 
             HStack(spacing: 12) {
                 heroSecondaryStat(
-                    label: "Active Duration",
+                    label: "Time",
                     value: RunLabFormatting.formatDuration(seconds: session.activeDurationSeconds)
                 )
                 Rectangle()
                     .fill(RunShareCardPalette.hairline)
                     .frame(width: 1, height: 28)
                 heroSecondaryStat(
-                    label: "Avg Pace",
+                    label: "Pace",
                     value: effectiveAverageSpeed.map { RunLabFormatting.formatPace(metersPerSecond: $0, units: units) } ?? "—"
                 )
                 if let avgIncline = analysis.averageInclinePercent {
@@ -379,7 +375,7 @@ struct RunShareCardPoster: View {
                         .fill(RunShareCardPalette.hairline)
                         .frame(width: 1, height: 28)
                     heroSecondaryStat(
-                        label: "Avg Grade",
+                        label: "Grade",
                         value: RunLabFormatting.formatGrade(percent: avgIncline)
                     )
                 }
@@ -406,19 +402,25 @@ struct RunShareCardPoster: View {
         let deltaText = abs(result.timeDeltaSeconds) < 0.5
             ? "0:00"
             : RunLabFormatting.formatSignedDurationDelta(seconds: result.timeDeltaSeconds)
-        let deltaCaption = isFaster ? "faster flat equiv." : (isSlower ? "slower flat equiv." : "essentially flat")
         let deltaColor = isFaster
             ? RunShareCardPalette.positiveDelta
             : (isSlower ? RunShareCardPalette.warning : RunShareCardPalette.textSecondary)
 
         return VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .center, spacing: 6) {
-                Text("ACTUAL → FLAT-EQUIVALENT")
+                Text("FLAT-EQUIVALENT")
                     .font(.system(size: 9, weight: .bold))
                     .tracking(0.55)
                     .foregroundStyle(RunShareCardPalette.textSecondary)
                 Spacer(minLength: 4)
-                provenancePill(.experimentalEstimate)
+                HStack(spacing: 4) {
+                    Image(systemName: "mountain.2.fill")
+                        .font(.system(size: 9.5))
+                        .foregroundStyle(RunShareCardPalette.incline)
+                    Text("+\(RunLabFormatting.formatElevation(meters: result.equivalentElevationGainMeters, units: units))")
+                        .font(.system(size: 10.5, weight: .semibold))
+                        .foregroundStyle(RunShareCardPalette.textSecondary)
+                }
             }
 
             HStack(alignment: .center, spacing: 8) {
@@ -443,23 +445,6 @@ struct RunShareCardPoster: View {
                     .padding(.vertical, 3)
                     .background(deltaColor.opacity(0.15), in: Capsule())
             }
-
-            HStack(spacing: 10) {
-                Text(deltaCaption)
-                    .font(.system(size: 10.5, weight: .medium))
-                    .foregroundStyle(RunShareCardPalette.textSecondary)
-
-                Spacer(minLength: 4)
-
-                HStack(spacing: 4) {
-                    Image(systemName: "mountain.2.fill")
-                        .font(.system(size: 9.5))
-                        .foregroundStyle(RunShareCardPalette.incline)
-                    Text("+\(RunLabFormatting.formatElevation(meters: result.equivalentElevationGainMeters, units: units)) equiv.")
-                        .font(.system(size: 10.5, weight: .semibold))
-                        .foregroundStyle(RunShareCardPalette.textSecondary)
-                }
-            }
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 10)
@@ -469,7 +454,7 @@ struct RunShareCardPoster: View {
     private var miniTraceSection: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 10) {
-                Text("SYNCHRONIZED TRACE")
+                Text("TRACE")
                     .font(.system(size: 9, weight: .bold))
                     .tracking(0.55)
                     .foregroundStyle(RunShareCardPalette.textSecondary)
@@ -494,91 +479,82 @@ struct RunShareCardPoster: View {
                 }
             }
 
-            if traceGeometry.hasAnyTrace {
-                Canvas { context, size in
-                    let maxX = max(1.0, traceGeometry.maxElapsed)
-                    func xCoord(_ elapsed: Double) -> CGFloat {
-                        CGFloat(min(1, max(0, elapsed / maxX))) * size.width
-                    }
-
-                    for level in [0.0, 0.5, 1.0] {
-                        let y = 10 + CGFloat(level) * max(1, size.height - 20)
-                        var guide = Path()
-                        guide.move(to: CGPoint(x: 0, y: y))
-                        guide.addLine(to: CGPoint(x: size.width, y: y))
-                        context.stroke(guide, with: .color(RunShareCardPalette.guideLine), lineWidth: 0.75)
-                    }
-
-                    for interval in traceGeometry.intervalBands {
-                        let left = xCoord(interval.lowerBound)
-                        let right = xCoord(interval.upperBound)
-                        let rect = CGRect(x: left, y: 0, width: max(1, right - left), height: size.height)
-                        context.fill(Path(rect), with: .color(RunShareCardPalette.speed.opacity(0.08)))
-                    }
-
-                    for gap in traceGeometry.gapBands {
-                        let left = xCoord(gap.lowerBound)
-                        let right = xCoord(gap.upperBound)
-                        let rect = CGRect(x: left, y: 0, width: max(1.5, right - left), height: size.height)
-                        context.fill(Path(rect), with: .color(RunShareCardPalette.gapFill))
-                    }
-
-                    if let speedRange = traceGeometry.speedRange {
-                        drawSeries(
-                            context: &context,
-                            size: size,
-                            segments: traceGeometry.speedSegments,
-                            range: speedRange,
-                            minimumSpan: units == .imperial ? 1.0 : 1.5,
-                            color: RunShareCardPalette.speed,
-                            lineWidth: 2.0,
-                            xCoord: xCoord
-                        )
-                    }
-
-                    if let heartRange = traceGeometry.heartRange {
-                        drawSeries(
-                            context: &context,
-                            size: size,
-                            segments: traceGeometry.heartSegments,
-                            range: heartRange,
-                            minimumSpan: 20,
-                            color: RunShareCardPalette.heartRate,
-                            lineWidth: 2.0,
-                            xCoord: xCoord
-                        )
-                    }
+            Canvas { context, size in
+                let maxX = max(1.0, traceGeometry.maxElapsed)
+                func xCoord(_ elapsed: Double) -> CGFloat {
+                    CGFloat(min(1, max(0, elapsed / maxX))) * size.width
                 }
-                .frame(height: 112)
-                .background(RunShareCardPalette.surfaceTile.opacity(0.65), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
 
-                HStack {
-                    Text("0:00")
-                    Spacer()
-                    if let hr = traceGeometry.heartRange {
-                        Text("\(Int(hr.lowerBound.rounded()))–\(Int(hr.upperBound.rounded())) bpm")
-                            .foregroundStyle(RunShareCardPalette.heartRate.opacity(0.9))
-                    }
-                    if traceGeometry.heartRange != nil && traceGeometry.speedRange != nil {
-                        Text("·")
-                    }
-                    if let spd = traceGeometry.speedRange {
-                        Text("\(spd.lowerBound.formatted(.number.precision(.fractionLength(1))))–\(spd.upperBound.formatted(.number.precision(.fractionLength(1)))) \(units.speedUnitShort)")
-                            .foregroundStyle(RunShareCardPalette.speed.opacity(0.9))
-                    }
-                    Spacer()
-                    Text(RunLabFormatting.formatDuration(seconds: traceGeometry.maxElapsed))
+                for level in [0.0, 0.5, 1.0] {
+                    let y = 10 + CGFloat(level) * max(1, size.height - 20)
+                    var guide = Path()
+                    guide.move(to: CGPoint(x: 0, y: y))
+                    guide.addLine(to: CGPoint(x: size.width, y: y))
+                    context.stroke(guide, with: .color(RunShareCardPalette.guideLine), lineWidth: 0.75)
                 }
-                .font(.system(size: 9.5, weight: .medium))
-                .foregroundStyle(RunShareCardPalette.textTertiary)
-            } else {
-                Text("No synchronized HR or speed trace available.")
-                    .font(.system(size: 11, weight: .medium))
-                    .foregroundStyle(RunShareCardPalette.textTertiary)
-                    .frame(maxWidth: .infinity, alignment: .center)
-                    .frame(height: 68)
-                    .background(RunShareCardPalette.surfaceTile.opacity(0.55), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+
+                for interval in traceGeometry.intervalBands {
+                    let left = xCoord(interval.lowerBound)
+                    let right = xCoord(interval.upperBound)
+                    let rect = CGRect(x: left, y: 0, width: max(1, right - left), height: size.height)
+                    context.fill(Path(rect), with: .color(RunShareCardPalette.speed.opacity(0.08)))
+                }
+
+                for gap in traceGeometry.gapBands {
+                    let left = xCoord(gap.lowerBound)
+                    let right = xCoord(gap.upperBound)
+                    let rect = CGRect(x: left, y: 0, width: max(1.5, right - left), height: size.height)
+                    context.fill(Path(rect), with: .color(RunShareCardPalette.gapFill))
+                }
+
+                if let speedRange = traceGeometry.speedRange {
+                    drawSeries(
+                        context: &context,
+                        size: size,
+                        segments: traceGeometry.speedSegments,
+                        range: speedRange,
+                        minimumSpan: units == .imperial ? 1.0 : 1.5,
+                        color: RunShareCardPalette.speed,
+                        lineWidth: 2.2,
+                        xCoord: xCoord
+                    )
+                }
+
+                if let heartRange = traceGeometry.heartRange {
+                    drawSeries(
+                        context: &context,
+                        size: size,
+                        segments: traceGeometry.heartSegments,
+                        range: heartRange,
+                        minimumSpan: 20,
+                        color: RunShareCardPalette.heartRate,
+                        lineWidth: 2.2,
+                        xCoord: xCoord
+                    )
+                }
             }
+            .frame(height: 116)
+            .background(RunShareCardPalette.surfaceTile.opacity(0.65), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+
+            HStack {
+                Text("0:00")
+                Spacer()
+                if let hr = traceGeometry.heartRange {
+                    Text("\(Int(hr.lowerBound.rounded()))–\(Int(hr.upperBound.rounded())) bpm")
+                        .foregroundStyle(RunShareCardPalette.heartRate.opacity(0.9))
+                }
+                if traceGeometry.heartRange != nil && traceGeometry.speedRange != nil {
+                    Text("·")
+                }
+                if let spd = traceGeometry.speedRange {
+                    Text("\(spd.lowerBound.formatted(.number.precision(.fractionLength(1))))–\(spd.upperBound.formatted(.number.precision(.fractionLength(1)))) \(units.speedUnitShort)")
+                        .foregroundStyle(RunShareCardPalette.speed.opacity(0.9))
+                }
+                Spacer()
+                Text(RunLabFormatting.formatDuration(seconds: traceGeometry.maxElapsed))
+            }
+            .font(.system(size: 9.5, weight: .medium))
+            .foregroundStyle(RunShareCardPalette.textTertiary)
         }
     }
 
@@ -658,13 +634,10 @@ struct RunShareCardPoster: View {
                     HStack(spacing: 5) {
                         Image(systemName: "flask")
                             .font(.system(size: 10, weight: .semibold))
-                        Text("Exp. VO₂")
+                        Text("VO₂")
                             .font(.system(size: 10.5, weight: .bold))
                         Text("\(vo2.vo2MaxMLKgMin.formatted(.number.precision(.fractionLength(1)))) mL/kg/min")
                             .font(.system(size: 10.5, weight: .semibold))
-                        Text("(\(vo2.lowerBoundMLKgMin.formatted(.number.precision(.fractionLength(1))))–\(vo2.upperBoundMLKgMin.formatted(.number.precision(.fractionLength(1)))))")
-                            .font(.system(size: 9.5, weight: .medium))
-                            .foregroundStyle(RunShareCardPalette.vo2.opacity(0.82))
                     }
                     .foregroundStyle(RunShareCardPalette.vo2)
                     .padding(.horizontal, 10)
@@ -672,7 +645,7 @@ struct RunShareCardPoster: View {
                     .background(RunShareCardPalette.vo2.opacity(0.14), in: Capsule())
 
                     if vo2.isTeenExploratory {
-                        Text("<18 Exploratory")
+                        Text("<18")
                             .font(.system(size: 9, weight: .semibold))
                             .foregroundStyle(RunShareCardPalette.warning)
                             .padding(.horizontal, 7)
@@ -716,19 +689,6 @@ struct RunShareCardPoster: View {
         .padding(.vertical, 3)
         .background(color.opacity(0.13), in: Capsule())
     }
-
-    private var footerSection: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Rectangle()
-                .fill(RunShareCardPalette.hairline)
-                .frame(height: 1)
-
-            Text("Measured & computed locally on iPhone · Experimental estimates labeled")
-                .font(.system(size: 9.5, weight: .medium))
-                .foregroundStyle(RunShareCardPalette.textTertiary)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-    }
 }
 
 struct RunShareCardSheet: View {
@@ -764,37 +724,32 @@ struct RunShareCardSheet: View {
                                     image: Image(uiImage: renderedUIImage)
                                 )
                             ) {
-                                Label("Share PNG Summary", systemImage: "square.and.arrow.up")
+                                Label("Share Card", systemImage: "square.and.arrow.up")
                                     .frame(maxWidth: .infinity)
                             }
                             .buttonStyle(RunLabPrimaryButtonStyle())
-                            .accessibilityLabel("Share PNG summary card")
+                            .accessibilityLabel("Share summary card")
                         } else {
                             ShareLink(item: renderedURL) {
-                                Label("Share PNG Summary", systemImage: "square.and.arrow.up")
+                                Label("Share Card", systemImage: "square.and.arrow.up")
                                     .frame(maxWidth: .infinity)
                             }
                             .buttonStyle(RunLabPrimaryButtonStyle())
-                            .accessibilityLabel("Share PNG summary card")
+                            .accessibilityLabel("Share summary card")
                         }
                         #else
                         ShareLink(item: renderedURL) {
-                            Label("Share PNG Summary", systemImage: "square.and.arrow.up")
+                            Label("Share Card", systemImage: "square.and.arrow.up")
                                 .frame(maxWidth: .infinity)
                         }
                         .buttonStyle(RunLabPrimaryButtonStyle())
                         #endif
-
-                        Text("1170 px wide retina PNG rendered locally on device.")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                            .multilineTextAlignment(.center)
                     } else if renderFailed {
                         VStack(spacing: RunLabSpacing.sm) {
-                            Label("Couldn’t render summary PNG.", systemImage: "exclamationmark.triangle")
+                            Label("Render failed", systemImage: "exclamationmark.triangle")
                                 .font(.subheadline.weight(.medium))
                                 .foregroundStyle(RunLabTheme.warning)
-                            Button("Try Again") {
+                            Button("Retry") {
                                 renderSharePNG()
                             }
                             .buttonStyle(RunLabSecondaryButtonStyle())
@@ -804,14 +759,9 @@ struct RunShareCardSheet: View {
                 .padding(RunLabSpacing.lg)
             }
             .background(RunLabTheme.canvasBackground)
-            .navigationTitle("Share Summary")
+            .navigationTitle("Share Card")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") {
-                        dismiss()
-                    }
-                }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Done") {
                         dismiss()

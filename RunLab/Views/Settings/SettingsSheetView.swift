@@ -10,6 +10,9 @@ struct SettingsSheetView: View {
 
     @Environment(\.dismiss) private var dismiss
 
+    private enum Field { case age, maximum, resting, treadmill }
+    @FocusState private var focusedField: Field?
+
     @State private var ageText: String = ""
     @State private var customMaxHRText: String = ""
     @State private var restingHRText: String = ""
@@ -126,13 +129,21 @@ struct SettingsSheetView: View {
                 exportAndStorageSection
                 methodologySection
             }
+            .scrollDismissesKeyboard(.interactively)
             .navigationTitle("Settings")
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
             #endif
             .toolbar {
+                #if os(iOS)
+                ToolbarItemGroup(placement: .keyboard) {
+                    Spacer()
+                    Button("Done") { focusedField = nil }
+                }
+                #endif
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Done") {
+                        focusedField = nil
                         if hasUnsavedProfileChanges {
                             isShowingUnsavedProfileDialog = true
                         } else {
@@ -151,6 +162,11 @@ struct SettingsSheetView: View {
             .onDisappear {
                 if exportItem == nil {
                     cleanupLastExport()
+                }
+            }
+            .onChange(of: appStore.preferences.profile.ageYears) { previous, current in
+                if ageText == (previous.map(String.init) ?? "") {
+                    ageText = current.map(String.init) ?? ""
                 }
             }
             .sheet(isPresented: $isShowingOnboarding) {
@@ -177,17 +193,15 @@ struct SettingsSheetView: View {
                 Button("Cancel", role: .cancel) {}
             } message: {
                 if let error = parsedProfile.error {
-                    Text("Your profile edits contain an invalid value: \(error)")
-                } else {
-                    Text("You have unsaved changes to your local physiology profile.")
+                    Text(error)
                 }
             }
             .confirmationDialog(
-                "Delete All Local Real Sessions?",
+                "Delete All Saved Runs?",
                 isPresented: $isShowingDeleteConfirmation,
                 titleVisibility: .visible
             ) {
-                Button("Delete All Local Real Sessions", role: .destructive) {
+                Button("Delete All Saved Runs", role: .destructive) {
                     Task {
                         do {
                             try await appStore.deleteAllRealSessions()
@@ -199,7 +213,7 @@ struct SettingsSheetView: View {
                 }
                 Button("Cancel", role: .cancel) {}
             } message: {
-                Text("This permanently deletes all real workouts stored locally in RunLab. Your Apple Health data is untouched and will never be modified.")
+                Text("Permanently removes your saved runs from RunLab only.")
             }
             .alert("CSV Export Failed", isPresented: Binding(
                 get: { exportErrorMessage != nil },
@@ -232,23 +246,23 @@ struct SettingsSheetView: View {
     private var displayAndUnitsSection: some View {
         Section("Display & Units") {
             Picker("Units", selection: unitsBinding) {
-                Text("Miles / mph").tag(UnitPreference.imperial)
-                Text("Kilometers / km/h").tag(UnitPreference.metric)
+                Text("Miles").tag(UnitPreference.imperial)
+                Text("Kilometers").tag(UnitPreference.metric)
             }
             .pickerStyle(.segmented)
             .accessibilityLabel("Measurement units")
 
             Picker("Appearance", selection: appearanceBinding) {
-                ForEach(AppearancePreference.allCases, id: \.self) { option in
-                    Text(option.displayName).tag(option)
-                }
+                Text("Dark").tag(AppearancePreference.dark)
+                Text("Light").tag(AppearancePreference.light)
+                Text("Auto").tag(AppearancePreference.system)
             }
             .pickerStyle(.segmented)
             .accessibilityLabel("Appearance")
         }
     }
 
-    // MARK: - 2. Physiology Profile (Local Only)
+    // MARK: - 2. Profile
 
     private var physiologyProfileSection: some View {
         let evaluation = parsedProfile
@@ -257,10 +271,11 @@ struct SettingsSheetView: View {
         return Section {
             LabeledContent("Age (years)") {
                 HStack(spacing: RunLabSpacing.sm) {
-                    TextField("Optional", text: $ageText)
+                    TextField("—", text: $ageText)
                         #if os(iOS)
                         .keyboardType(.numberPad)
                         #endif
+                        .focused($focusedField, equals: .age)
                         .multilineTextAlignment(.trailing)
                         .monospacedDigit()
                         .frame(maxWidth: 72)
@@ -280,40 +295,24 @@ struct SettingsSheetView: View {
                         .font(.subheadline.weight(.semibold).monospacedDigit())
                         .foregroundStyle(.primary)
                 } label: {
-                    Text("Resolved Max HR")
+                    Text(evaluation.profile?.customMaxHeartRateBPM == nil ? "Est. Max HR" : "Custom Max HR")
                         .foregroundStyle(.secondary)
                 }
                 .accessibilityElement(children: .combine)
 
-                Text(resolved.sourceDescription)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-
                 if resolved.isTeen {
-                    Label {
-                        Text(
-                            String(
-                                format: "Under age 18: VO₂ max estimates are flagged as Exploratory (Dublin validation n=%d, MAE %.2f mL/kg/min).",
-                                DublinBenchmarkReference.teenExploratoryEligibleTests,
-                                DublinBenchmarkReference.teenExploratoryMAEMLKgMin
-                            )
-                        )
-                        .font(.caption.monospacedDigit())
+                    Text("VO₂ max marked exploratory under 18.")
+                        .font(.caption)
                         .foregroundStyle(RunLabTheme.warning)
-                        .fixedSize(horizontal: false, vertical: true)
-                    } icon: {
-                        Image(systemName: "exclamationmark.triangle")
-                            .foregroundStyle(RunLabTheme.warning)
-                            .accessibilityHidden(true)
-                    }
                 }
             }
 
             LabeledContent("Custom Max HR (bpm)") {
-                TextField("Optional", text: $customMaxHRText)
+                TextField("—", text: $customMaxHRText)
                     #if os(iOS)
                     .keyboardType(.numberPad)
                     #endif
+                    .focused($focusedField, equals: .maximum)
                     .multilineTextAlignment(.trailing)
                     .monospacedDigit()
                     .frame(maxWidth: 96)
@@ -324,10 +323,11 @@ struct SettingsSheetView: View {
             }
 
             LabeledContent("Resting HR (bpm)") {
-                TextField("Optional", text: $restingHRText)
+                TextField("—", text: $restingHRText)
                     #if os(iOS)
                     .keyboardType(.numberPad)
                     #endif
+                    .focused($focusedField, equals: .resting)
                     .multilineTextAlignment(.trailing)
                     .monospacedDigit()
                     .frame(maxWidth: 96)
@@ -338,7 +338,8 @@ struct SettingsSheetView: View {
             }
 
             LabeledContent("Treadmill Model") {
-                TextField("e.g., BowFlex T6", text: $treadmillLabelText)
+                TextField("Model only", text: $treadmillLabelText)
+                    .focused($focusedField, equals: .treadmill)
                     .multilineTextAlignment(.trailing)
                     .autocorrectionDisabled()
                     .onChange(of: treadmillLabelText) { _, _ in
@@ -354,12 +355,13 @@ struct SettingsSheetView: View {
             }
 
             if profileSavedBannerVisible {
-                Label("Profile saved locally", systemImage: "checkmark.circle")
+                Label("Profile saved", systemImage: "checkmark.circle")
                     .font(.caption.weight(.medium))
                     .foregroundStyle(RunLabTheme.positiveDelta)
             }
 
             Button {
+                focusedField = nil
                 guard let profile = evaluation.profile else { return }
                 Task {
                     await appStore.updateProfile(profile)
@@ -373,21 +375,21 @@ struct SettingsSheetView: View {
             }
             .disabled(!hasUnsavedProfileChanges || evaluation.profile == nil)
         } header: {
-            Text("Physiology Profile (Local Only)")
+            Text("Profile (Optional)")
         } footer: {
             if appStore.isDemoMode && appStore.preferences.profile.resolvedMaxHeartRate() == nil {
-                Text("Age enables Tanaka HRmax (208 − 0.7 × age) for submaximal VO₂ max and race anchor effort. Demo Mode uses an isolated age-17 synthetic profile until you save your own. Enter only a model label—never serial numbers or BLE addresses.")
+                Text("Demo runs default to age 17.")
             } else {
-                Text("Stored strictly on this device. Age enables Tanaka HRmax (208 − 0.7 × age) unless overridden by Custom Max HR. Enter only a model label—never serial numbers or BLE addresses.")
+                Text("Custom max HR overrides the age estimate.")
             }
         }
     }
 
-    // MARK: - 3. Apple Health (Read-Only)
+    // MARK: - 3. Apple Health
 
     private var appleHealthSection: some View {
         Section {
-            LabeledContent("Authorization Status") {
+            LabeledContent("Access") {
                 Text(healthStatusLabel(appStore.healthAuthState))
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
@@ -439,12 +441,12 @@ struct SettingsSheetView: View {
             }
             #endif
         } header: {
-            Text("Apple Health (Read-Only)")
+            Text("Apple Health")
         } footer: {
             if appStore.isDemoMode {
-                Text("Exit Demo Mode to sync real Apple Health workouts. RunLab never writes estimates or demo data to Apple Health; denied reads appear empty per Apple Health privacy. Path: Health app → Sharing → Apps → RunLab.")
-            } else {
-                Text("RunLab never writes estimates or demo data to Apple Health; denied reads appear empty per Apple Health privacy. Path: Health app → Sharing → Apps → RunLab.")
+                Text("Exit Demo Mode to sync runs.")
+            } else if appStore.healthAuthState == .requested || appStore.healthAuthState == .failed {
+                Text("Manage access in Health → Sharing → Apps → RunLab.")
             }
         }
     }
@@ -453,21 +455,19 @@ struct SettingsSheetView: View {
 
     private var demoModeSection: some View {
         Section {
-            Toggle("Enable Demo Mode", isOn: demoModeBinding)
+            Toggle("Demo Mode", isOn: demoModeBinding)
 
             if appStore.isDemoMode {
-                Button("Reset Demo Dataset") {
+                Button("Reset Demo Runs") {
                     appStore.resetDemoData()
                 }
             }
-        } header: {
-            Text("Demo Mode (Isolated Synthetic Dataset)")
         } footer: {
-            Text("14 realistic synthetic workouts kept strictly in memory — never saved to real storage or Apple Health.")
+            Text("14 sample runs, separate from your workouts.")
         }
     }
 
-    // MARK: - 5. CSV Export & Local Storage
+    // MARK: - 5. Exports & Storage
 
     private var exportAndStorageSection: some View {
         Section {
@@ -482,7 +482,7 @@ struct SettingsSheetView: View {
             Button {
                 prepareAndShareBMEReport()
             } label: {
-                Label("Export BME Pilot Report (Markdown)", systemImage: "doc.richtext")
+                Label("Export BME Report (.md)", systemImage: "doc.richtext")
             }
             .disabled(appStore.activeSessions.isEmpty)
             #else
@@ -501,20 +501,20 @@ struct SettingsSheetView: View {
             #endif
 
             if let storage = appStore.storageSummary {
-                LabeledContent("Local Real Sessions") {
+                LabeledContent("Saved Runs") {
                     Text("\(storage.sessionCount)")
                         .font(.subheadline.monospacedDigit())
                         .foregroundStyle(.secondary)
                 }
 
-                LabeledContent("Storage Size") {
+                LabeledContent("Storage") {
                     Text(ByteCountFormatter.string(fromByteCount: storage.totalBytes, countStyle: .file))
                         .font(.subheadline.monospacedDigit())
                         .foregroundStyle(.secondary)
                 }
 
-                LabeledContent("Backup Status") {
-                    Text(storage.excludedFromBackup ? "Excluded from iCloud Backup" : "Included in Backup")
+                LabeledContent("iCloud Backup") {
+                    Text(storage.excludedFromBackup ? "Excluded" : "Included")
                         .font(.subheadline)
                         .foregroundStyle(storage.excludedFromBackup ? RunLabTheme.positiveDelta : .secondary)
                 }
@@ -527,7 +527,7 @@ struct SettingsSheetView: View {
                     }
                 }
             } else {
-                LabeledContent("Local Real Sessions") {
+                LabeledContent("Saved Runs") {
                     Text("\(appStore.realSessions.count)")
                         .font(.subheadline.monospacedDigit())
                         .foregroundStyle(.secondary)
@@ -537,30 +537,31 @@ struct SettingsSheetView: View {
             Button(role: .destructive) {
                 isShowingDeleteConfirmation = true
             } label: {
-                Label("Delete All Local Real Sessions", systemImage: "trash")
+                Label("Delete All Saved Runs", systemImage: "trash")
             }
             .disabled(appStore.realSessions.isEmpty)
         } header: {
-            Text("CSV Export & Local Storage")
+            Text("Exports & Storage")
         } footer: {
-            Text("Exported CSVs contain no names or hardware IDs, but your chosen destination such as iCloud Drive may sync. Deleting local real sessions never modifies Apple Health.")
+            Text("Exported files may sync with your chosen service.")
         }
     }
 
     // MARK: - 6. Scientific Methodology
 
     private var methodologySection: some View {
-        Section("Scientific Methodology") {
+        Section("About") {
             NavigationLink {
                 MethodologyView()
             } label: {
-                Label("Methods, Citations & Limitations", systemImage: "doc.text.magnifyingglass")
+                Label("Methods & Evidence", systemImage: "doc.text.magnifyingglass")
             }
 
             Button {
+                focusedField = nil
                 isShowingOnboarding = true
             } label: {
-                Label("Show Quick Intro", systemImage: "hand.wave")
+                Label("Show Introduction", systemImage: "hand.wave")
             }
         }
     }
@@ -576,10 +577,10 @@ struct SettingsSheetView: View {
 
     private func healthStatusLabel(_ state: HealthAuthorizationState) -> String {
         switch state {
-        case .notAvailableOnDevice: "Unavailable on device"
+        case .notAvailableOnDevice: "Unavailable"
         case .notRequested: "Not requested"
-        case .requested: "Access requested (read-only)"
-        case .failed: "Authorization failed"
+        case .requested: "Requested"
+        case .failed: "Failed"
         }
     }
 

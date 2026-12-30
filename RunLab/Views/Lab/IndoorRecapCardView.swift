@@ -3,8 +3,8 @@ import SwiftUI
 
 struct IndoorRecapCardView: View {
     private enum RecapWindow: String, CaseIterable, Identifiable {
-        case allTime = "All-Time"
-        case last30Days = "30 Days"
+        case allTime = "All"
+        case last30Days = "30d"
 
         var id: String { rawValue }
     }
@@ -80,11 +80,9 @@ struct IndoorRecapCardView: View {
         let meters = displayElevationMeters
         guard meters >= 20 else { return nil }
         if meters > 1000 {
-            let ratio = meters / 1917.0
-            return String(format: "≈ %.1f× Mt. Washington", ratio)
+            return String(format: "≈ %.1f× Mt. Washington", meters / 1917.0)
         }
-        let ratio = meters / 381.0
-        return String(format: "≈ %.1f× Empire State Building", ratio)
+        return String(format: "≈ %.1f× Empire State", meters / 381.0)
     }
 
     private var highestEfficiencyRun: (session: MatchedRunSession, efficiency: EfficiencyResult)? {
@@ -104,29 +102,42 @@ struct IndoorRecapCardView: View {
         let values = scopedSessions.compactMap { analyses[$0.id]?.deviceAgreement.value?.signedDisagreementPercent }
             .filter(\.isFinite)
         guard !values.isEmpty else { return nil }
-        let mean = values.reduce(0, +) / Double(values.count)
-        return (mean, values.count)
+        return (values.reduce(0, +) / Double(values.count), values.count)
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: RunLabSpacing.md) {
             headerRow
 
-            LazyVGrid(
-                columns: dynamicTypeSize.isAccessibilitySize
-                    ? [GridItem(.flexible())]
-                    : [
-                        GridItem(.flexible(), spacing: RunLabSpacing.sm),
-                        GridItem(.flexible(), spacing: RunLabSpacing.sm)
-                    ],
-                spacing: RunLabSpacing.sm
-            ) {
-                distanceTile
-                elevationTile
-                efficiencyTile
+            Divider()
 
-                if let agreement = averageAgreementOffset {
-                    agreementTile(meanSignedPercent: agreement.meanSignedPercent, count: agreement.count)
+            if dynamicTypeSize.isAccessibilitySize {
+                VStack(alignment: .leading, spacing: RunLabSpacing.md) {
+                    distanceCell
+                    Divider()
+                    elevationCell
+                    Divider()
+                    efficiencyCell
+                    if let agreement = averageAgreementOffset {
+                        Divider()
+                        agreementCell(meanSignedPercent: agreement.meanSignedPercent, count: agreement.count)
+                    }
+                }
+            } else {
+                LazyVGrid(
+                    columns: [
+                        GridItem(.flexible(), spacing: RunLabSpacing.lg),
+                        GridItem(.flexible(), spacing: RunLabSpacing.lg)
+                    ],
+                    alignment: .leading,
+                    spacing: RunLabSpacing.md
+                ) {
+                    distanceCell
+                    elevationCell
+                    efficiencyCell
+                    if let agreement = averageAgreementOffset {
+                        agreementCell(meanSignedPercent: agreement.meanSignedPercent, count: agreement.count)
+                    }
                 }
             }
         }
@@ -137,38 +148,34 @@ struct IndoorRecapCardView: View {
 
     @ViewBuilder
     private var headerRow: some View {
-        let subtitle = "\(scopedSessions.count) indoor run\(scopedSessions.count == 1 ? "" : "s")"
-
+        let countText = "\(scopedSessions.count) run\(scopedSessions.count == 1 ? "" : "s")"
         if dynamicTypeSize.isAccessibilitySize {
             VStack(alignment: .leading, spacing: RunLabSpacing.sm) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Indoor Recap")
+                HStack(alignment: .firstTextBaseline, spacing: RunLabSpacing.sm) {
+                    Text("Recap")
                         .font(.headline)
                         .foregroundStyle(.primary)
                         .accessibilityAddTraits(.isHeader)
-                    Text(subtitle)
+                    Text(countText)
                         .font(.caption.monospacedDigit())
                         .foregroundStyle(.secondary)
                 }
-
                 windowPicker
             }
         } else {
             HStack(alignment: .center, spacing: RunLabSpacing.sm) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Indoor Recap")
+                HStack(alignment: .firstTextBaseline, spacing: RunLabSpacing.sm) {
+                    Text("Recap")
                         .font(.headline)
                         .foregroundStyle(.primary)
                         .accessibilityAddTraits(.isHeader)
-                    Text(subtitle)
+                    Text(countText)
                         .font(.caption.monospacedDigit())
                         .foregroundStyle(.secondary)
                 }
-
                 Spacer(minLength: RunLabSpacing.xs)
-
                 windowPicker
-                    .frame(maxWidth: 168)
+                    .frame(maxWidth: 120)
             }
         }
     }
@@ -183,109 +190,63 @@ struct IndoorRecapCardView: View {
         .accessibilityLabel("Indoor recap timeframe")
     }
 
-    private var distanceTile: some View {
+    private var distanceCell: some View {
         let formatted = RunLabFormatting.formatDistance(meters: displayDistanceMeters, units: units)
-        return VStack(alignment: .leading, spacing: RunLabSpacing.xs) {
-            Label {
-                Text(selectedWindow == .allTime ? "All-Time Distance" : "30-Day Distance")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            } icon: {
-                Image(systemName: "figure.indoor.run")
-                    .font(.caption)
-                    .foregroundStyle(RunLabTheme.tint)
-            }
-
-            Text(formatted)
-                .font(.title3.weight(.semibold).monospacedDigit())
-                .foregroundStyle(.primary)
-                .minimumScaleFactor(0.8)
-                .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
-
-            Text(selectedWindow == .allTime ? "Total recorded indoor volume" : "Rolling last 30 days")
-                .font(.caption2)
+        return VStack(alignment: .leading, spacing: 2) {
+            Text("Distance")
+                .font(.caption)
                 .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
+            Text(formatted)
+                .font(.title2.weight(.bold).monospacedDigit())
+                .foregroundStyle(.primary)
+                .minimumScaleFactor(0.75)
+                .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
         }
-        .padding(RunLabSpacing.md)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(
-            RunLabTheme.surfaceElevated,
-            in: RoundedRectangle(cornerRadius: RunLabRadius.compact, style: .continuous)
-        )
+        .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(
             "\(selectedWindow == .allTime ? "All-time" : "30-day") indoor distance: \(formatted)."
         )
     }
 
-    private var elevationTile: some View {
+    private var elevationCell: some View {
         let formatted = RunLabFormatting.formatElevation(meters: displayElevationMeters, units: units)
-        return VStack(alignment: .leading, spacing: RunLabSpacing.xs) {
-            Label {
-                Text("Equiv. Climb")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            } icon: {
-                Image(systemName: "mountain.2")
-                    .font(.caption)
-                    .foregroundStyle(RunLabTheme.incline)
-            }
-
+        return VStack(alignment: .leading, spacing: 2) {
+            Text("Equiv. Climb")
+                .font(.caption)
+                .foregroundStyle(.secondary)
             Text(formatted)
-                .font(.title3.weight(.semibold).monospacedDigit())
-                .foregroundStyle(.primary)
-                .minimumScaleFactor(0.8)
+                .font(.title2.weight(.bold).monospacedDigit())
+                .foregroundStyle(RunLabTheme.incline)
+                .minimumScaleFactor(0.75)
                 .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
-
             if let landmarkComparison {
-                Text("\(landmarkComparison) (fun equivalence)")
+                Text(landmarkComparison)
                     .font(.caption2.monospacedDigit())
                     .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            } else {
-                Text("Requires positive incline")
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
             }
-
-            ProvenanceBadge(provenance: .derived, compact: true)
-                .padding(.top, 1)
         }
-        .padding(RunLabSpacing.md)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(
-            RunLabTheme.surfaceElevated,
-            in: RoundedRectangle(cornerRadius: RunLabRadius.compact, style: .continuous)
-        )
+        .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(
             landmarkComparison.map {
-                "Equivalent elevation climbed: \(formatted). Fun equivalence: \($0). Source: Derived."
-            } ?? "Equivalent elevation climbed: \(formatted). Source: Derived."
+                "Equivalent climb: \(formatted). \($0). Derived."
+            } ?? "Equivalent climb: \(formatted). Derived."
         )
     }
 
     @ViewBuilder
-    private var efficiencyTile: some View {
+    private var efficiencyCell: some View {
         if let best = highestEfficiencyRun {
             let valueText = String(format: "%.2f m/beat", best.efficiency.metersPerBeat)
             let dateText = best.session.startDate.formatted(date: .abbreviated, time: .omitted)
 
-            let tileContent = VStack(alignment: .leading, spacing: RunLabSpacing.xs) {
-                HStack(alignment: .top, spacing: RunLabSpacing.xs) {
-                    Label {
-                        Text("Peak Efficiency")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    } icon: {
-                        Image(systemName: "bolt.heart")
-                            .font(.caption)
-                            .foregroundStyle(RunLabTheme.positiveDelta)
-                    }
-
-                    Spacer(minLength: 2)
-
+            let content = VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: RunLabSpacing.xs) {
+                    Text("Best Efficiency")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
                     if onSelectSession != nil {
                         Image(systemName: "chevron.right")
                             .font(.caption2.weight(.semibold))
@@ -293,121 +254,72 @@ struct IndoorRecapCardView: View {
                             .accessibilityHidden(true)
                     }
                 }
-
                 Text(valueText)
-                    .font(.title3.weight(.semibold).monospacedDigit())
-                    .foregroundStyle(.primary)
-                    .minimumScaleFactor(0.8)
+                    .font(.title2.weight(.bold).monospacedDigit())
+                    .foregroundStyle(RunLabTheme.positiveDelta)
+                    .minimumScaleFactor(0.75)
                     .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
-
-                Text("\(best.session.title) · \(dateText)")
+                Text(dateText)
                     .font(.caption2)
                     .foregroundStyle(.secondary)
-                    .lineLimit(dynamicTypeSize.isAccessibilitySize ? 2 : 1)
-
-                ProvenanceBadge(provenance: .derived, compact: true)
-                    .padding(.top, 1)
             }
-            .padding(RunLabSpacing.md)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            .background(
-                RunLabTheme.surfaceElevated,
-                in: RoundedRectangle(cornerRadius: RunLabRadius.compact, style: .continuous)
-            )
+            .frame(maxWidth: .infinity, alignment: .leading)
 
             if let onSelectSession {
                 Button {
                     onSelectSession(best.session.id)
                 } label: {
-                    tileContent
+                    content
                 }
                 .buttonStyle(.plain)
-                .frame(minHeight: 44)
-                .contentShape(RoundedRectangle(cornerRadius: RunLabRadius.compact, style: .continuous))
+                .frame(minHeight: 44, alignment: .leading)
+                .contentShape(Rectangle())
                 .accessibilityElement(children: .ignore)
-                .accessibilityLabel(
-                    "Highest aerobic efficiency: \(valueText) on \(best.session.title), \(dateText). Source: Derived."
-                )
+                .accessibilityLabel("Best efficiency: \(valueText) on \(best.session.title), \(dateText). Derived.")
                 .accessibilityAddTraits(.isButton)
                 .accessibilityHint("Opens this workout.")
             } else {
-                tileContent
+                content
                     .accessibilityElement(children: .ignore)
-                    .accessibilityLabel(
-                        "Highest aerobic efficiency: \(valueText) on \(best.session.title), \(dateText). Source: Derived."
-                    )
+                    .accessibilityLabel("Best efficiency: \(valueText) on \(best.session.title), \(dateText). Derived.")
             }
         } else {
-            VStack(alignment: .leading, spacing: RunLabSpacing.xs) {
-                Label {
-                    Text("Peak Efficiency")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                } icon: {
-                    Image(systemName: "bolt.heart")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Best Efficiency")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
                 Text("—")
-                    .font(.title3.weight(.semibold).monospacedDigit())
+                    .font(.title2.weight(.bold).monospacedDigit())
                     .foregroundStyle(.secondary)
-
-                Text("Needs steady heart rate and speed")
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
             }
-            .padding(RunLabSpacing.md)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            .background(
-                RunLabTheme.surfaceElevated,
-                in: RoundedRectangle(cornerRadius: RunLabRadius.compact, style: .continuous)
-            )
+            .frame(maxWidth: .infinity, alignment: .leading)
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel("Highest aerobic efficiency unavailable. Requires steady heart rate and speed.")
+            .accessibilityLabel("Best efficiency unavailable.")
         }
     }
 
-    private func agreementTile(meanSignedPercent: Double, count: Int) -> some View {
+    private func agreementCell(meanSignedPercent: Double, count: Int) -> some View {
         let sign = meanSignedPercent < 0 ? "−" : "+"
         let formatted = String(format: "%@%.1f%%", sign, abs(meanSignedPercent))
         let tint: Color = abs(meanSignedPercent) > 10 ? RunLabTheme.warning : RunLabTheme.positiveDelta
 
-        return VStack(alignment: .leading, spacing: RunLabSpacing.xs) {
-            Label {
-                Text("Watch vs. Belt")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            } icon: {
-                Image(systemName: "arrow.left.and.right.square")
-                    .font(.caption)
-                    .foregroundStyle(tint)
-            }
-
+        return VStack(alignment: .leading, spacing: 2) {
+            Text("Watch vs. Belt")
+                .font(.caption)
+                .foregroundStyle(.secondary)
             Text(formatted)
-                .font(.title3.weight(.semibold).monospacedDigit())
+                .font(.title2.weight(.bold).monospacedDigit())
                 .foregroundStyle(tint)
-                .minimumScaleFactor(0.8)
+                .minimumScaleFactor(0.75)
                 .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
-
-            Text("Avg signed offset · n = \(count)")
+            Text("n=\(count)")
                 .font(.caption2.monospacedDigit())
                 .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-
-            ProvenanceBadge(provenance: .derived, compact: true)
-                .padding(.top, 1)
         }
-        .padding(RunLabSpacing.md)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(
-            RunLabTheme.surfaceElevated,
-            in: RoundedRectangle(cornerRadius: RunLabRadius.compact, style: .continuous)
-        )
+        .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(
-            "Average Watch versus treadmill offset: \(meanSignedPercent < 0 ? "minus" : "plus") \(String(format: "%.1f", abs(meanSignedPercent))) percent across \(count) matched runs. Source: Derived."
+            "Average Watch versus belt offset: \(meanSignedPercent < 0 ? "minus" : "plus") \(String(format: "%.1f", abs(meanSignedPercent))) percent across \(count) matched runs."
         )
     }
 }

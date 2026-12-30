@@ -6,6 +6,7 @@ struct WorkoutDetailView: View {
     @Bindable var appStore: RunLabAppStore
     let sessionID: UUID
 
+    @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var typeSize
     @State private var manual = false
     @State private var matching = false
@@ -15,8 +16,11 @@ struct WorkoutDetailView: View {
     @State private var document: RunCSV?
     @State private var filename = ""
     @State private var failure: String?
+    @State private var failureTitle = "Action Failed"
     @State private var showShareCard = false
     @State private var showSegmentInspector = false
+    @State private var showUnavailable = false
+    @State private var confirmDelete = false
 
     private var units: UnitPreference { appStore.preferences.units }
 
@@ -33,12 +37,16 @@ struct WorkoutDetailView: View {
                 content(run)
                     .toolbar {
                         ToolbarItem(placement: .topBarTrailing) {
-                            Menu("Run actions", systemImage: "ellipsis.circle") {
+                            Menu("Actions", systemImage: "ellipsis.circle") {
                                 if appStore.analysis(for: run.id) != nil {
-                                    Button("Share Summary Card", systemImage: "photo") { showShareCard = true }
+                                    Button("Share Card", systemImage: "photo") { showShareCard = true }
                                 }
                                 Button("Export CSV", systemImage: "square.and.arrow.up") { warnExport = true }
                                 actions(run)
+                                Divider()
+                                Button("Delete Run", systemImage: "trash", role: .destructive) {
+                                    confirmDelete = true
+                                }
                             }
                         }
                     }
@@ -62,18 +70,38 @@ struct WorkoutDetailView: View {
                 ContentUnavailableView("Summary Unavailable", systemImage: "photo")
             }
         }
-        .alert("Export workout data?", isPresented: $warnExport) {
+        .alert("Export CSV?", isPresented: $warnExport) {
             Button("Choose Destination") { if let run { export(run.id) } }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("This CSV includes private workout data. A cloud destination may sync the file to other devices.")
+            Text("Contains local workout data.")
+        }
+        .alert("Delete Run?", isPresented: $confirmDelete) {
+            Button("Delete", role: .destructive) {
+                guard let run else { return }
+                Task {
+                    do {
+                        try await appStore.deleteSession(id: run.id)
+                        dismiss()
+                    } catch {
+                        failureTitle = "Delete Failed"
+                        failure = error.localizedDescription
+                    }
+                }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Removes this run locally. Apple Health is unchanged.")
         }
         .fileExporter(isPresented: $exporting, document: document, contentType: .commaSeparatedText,
                       defaultFilename: filename) { result in
-            if case .failure(let error) = result { failure = error.localizedDescription }
+            if case .failure(let error) = result {
+                failureTitle = "Export Failed"
+                failure = error.localizedDescription
+            }
         }
         .onChange(of: exporting) { if !exporting { document = nil } }
-        .alert("Couldn’t export CSV", isPresented: .init(
+        .alert(failureTitle, isPresented: .init(
             get: { failure != nil }, set: { if !$0 { failure = nil } }
         )) {} message: { Text(failure ?? "") }
     }
@@ -85,13 +113,16 @@ struct WorkoutDetailView: View {
             document = RunCSV(data: try Data(contentsOf: url))
             filename = url.deletingPathExtension().lastPathComponent
             exporting = true
-        } catch { failure = error.localizedDescription }
+        } catch {
+            failureTitle = "Export Failed"
+            failure = error.localizedDescription
+        }
     }
 
     @ViewBuilder
     private func actions(_ run: MatchedRunSession) -> some View {
         if run.treadmillSession == nil || run.treadmillSession?.manualEntry != nil {
-            Button(run.treadmillSession == nil ? "Add Manual Console Data" : "Edit Manual Console Data",
+            Button(run.treadmillSession == nil ? "Add Console Data" : "Edit Console Data",
                    systemImage: "pencil.line") { manual = true }
         }
         if !run.isMatched && !appStore.matchCandidates(for: run).isEmpty {
@@ -101,27 +132,23 @@ struct WorkoutDetailView: View {
     }
 
     private func content(_ run: MatchedRunSession) -> some View {
-        ScrollView {
-            LazyVStack(alignment: .leading, spacing: 16) {
-                if run.isDemo {
-                    Label("Demo Mode · Synthetic data", systemImage: "testtube.2")
-                        .font(.footnote).foregroundStyle(RunLabTheme.warning)
-                }
-                summary(run)
-                if let analysis = appStore.analysis(for: run.id) {
-                    metric("Flat-Equivalent Time", analysis.flatEquivalent) { result, _, quality in
+        let analysis = appStore.analysis(for: run.id)
+        return ScrollView {
+            LazyVStack(alignment: .leading, spacing: RunLabSpacing.lg) {
+                heroSummary(run, analysis: analysis)
+
+                if let analysis {
+                    if case let .available(result, _, quality, _, _) = analysis.flatEquivalent {
                         FlatEquivalentDeltaBanner(result: result, units: units, quality: quality)
                     }
+
                     let intervals = analysis.intervals.value?.intervals ?? []
                     if analysis.synchronizedTrace.contains(where: {
                         !$0.isGap && ($0.heartRateBPM != nil || $0.speedMetersPerSecond != nil || $0.inclinePercent != nil)
                     }) {
-                        heading("Synchronized telemetry")
                         SynchronizedChartsView(trace: analysis.synchronizedTrace, intervals: intervals, units: units)
-                    } else if analysis.synchronizedTrace.contains(where: { $0.heartRateBPM != nil || $0.speedMetersPerSecond != nil }) {
-                        UnavailableMetricRow(title: "Synchronized telemetry",
-                            reason: "The recordings have no shared samples outside signal gaps.")
                     }
+
                     if run.activeDurationSeconds >= 60 {
                         DisclosureGroup(isExpanded: $showSegmentInspector) {
                             SegmentInspectorView(
@@ -132,81 +159,226 @@ struct WorkoutDetailView: View {
                             )
                             .padding(.top, RunLabSpacing.sm)
                         } label: {
-                            Text("Inspect Custom Segment")
-                                .font(.headline)
+                            Label("Inspect Segment", systemImage: "slider.horizontal.3")
+                                .font(.subheadline.weight(.semibold))
                                 .foregroundStyle(.primary)
                                 .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                                 .contentShape(Rectangle())
                         }
                         .tint(RunLabTheme.tint)
                     }
-                    heading("Physiology & biomechanics")
-                    physiology(run, analysis)
+
+                    if hasMetrics(run, analysis) {
+                        heading("Metrics")
+                        metricsGrid(run, analysis)
+                    }
+
                     if !intervals.isEmpty {
-                        heading("Detected intervals")
-                        ForEach(intervals) { interval in intervalRow(interval) }
+                        heading("Intervals")
+                        intervalsList(intervals)
+                    }
+
+                    let withheld = withheldMetrics(from: analysis)
+                    if !withheld.isEmpty {
+                        DisclosureGroup(isExpanded: $showUnavailable) {
+                            VStack(alignment: .leading, spacing: RunLabSpacing.sm) {
+                                ForEach(Array(withheld.enumerated()), id: \.element.id) { index, item in
+                                    if index > 0 {
+                                        Rectangle()
+                                            .fill(RunLabTheme.hairlineBorder)
+                                            .frame(height: 1)
+                                    }
+                                    UnavailableMetricRow(
+                                        title: item.title,
+                                        reason: item.reason,
+                                        guidance: item.guidance,
+                                        methodVersion: item.methodVersion,
+                                        showsSurface: false
+                                    )
+                                }
+                            }
+                            .padding(RunLabSpacing.lg)
+                            .runLabSurface()
+                            .padding(.top, RunLabSpacing.xs)
+                        } label: {
+                            Text("Unavailable (\(withheld.count))")
+                                .font(.footnote.weight(.medium))
+                                .foregroundStyle(.secondary)
+                                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                                .contentShape(Rectangle())
+                        }
+                        .tint(.secondary)
                     }
                 }
+
                 context(run)
             }
             .monospacedDigit()
-            .padding(16)
+            .padding(.horizontal, RunLabSpacing.lg)
+            .padding(.top, RunLabSpacing.sm)
+            .padding(.bottom, RunLabSpacing.xxl)
         }
         .background(RunLabTheme.canvasBackground)
     }
 
     private func heading(_ title: String) -> some View {
-        Text(title).font(.title3.bold()).accessibilityAddTraits(.isHeader).padding(.top, 8)
+        Text(title)
+            .font(.headline)
+            .foregroundStyle(.primary)
+            .accessibilityAddTraits(.isHeader)
+            .padding(.top, RunLabSpacing.xs)
     }
 
-    private func summary(_ run: MatchedRunSession) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text(run.startDate, format: .dateTime.weekday().month().day().year().hour().minute())
-                .font(.subheadline).foregroundStyle(.secondary)
-            if let primary = run.primaryDistanceMeters {
-                Text(distance(primary.value)).font(.largeTitle.bold())
-                ProvenanceBadge(provenance: primary.provenance, compact: true)
+    private func heroSummary(_ run: MatchedRunSession, analysis: WorkoutAnalysisSnapshot?) -> some View {
+        let primaryDistance = run.primaryDistanceMeters
+        let avgSpeed: Double? = {
+            if let s = analysis?.averageSpeedMetersPerSecond, s > 0.1, s.isFinite {
+                return s
             }
-            Label("Active \(time(run.activeDurationSeconds))", systemImage: "timer")
-                .accessibilityLabel("Active duration \(Duration.seconds(run.activeDurationSeconds).formatted(.units()))")
-            if let name = run.treadmillSession?.machineLabel { Label(name, systemImage: "figure.indoor.run") }
-            if let source = run.healthKitWorkout?.source.sourceName { Label(source, systemImage: "applewatch") }
+            if let d = primaryDistance?.value, d > 0, run.activeDurationSeconds > 0 {
+                return d / run.activeDurationSeconds
+            }
+            return nil
+        }()
+        let sourceParts = [run.treadmillSession?.machineLabel, run.healthKitWorkout?.source.sourceName].compactMap { $0 }
+
+        return VStack(alignment: .leading, spacing: RunLabSpacing.md) {
+            HStack(alignment: .center, spacing: RunLabSpacing.sm) {
+                Text(run.startDate, format: .dateTime.weekday(.abbreviated).month(.abbreviated).day().hour().minute())
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                Spacer(minLength: RunLabSpacing.xs)
+                if run.isDemo {
+                    Label("Demo", systemImage: "testtube.2")
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(RunLabTheme.warning)
+                        .padding(.horizontal, RunLabSpacing.sm)
+                        .padding(.vertical, 3)
+                        .background(RunLabTheme.warning.opacity(0.14), in: Capsule())
+                }
+            }
+
+            if let primary = primaryDistance {
+                ViewThatFits(in: .horizontal) {
+                    HStack(alignment: .firstTextBaseline, spacing: RunLabSpacing.sm) {
+                        Text(distance(primary.value))
+                            .font(.largeTitle.weight(.bold))
+                            .foregroundStyle(.primary)
+                        ProvenanceBadge(provenance: primary.provenance, compact: true)
+                    }
+                    VStack(alignment: .leading, spacing: RunLabSpacing.xs) {
+                        Text(distance(primary.value))
+                            .font(.largeTitle.weight(.bold))
+                            .foregroundStyle(.primary)
+                        ProvenanceBadge(provenance: primary.provenance, compact: true)
+                    }
+                }
+            } else {
+                Text(time(run.activeDurationSeconds))
+                    .font(.largeTitle.weight(.bold))
+                    .foregroundStyle(.primary)
+            }
+
+            heroStatStrip(run: run, analysis: analysis, avgSpeed: avgSpeed)
+
+            if !sourceParts.isEmpty {
+                Text(sourceParts.joined(separator: " · "))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+
             if let watch = run.healthKitWorkout?.watchTotalDistanceMeters,
                let belt = run.treadmillSession,
                let meters = belt.manualEntry?.totalDistanceMeters ?? belt.totalDistanceMeters ??
                 belt.samples.last(where: { $0.cumulativeDistanceMeters != nil })?.cumulativeDistanceMeters {
-                Divider()
-                let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading)) : AnyLayout(HStackLayout())
+                Rectangle()
+                    .fill(RunLabTheme.hairlineBorder)
+                    .frame(height: 1)
+
+                let layout = typeSize.isAccessibilitySize
+                    ? AnyLayout(VStackLayout(alignment: .leading, spacing: RunLabSpacing.xs))
+                    : AnyLayout(HStackLayout(spacing: RunLabSpacing.lg))
                 layout {
-                    comparison("Watch", watch, .watchMeasured)
-                    comparison("Treadmill", meters, belt.totalDistanceProvenance)
+                    comparison("Watch", watch)
+                    comparison("Treadmill", meters)
+                    if case let .available(v, _, _, _, _) = analysis?.deviceAgreement {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Delta").font(.caption).foregroundStyle(.secondary)
+                            Text(signed(v.signedDisagreementPercent))
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundStyle(abs(v.signedDisagreementPercent) <= 3 ? RunLabTheme.positiveDelta : RunLabTheme.warning)
+                        }
+                    }
                 }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(16)
-        .runLabSurface()
+        .padding(RunLabSpacing.lg)
+        .runLabSurface(elevated: true)
     }
 
-    private func comparison(_ title: String, _ meters: Double, _ source: MeasurementProvenance) -> some View {
-        VStack(alignment: .leading) {
-            Text(title).font(.caption).foregroundStyle(.secondary)
-            Text(distance(meters)).font(.headline)
-            ProvenanceBadge(provenance: source, compact: true)
+    @ViewBuilder
+    private func heroStatStrip(run: MatchedRunSession, analysis: WorkoutAnalysisSnapshot?, avgSpeed: Double?) -> some View {
+        let stats: [(label: String, value: String, tint: Color)] = {
+            var items: [(String, String, Color)] = [
+                ("Time", time(run.activeDurationSeconds), .primary)
+            ]
+            if let avgSpeed {
+                items.append(("Pace", RunLabFormatting.formatPace(metersPerSecond: avgSpeed, units: units), .primary))
+            }
+            if let hr = analysis?.averageHeartRateBPM {
+                items.append(("Avg HR", "\(number(hr, 0)) bpm", RunLabTheme.heartRate))
+            }
+            if let grade = analysis?.averageInclinePercent {
+                items.append(("Grade", RunLabFormatting.formatGrade(percent: grade), RunLabTheme.incline))
+            } else if let peak = analysis?.peakHeartRateBPM {
+                items.append(("Peak HR", "\(number(peak, 0))", RunLabTheme.heartRate))
+            }
+            return items
+        }()
+
+        if typeSize.isAccessibilitySize {
+            LazyVGrid(columns: [GridItem(.flexible(), alignment: .leading), GridItem(.flexible(), alignment: .leading)], spacing: RunLabSpacing.sm) {
+                ForEach(stats, id: \.label) { stat in
+                    heroStatCell(stat.label, stat.value, tint: stat.tint)
+                }
+            }
+        } else {
+            HStack(spacing: RunLabSpacing.md) {
+                ForEach(Array(stats.enumerated()), id: \.element.label) { index, stat in
+                    if index > 0 {
+                        Rectangle()
+                            .fill(RunLabTheme.hairlineBorder)
+                            .frame(width: 1, height: 28)
+                    }
+                    heroStatCell(stat.label, stat.value, tint: stat.tint)
+                }
+            }
+        }
+    }
+
+    private func heroStatCell(_ label: String, _ value: String, tint: Color) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(label)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            Text(value)
+                .font(.headline.weight(.semibold))
+                .foregroundStyle(tint)
+                .lineLimit(1)
+                .minimumScaleFactor(0.75)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .combine)
     }
 
-    @ViewBuilder
-    private func metric<Value, Content: View>(_ name: String, _ metric: MetricAvailability<Value>,
-        @ViewBuilder display: (Value, MeasurementProvenance, QualityFlag) -> Content) -> some View {
-        switch metric {
-        case let .available(value, source, quality, _, _):
-            display(value, source, quality)
-        case let .unavailable(reason, guidance, version):
-            UnavailableMetricRow(title: name, reason: reason, guidance: guidance, methodVersion: version)
+    private func comparison(_ title: String, _ meters: Double) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(title).font(.caption).foregroundStyle(.secondary)
+            Text(distance(meters)).font(.subheadline.weight(.semibold))
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .combine)
     }
 
     private struct WithheldMetric: Identifiable {
@@ -219,184 +391,257 @@ struct WorkoutDetailView: View {
 
     private func withheldMetrics(from analysis: WorkoutAnalysisSnapshot) -> [WithheldMetric] {
         var items: [WithheldMetric] = []
+        if case let .unavailable(reason, guidance, version) = analysis.flatEquivalent {
+            items.append(WithheldMetric(id: "flat", title: "Flat-Equivalent", reason: reason, guidance: guidance, methodVersion: version))
+        }
         if case let .unavailable(reason, guidance, version) = analysis.vo2Max {
-            items.append(WithheldMetric(id: "vo2", title: "Indoor VO₂ max", reason: reason, guidance: guidance, methodVersion: version))
+            items.append(WithheldMetric(id: "vo2", title: "VO₂ Max", reason: reason, guidance: guidance, methodVersion: version))
         }
         if case let .unavailable(reason, guidance, version) = analysis.cardiacDrift {
-            items.append(WithheldMetric(id: "drift", title: "Cardiac drift proxy", reason: reason, guidance: guidance, methodVersion: version))
+            items.append(WithheldMetric(id: "drift", title: "Cardiac Drift", reason: reason, guidance: guidance, methodVersion: version))
         }
         if case let .unavailable(reason, guidance, version) = analysis.efficiency {
-            items.append(WithheldMetric(id: "efficiency", title: "Aerobic efficiency", reason: reason, guidance: guidance, methodVersion: version))
+            items.append(WithheldMetric(id: "efficiency", title: "Efficiency", reason: reason, guidance: guidance, methodVersion: version))
         }
         switch analysis.biomechanics {
         case let .available(value, _, _, _, _):
             if value.averageStepLengthMeters == nil {
                 items.append(WithheldMetric(
                     id: "step_length",
-                    title: "Average step length",
-                    reason: "The step intervals or treadmill distance don’t cover the same active time.",
+                    title: "Step Length",
+                    reason: "Step intervals and belt distance don’t overlap.",
                     guidance: nil,
                     methodVersion: nil
                 ))
             }
         case let .unavailable(reason, guidance, version):
-            items.append(WithheldMetric(id: "biomechanics", title: "Cadence & step length", reason: reason, guidance: guidance, methodVersion: version))
+            items.append(WithheldMetric(id: "biomechanics", title: "Running Form", reason: reason, guidance: guidance, methodVersion: version))
         }
         if case let .unavailable(reason, guidance, version) = analysis.deviceAgreement {
-            items.append(WithheldMetric(id: "agreement", title: "Distance disagreement", reason: reason, guidance: guidance, methodVersion: version))
+            items.append(WithheldMetric(id: "agreement", title: "Watch vs Belt", reason: reason, guidance: guidance, methodVersion: version))
         }
         if case let .unavailable(reason, guidance, version) = analysis.lactateThreshold {
-            items.append(WithheldMetric(id: "lactate", title: "Experimental lactate threshold", reason: reason, guidance: guidance, methodVersion: version))
+            items.append(WithheldMetric(id: "lactate", title: "Lactate Threshold", reason: reason, guidance: guidance, methodVersion: version))
         }
         return items
     }
 
-    private func hasShortKPIs(in analysis: WorkoutAnalysisSnapshot) -> Bool {
+    private func hasMetrics(_ run: MatchedRunSession, _ analysis: WorkoutAnalysisSnapshot) -> Bool {
         analysis.vo2Max.isAvailable
             || analysis.cardiacDrift.isAvailable
             || analysis.efficiency.isAvailable
             || analysis.biomechanics.isAvailable
             || analysis.deviceAgreement.isAvailable
+            || analysis.lactateThreshold.isAvailable
+            || VO2MaxEstimator.estimateFlatLegerMercierNes(session: run, profile: appStore.activeProfile).isAvailable
     }
 
-    private func physiology(_ run: MatchedRunSession, _ analysis: WorkoutAnalysisSnapshot) -> some View {
-        let columns = Array(repeating: GridItem(.flexible(), spacing: 12, alignment: .topLeading),
-                            count: typeSize.isAccessibilitySize ? 1 : 2)
-        let withheld = withheldMetrics(from: analysis)
-        return VStack(alignment: .leading, spacing: 12) {
-            if hasShortKPIs(in: analysis) {
-                LazyVGrid(columns: columns, alignment: .leading, spacing: 12) {
-                    if case let .available(v, source, quality, _, _) = analysis.vo2Max {
-                        let teen = v.isTeenExploratory || (appStore.activeProfile.ageYears ?? 18) < 18
-                        let range = "\(number(v.lowerBoundMLKgMin))–\(number(v.upperBoundMLKgMin)) mL/kg/min"
-                        MetricReadoutCard(title: "Indoor VO₂ max", value: number(v.vo2MaxMLKgMin),
-                            subtitle: "mL/kg/min\nRange \(range)" + (teen ? "\nTeen exploratory estimate" : ""),
-                            accentColor: RunLabTheme.vo2, provenance: source, quality: teen ? .exploratoryTeen : quality)
-                    }
-                    if case let .available(v, source, quality, _, _) = analysis.cardiacDrift {
-                        MetricReadoutCard(title: "Cardiac drift proxy", value: signed(v.driftPercent),
-                            subtitle: "Early \(number(v.earlyHalfMeanHRBPM, 0)) · Late \(number(v.lateHalfMeanHRBPM, 0)) bpm",
-                            accentColor: RunLabTheme.heartRate, provenance: source, quality: quality)
-                    }
-                    if case let .available(v, source, quality, _, _) = analysis.efficiency {
-                        MetricReadoutCard(title: "Aerobic efficiency", value: number(v.metersPerBeat, 2),
-                                          subtitle: "m/beat", provenance: source, quality: quality)
-                    }
-                    if case let .available(v, source, quality, _, _) = analysis.biomechanics {
-                        MetricReadoutCard(title: "Cadence", value: number(v.cadenceStepsPerMinute, 0),
-                                          subtitle: "steps/min · \(v.stepSourceName)", provenance: source, quality: quality)
-                        if let length = v.averageStepLengthMeters {
-                            MetricReadoutCard(title: "Average step length",
-                                value: number(length * (units == .imperial ? RunLabFormatting.feetPerMeter : 1), 2),
-                                unit: units.stepLengthUnitShort, subtitle: "Treadmill distance per step",
-                                provenance: .derived, quality: quality)
-                        }
-                    }
-                    if case let .available(v, source, quality, _, _) = analysis.deviceAgreement {
-                        MetricReadoutCard(title: "Distance disagreement", value: signed(v.signedDisagreementPercent),
-                            subtitle: "Watch relative to treadmill", provenance: source, quality: quality)
-                    }
-                }
+    private func metricsGrid(_ run: MatchedRunSession, _ analysis: WorkoutAnalysisSnapshot) -> some View {
+        let columns = Array(
+            repeating: GridItem(.flexible(), spacing: RunLabSpacing.md, alignment: .topLeading),
+            count: typeSize.isAccessibilitySize ? 1 : 2
+        )
+        return LazyVGrid(columns: columns, alignment: .leading, spacing: RunLabSpacing.md) {
+            if case let .available(v, source, quality, _, _) = analysis.vo2Max {
+                let teen = v.isTeenExploratory || (appStore.activeProfile.ageYears ?? 18) < 18
+                let range = "\(number(v.lowerBoundMLKgMin))–\(number(v.upperBoundMLKgMin))"
+                MetricReadoutCard(
+                    title: "VO₂ Max",
+                    value: number(v.vo2MaxMLKgMin),
+                    unit: "mL/kg/min",
+                    subtitle: teen ? "\(range) · Exploratory <18" : range,
+                    accentColor: RunLabTheme.vo2,
+                    provenance: source,
+                    quality: teen ? .exploratoryTeen : quality
+                )
             }
             if case let .available(altVO2, altSource, altQuality, _, _) = VO2MaxEstimator.estimateFlatLegerMercierNes(session: run, profile: appStore.activeProfile) {
                 let teen = altVO2.isTeenExploratory || (appStore.activeProfile.ageYears ?? 18) < 18
-                let range = "\(number(altVO2.lowerBoundMLKgMin))–\(number(altVO2.upperBoundMLKgMin)) mL/kg/min"
+                let range = "\(number(altVO2.lowerBoundMLKgMin))–\(number(altVO2.upperBoundMLKgMin))"
                 MetricReadoutCard(
-                    title: "Flat Cross-Check (Léger–Mercier + Nes)",
+                    title: "VO₂ Cross-Check",
                     value: number(altVO2.vo2MaxMLKgMin),
                     unit: "mL/kg/min",
-                    subtitle: "Flat-only mechanistic model (Dublin 7.89% MAPE) · Range \(range)" + (teen ? " · Teen exploratory" : ""),
+                    subtitle: teen ? "\(range) · Flat · <18" : "\(range) · Flat",
                     accentColor: RunLabTheme.vo2,
                     provenance: altSource,
                     quality: teen ? .exploratoryTeen : altQuality
                 )
             }
-            if case let .available(v, source, quality, _, _) = analysis.lactateThreshold {
-                MetricReadoutCard(title: "Lactate threshold", value: speed(v.thresholdSpeedMetersPerSecond),
-                    subtitle: "HR deflection at \(number(v.thresholdHeartRateBPM, 0)) bpm. \(v.methodNote)",
-                    provenance: source, quality: quality)
+            if case let .available(v, source, quality, _, _) = analysis.cardiacDrift {
+                MetricReadoutCard(
+                    title: "Cardiac Drift",
+                    value: signed(v.driftPercent),
+                    subtitle: "\(number(v.earlyHalfMeanHRBPM, 0)) → \(number(v.lateHalfMeanHRBPM, 0)) bpm",
+                    accentColor: RunLabTheme.heartRate,
+                    provenance: source,
+                    quality: quality
+                )
             }
-            if !withheld.isEmpty {
-                VStack(alignment: .leading, spacing: 12) {
-                    heading("Withheld Metrics & Explanations")
-                    ForEach(withheld) { item in
-                        UnavailableMetricRow(
-                            title: item.title,
-                            reason: item.reason,
-                            guidance: item.guidance,
-                            methodVersion: item.methodVersion
-                        )
+            if case let .available(v, source, quality, _, _) = analysis.efficiency {
+                MetricReadoutCard(
+                    title: "Efficiency",
+                    value: number(v.metersPerBeat, 2),
+                    unit: "m/beat",
+                    provenance: source,
+                    quality: quality
+                )
+            }
+            if case let .available(v, source, quality, _, _) = analysis.biomechanics {
+                MetricReadoutCard(
+                    title: "Cadence",
+                    value: number(v.cadenceStepsPerMinute, 0),
+                    unit: "spm",
+                    subtitle: v.stepSourceName,
+                    provenance: source,
+                    quality: quality
+                )
+                if let length = v.averageStepLengthMeters {
+                    MetricReadoutCard(
+                        title: "Step Length",
+                        value: number(length * (units == .imperial ? RunLabFormatting.feetPerMeter : 1), 2),
+                        unit: units.stepLengthUnitShort,
+                        provenance: .derived,
+                        quality: quality
+                    )
+                }
+            }
+            if case let .available(v, source, quality, _, _) = analysis.deviceAgreement {
+                MetricReadoutCard(
+                    title: "Watch vs Belt",
+                    value: signed(v.signedDisagreementPercent),
+                    provenance: source,
+                    quality: quality
+                )
+            }
+            if case let .available(v, source, quality, _, _) = analysis.lactateThreshold {
+                MetricReadoutCard(
+                    title: "Lactate Threshold",
+                    value: speed(v.thresholdSpeedMetersPerSecond),
+                    subtitle: "\(number(v.thresholdHeartRateBPM, 0)) bpm · Experimental",
+                    provenance: source,
+                    quality: quality
+                )
+            }
+        }
+    }
+
+    private func intervalsList(_ intervals: [DetectedInterval]) -> some View {
+        VStack(alignment: .leading, spacing: RunLabSpacing.sm) {
+            ForEach(Array(intervals.enumerated()), id: \.element.id) { index, interval in
+                if index > 0 {
+                    Rectangle()
+                        .fill(RunLabTheme.hairlineBorder)
+                        .frame(height: 1)
+                }
+                intervalRow(interval)
+            }
+        }
+        .padding(RunLabSpacing.lg)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .runLabSurface()
+    }
+
+    private func intervalRow(_ interval: DetectedInterval) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(alignment: .firstTextBaseline, spacing: RunLabSpacing.sm) {
+                Text("#\(interval.id)")
+                    .font(.subheadline.weight(.bold))
+                    .foregroundStyle(RunLabTheme.speed)
+                Text("\(time(interval.startOffsetSeconds))–\(time(interval.endOffsetSeconds))")
+                    .font(.subheadline.weight(.semibold))
+                Spacer(minLength: RunLabSpacing.xs)
+                Text("\(time(interval.durationSeconds)) · \(distance(interval.distanceMeters))")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+            }
+
+            let statsLayout = typeSize.isAccessibilitySize
+                ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
+                : AnyLayout(HStackLayout(spacing: RunLabSpacing.md))
+
+            statsLayout {
+                Text(RunLabFormatting.formatPace(metersPerSecond: interval.meanSpeedMetersPerSecond, units: units))
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(.primary)
+                Text("\(bpm(interval.meanHeartRateBPM)) / \(bpm(interval.peakHeartRateBPM))")
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(RunLabTheme.heartRate)
+                Spacer(minLength: 0)
+                if interval.heartRateRecovery30sBPM != nil || interval.heartRateRecovery60sBPM != nil {
+                    Text("HRR \(hrrValue(interval.heartRateRecovery30sBPM)) / \(hrrValue(interval.heartRateRecovery60sBPM))")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .accessibilityLabel("Heart rate recovery 30s \(bpm(interval.heartRateRecovery30sBPM)), 60s \(bpm(interval.heartRateRecovery60sBPM))")
+                }
+            }
+        }
+        .padding(.vertical, 2)
+        .accessibilityElement(children: .combine)
+    }
+
+    @ViewBuilder
+    private func context(_ run: MatchedRunSession) -> some View {
+        let belt = run.treadmillSession
+        let manualEntry = belt?.manualEntry
+        let warnings = (belt?.parserWarnings ?? []) + (run.matchMetadata?.warnings ?? [])
+        let hasNotes = !(run.notes?.isEmpty ?? true)
+        let hasIssues = (belt.map { !$0.counterResetTimestamps.isEmpty || !$0.interruptionIntervals.isEmpty } ?? false) || !warnings.isEmpty
+        let hasManualDetails = manualEntry != nil
+        let showUnmatched = !run.isMatched
+
+        if hasNotes || hasIssues || hasManualDetails || showUnmatched {
+            VStack(alignment: .leading, spacing: RunLabSpacing.sm) {
+                if showUnmatched {
+                    HStack(spacing: RunLabSpacing.sm) {
+                        actions(run).buttonStyle(RunLabSecondaryButtonStyle())
+                    }
+                }
+
+                if hasNotes || hasManualDetails || hasIssues {
+                    heading("Notes")
+                    VStack(alignment: .leading, spacing: RunLabSpacing.xs) {
+                        if let notes = run.notes, !notes.isEmpty {
+                            Text(notes).font(.subheadline)
+                        }
+                        if let manual = manualEntry {
+                            let tags: [String] = [
+                                manual.averageInclinePercent.map { "Incline \(number($0))%" },
+                                manual.isConfirmedConstantWorkload ? "Constant load" : nil,
+                                manual.fanOn.map { $0 ? "Fan on" : "Fan off" },
+                                manual.railUseNoted.map { $0 ? "Rails used" : "No rails" }
+                            ].compactMap { $0 }
+                            if !tags.isEmpty {
+                                Text(tags.joined(separator: " · "))
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                            if let cal = manual.calibrationNotes, !cal.isEmpty {
+                                Text(cal).font(.caption).foregroundStyle(.secondary)
+                            }
+                        }
+                        if let belt, !belt.counterResetTimestamps.isEmpty || !belt.interruptionIntervals.isEmpty {
+                            Text("Resets \(belt.counterResetTimestamps.count) · Interruptions \(belt.interruptionIntervals.count)")
+                                .font(.caption)
+                                .foregroundStyle(RunLabTheme.warning)
+                        }
+                        ForEach(warnings.indices, id: \.self) { index in
+                            Label(warnings[index], systemImage: "exclamationmark.triangle")
+                                .font(.caption)
+                                .foregroundStyle(RunLabTheme.warning)
+                        }
                     }
                 }
             }
         }
-    }
-
-    private func intervalRow(_ interval: DetectedInterval) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("Work \(interval.id) · \(time(interval.startOffsetSeconds))–\(time(interval.endOffsetSeconds))")
-                .font(.headline)
-            ProvenanceBadge(provenance: .derived, compact: true)
-            Text("\(time(interval.durationSeconds)) · \(distance(interval.distanceMeters))")
-            Text("Average speed \(speed(interval.meanSpeedMetersPerSecond))")
-            Text("Watch HR · Avg \(bpm(interval.meanHeartRateBPM)) · Peak \(bpm(interval.peakHeartRateBPM))")
-            let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading)) : AnyLayout(HStackLayout())
-            layout {
-                recovery(30, interval.heartRateRecovery30sBPM)
-                recovery(60, interval.heartRateRecovery60sBPM)
-            }
-        }
-        .font(.subheadline)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(16)
-        .runLabSurface()
-        .accessibilityElement(children: .combine)
-    }
-
-    private func recovery(_ seconds: Int, _ value: Double?) -> some View {
-        Text("HRR-\(seconds)s \(bpm(value))")
-            .font(.caption.weight(.medium))
-            .padding(8)
-            .background(RunLabTheme.surfaceElevated, in: RoundedRectangle(cornerRadius: 12))
-            .accessibilityLabel("Derived heart rate recovery at \(seconds) seconds, \(bpm(value))")
-    }
-
-    private func context(_ run: MatchedRunSession) -> some View {
-        let belt = run.treadmillSession
-        let warnings = (belt?.parserWarnings ?? []) + (run.matchMetadata?.warnings ?? [])
-        return VStack(alignment: .leading, spacing: 10) {
-            heading("Session notes & context")
-            if let notes = run.notes, !notes.isEmpty { Text(notes) }
-            else { Text("No session notes.").foregroundStyle(.secondary) }
-            if let manual = belt?.manualEntry {
-                ProvenanceBadge(provenance: .manualInput, compact: true)
-                if let grade = manual.averageInclinePercent { Text("Average incline \(number(grade))%") }
-                if manual.isConfirmedConstantWorkload { Text("Constant speed and grade confirmed") }
-                if let fan = manual.fanOn { Text(fan ? "Fan on" : "Fan off") }
-                if let rails = manual.railUseNoted { Text(rails ? "Rails used" : "Rails not used") }
-                if let notes = manual.calibrationNotes { Text("Calibration · \(notes)") }
-            }
-            if let belt, !belt.counterResetTimestamps.isEmpty || !belt.interruptionIntervals.isEmpty {
-                Text("Counter resets \(belt.counterResetTimestamps.count) · Interruptions \(belt.interruptionIntervals.count)")
-                    .foregroundStyle(RunLabTheme.warning)
-            }
-            ForEach(warnings.indices, id: \.self) { index in
-                Label(warnings[index], systemImage: "exclamationmark.triangle")
-                    .foregroundStyle(RunLabTheme.warning)
-            }
-            if !run.isMatched {
-                Text(run.healthKitWorkout == nil ? "No Watch workout linked." : "No treadmill recording linked.")
-                actions(run).buttonStyle(RunLabSecondaryButtonStyle())
-            }
-        }
-        .font(.subheadline)
     }
 
     private func number(_ n: Double, _ digits: Int = 1) -> String {
         n.formatted(.number.precision(.fractionLength(digits)))
     }
     private func signed(_ n: Double) -> String { n.formatted(.number.sign(strategy: .always()).precision(.fractionLength(1))) + "%" }
-    private func bpm(_ n: Double?) -> String { n.map { "\(number($0, 0)) bpm" } ?? "—" }
+    private func bpm(_ n: Double?) -> String { n.map { "\(number($0, 0))" } ?? "—" }
+    private func hrrValue(_ n: Double?) -> String { n.map { number($0, 0) } ?? "—" }
     private func time(_ n: Double) -> String { RunLabFormatting.formatDuration(seconds: n) }
     private func speed(_ n: Double) -> String { RunLabFormatting.formatSpeed(metersPerSecond: n, units: units) }
     private func distance(_ n: Double) -> String { RunLabFormatting.formatDistance(meters: n, units: units) }

@@ -172,55 +172,70 @@ struct SynchronizedChartsView: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        let bottomTrackID: String? = {
+            if grade.range != nil { return "grade" }
+            if speed.range != nil { return "speed" }
+            if heart.range != nil { return "heart" }
+            return nil
+        }()
+
+        VStack(alignment: .leading, spacing: RunLabSpacing.md) {
             if let point = selected {
                 readout(point)
-                Divider()
+                Rectangle()
+                    .fill(RunLabTheme.hairlineBorder)
+                    .frame(height: 1)
             }
-            if !gaps.isEmpty || !intervals.isEmpty {
-                HStack(spacing: RunLabSpacing.md) {
-                    if !gaps.isEmpty {
-                        legendSwatch("Signal Gap", fill: Color.secondary.opacity(0.22))
-                    }
-                    if !intervals.isEmpty {
-                        legendSwatch("Work interval", fill: RunLabTheme.speed.opacity(0.10))
-                    }
-                }
-                .font(.caption)
-                .foregroundStyle(.secondary)
-            }
+
             if heart.range != nil {
-                track(heart, "Heart rate · bpm", .watchMeasured, RunLabTheme.heartRate,
-                      unit: "bpm", minimumSpan: 20, floorAtZero: false, work: true)
-            } else {
-                Text("Heart rate not recorded — omitted").font(.footnote).foregroundStyle(.secondary)
+                track(heart, "Heart Rate", .watchMeasured, RunLabTheme.heartRate,
+                      unit: "bpm", minimumSpan: 20, floorAtZero: false, work: true,
+                      showTimeAxis: bottomTrackID == "heart")
             }
             if speed.range != nil {
-                track(speed, "Treadmill speed · \(units.speedUnitShort)", .treadmillMeasured, RunLabTheme.speed,
+                track(speed, "Speed", .treadmillMeasured, RunLabTheme.speed,
                       unit: units.speedUnitShort, minimumSpan: units == .imperial ? 1.0 : 1.5,
-                      floorAtZero: false, work: true)
+                      floorAtZero: false, work: true,
+                      showTimeAxis: bottomTrackID == "speed")
             }
             if grade.range != nil {
-                track(grade, "Incline · %", .treadmillMeasured, RunLabTheme.incline,
-                      unit: "%", minimumSpan: 2.0, floorAtZero: true, area: true)
-            } else {
-                Text("Incline not recorded — omitted").font(.footnote).foregroundStyle(.secondary)
+                track(grade, "Incline", .treadmillMeasured, RunLabTheme.incline,
+                      unit: "%", minimumSpan: 2.0, floorAtZero: true, area: true,
+                      showTimeAxis: bottomTrackID == "grade")
             }
             if oxygen.range != nil {
                 DisclosureGroup(isExpanded: $showOxygen) {
-                    plot(oxygen, title: "Estimated VO₂ demand", unit: "mL/kg/min",
-                         color: RunLabTheme.vo2, minimumSpan: 10, floorAtZero: false, work: false, area: false)
+                    plot(oxygen, title: "VO₂ Demand", unit: "mL/kg/min",
+                         color: RunLabTheme.vo2, minimumSpan: 10, floorAtZero: false,
+                         work: false, area: false, showTimeAxis: true)
+                    .padding(.top, RunLabSpacing.xs)
                 } label: {
-                    VStack(alignment: .leading) {
-                        Text("Estimated VO₂ demand · mL/kg/min").font(.subheadline.bold())
+                    HStack(spacing: RunLabSpacing.sm) {
+                        Text("VO₂ Demand")
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(.primary)
                         ProvenanceBadge(provenance: .experimentalEstimate, compact: true)
                     }
                     .frame(minHeight: 44)
                 }
+                .tint(RunLabTheme.vo2)
+            }
+
+            if !gaps.isEmpty || !intervals.isEmpty {
+                HStack(spacing: RunLabSpacing.md) {
+                    if !intervals.isEmpty {
+                        legendSwatch("Interval", fill: RunLabTheme.speed.opacity(0.14))
+                    }
+                    if !gaps.isEmpty {
+                        legendSwatch("Gap", fill: Color.secondary.opacity(0.24))
+                    }
+                }
+                .font(.caption2)
+                .foregroundStyle(.secondary)
             }
         }
         .monospacedDigit()
-        .padding(12)
+        .padding(RunLabSpacing.lg)
         .runLabSurface()
     }
 
@@ -228,7 +243,7 @@ struct SynchronizedChartsView: View {
         HStack(spacing: RunLabSpacing.xs) {
             RoundedRectangle(cornerRadius: 2, style: .continuous)
                 .fill(fill)
-                .frame(width: 14, height: 10)
+                .frame(width: 12, height: 8)
                 .accessibilityHidden(true)
             Text(title)
         }
@@ -236,15 +251,21 @@ struct SynchronizedChartsView: View {
     }
 
     private func readout(_ point: SynchronizedTracePoint) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: RunLabSpacing.sm) {
             HStack(alignment: .center, spacing: RunLabSpacing.sm) {
-                Text("Elapsed \(RunLabFormatting.formatDuration(seconds: point.elapsedSeconds))").bold()
+                Text(RunLabFormatting.formatDuration(seconds: point.elapsedSeconds))
+                    .font(.subheadline.weight(.bold))
+                    .foregroundStyle(.primary)
                     .accessibilityLabel("Elapsed \(Duration.seconds(point.elapsedSeconds).formatted(.units()))")
-                Spacer()
+                Spacer(minLength: RunLabSpacing.xs)
                 if point.isGap {
-                    Text("Gap / No Signal").foregroundStyle(RunLabTheme.warning)
+                    Text("Gap")
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(RunLabTheme.warning)
                 } else if scrubbedSecond == nil {
-                    Text("Drag chart to inspect").foregroundStyle(.secondary)
+                    Text("Drag to scrub")
+                        .font(.caption2)
+                        .foregroundStyle(.tertiary)
                 }
                 if scrubbedSecond != nil {
                     Button("Reset") {
@@ -254,17 +275,23 @@ struct SynchronizedChartsView: View {
                     .foregroundStyle(RunLabTheme.tint)
                     .frame(minWidth: 44, minHeight: 44, alignment: .trailing)
                     .contentShape(Rectangle())
-                    .accessibilityLabel("Reset chart inspection")
+                    .accessibilityLabel("Reset scrubber")
                 }
             }
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), alignment: .leading),
-                                     count: typeSize.isAccessibilitySize ? 1 : 2), alignment: .leading) {
-                reading("HR", point.heartRateBPM, "bpm", RunLabTheme.heartRate, "Watch heart rate", decimals: 0)
+
+            let columns = Array(
+                repeating: GridItem(.flexible(), spacing: RunLabSpacing.sm, alignment: .leading),
+                count: typeSize.isAccessibilitySize ? 2 : (oxygen.range != nil ? 4 : 3)
+            )
+            LazyVGrid(columns: columns, alignment: .leading, spacing: RunLabSpacing.xs) {
+                reading("HR", point.heartRateBPM, "bpm", RunLabTheme.heartRate, "Heart rate", decimals: 0)
                 reading("Speed", point.speedMetersPerSecond.map {
                     RunLabFormatting.speedValue(metersPerSecond: $0, units: units)
-                }, units.speedUnitShort, RunLabTheme.speed, "Treadmill speed")
-                reading("Incline", point.inclinePercent, "%", RunLabTheme.incline, "Treadmill incline")
-                reading("Est. VO₂", point.estimatedVO2MLKgMin, "mL/kg/min", RunLabTheme.vo2, "Experimental oxygen demand")
+                }, units.speedUnitShort, RunLabTheme.speed, "Speed")
+                reading("Incline", point.inclinePercent, "%", RunLabTheme.incline, "Incline")
+                if oxygen.range != nil {
+                    reading("VO₂", point.estimatedVO2MLKgMin, "", RunLabTheme.vo2, "Estimated VO₂")
+                }
             }
             .accessibilityElement(children: .combine)
             .accessibilityAdjustableAction { direction in
@@ -272,37 +299,59 @@ struct SynchronizedChartsView: View {
                 selection.wrappedValue = point.elapsedSeconds + step
             }
         }
-        .font(.caption)
-        .padding(.vertical, 4)
-        .background(RunLabTheme.surfacePrimary)
     }
 
     private func reading(_ name: String, _ value: Double?, _ unit: String, _ color: Color,
                          _ label: String, decimals: Int = 1) -> some View {
         let formatted = value.map { $0.formatted(.number.precision(.fractionLength(decimals))) }
-        let displayText = formatted.map { "\(name) \($0) \(unit)" } ?? "\(name) —"
-        let spokenValue = formatted.map { "\($0) \(unit)" } ?? "unavailable"
-        return Text(displayText)
-            .foregroundStyle(color)
-            .accessibilityLabel("\(label), \(spokenValue)")
+        let spokenValue = formatted.map { unit.isEmpty ? $0 : "\($0) \(unit)" } ?? "unavailable"
+        return VStack(alignment: .leading, spacing: 1) {
+            Text(name)
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+            Text(formatted.map { unit == "%" ? "\($0)%" : $0 } ?? "—")
+                .font(.subheadline.weight(.bold))
+                .foregroundStyle(formatted != nil ? color : .secondary)
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+        }
+        .accessibilityLabel("\(label), \(spokenValue)")
     }
 
     private func track(_ data: TelemetryTrack, _ label: String, _ source: MeasurementProvenance,
                        _ color: Color, unit: String, minimumSpan: Double, floorAtZero: Bool,
-                       work: Bool = false, area: Bool = false) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading)) : AnyLayout(HStackLayout())
-            layout {
-                Text(label).font(.subheadline.bold())
-                ProvenanceBadge(provenance: source, compact: true)
+                       work: Bool = false, area: Bool = false, showTimeAxis: Bool = false) -> some View {
+        VStack(alignment: .leading, spacing: RunLabSpacing.xs) {
+            HStack(alignment: .center, spacing: RunLabSpacing.sm) {
+                HStack(spacing: 6) {
+                    Circle()
+                        .fill(color)
+                        .frame(width: 7, height: 7)
+                        .accessibilityHidden(true)
+                    Text(label)
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(.primary)
+                }
+                if let range = data.range {
+                    Text("\(range.lowerBound.formatted(.number.precision(.fractionLength(0...1))))–\(range.upperBound.formatted(.number.precision(.fractionLength(0...1)))) \(unit)")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+                Spacer(minLength: RunLabSpacing.xs)
+                if !typeSize.isAccessibilitySize {
+                    ProvenanceBadge(provenance: source, compact: true)
+                }
             }
             plot(data, title: label, unit: unit, color: color,
-                 minimumSpan: minimumSpan, floorAtZero: floorAtZero, work: work, area: area)
+                 minimumSpan: minimumSpan, floorAtZero: floorAtZero,
+                 work: work, area: area, showTimeAxis: showTimeAxis)
         }
     }
 
     private func plot(_ data: TelemetryTrack, title: String, unit: String, color: Color,
-                      minimumSpan: Double, floorAtZero: Bool, work: Bool, area: Bool) -> some View {
+                      minimumSpan: Double, floorAtZero: Bool, work: Bool, area: Bool,
+                      showTimeAxis: Bool) -> some View {
         let yDomain = Self.paddedDomain(
             values: data.samples.map(\.value),
             minimumSpan: minimumSpan,
@@ -312,15 +361,11 @@ struct SynchronizedChartsView: View {
             if let range = data.range {
                 let low = range.lowerBound.formatted(.number.precision(.fractionLength(0...1)))
                 let high = range.upperBound.formatted(.number.precision(.fractionLength(0...1)))
-                return "\(title) chart, range \(low) to \(high) \(unit). Use the synchronized readout above to inspect values."
+                return "\(title), \(low) to \(high) \(unit)."
             }
             return "\(title) chart."
         }()
         return VStack(spacing: 4) {
-            if let range = data.range {
-                Text("Range \(range.lowerBound.formatted(.number.precision(.fractionLength(0...1))))–\(range.upperBound.formatted(.number.precision(.fractionLength(0...1))))")
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            }
             Chart {
                 if work {
                     ForEach(intervals) { interval in
@@ -348,7 +393,7 @@ struct SynchronizedChartsView: View {
                         LineMark(x: .value("Time", sample.second), y: .value("Value", sample.value),
                                  series: .value("Segment", sample.segment))
                             .foregroundStyle(color)
-                            .lineStyle(StrokeStyle(lineWidth: 1.6, lineJoin: .round))
+                            .lineStyle(StrokeStyle(lineWidth: 1.8, lineJoin: .round))
                     }
                 }
                 if scrubbedSecond != nil, let point = selected {
@@ -363,17 +408,20 @@ struct SynchronizedChartsView: View {
             .chartYAxis(.hidden)
             .chartLegend(.hidden)
             .chartXSelection(value: selection)
-            .frame(height: 100)
+            .frame(height: 96)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(summaryLabel)
-            HStack {
-                Text("0:00")
-                Spacer()
-                Text(RunLabFormatting.formatDuration(seconds: end))
+
+            if showTimeAxis {
+                HStack {
+                    Text("0:00")
+                    Spacer()
+                    Text(RunLabFormatting.formatDuration(seconds: end))
+                }
+                .font(.caption2)
+                .foregroundStyle(.tertiary)
+                .accessibilityHidden(true)
             }
-            .accessibilityHidden(true)
         }
-        .font(.caption)
-        .foregroundStyle(.secondary)
     }
 }

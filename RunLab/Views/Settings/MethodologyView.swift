@@ -9,12 +9,11 @@ struct MethodologyView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: RunLabSpacing.xl) {
-                overviewCard
-                provenanceTaxonomySection
                 formulasSection
                 dublinValidationSection
-                privacyAndSafetySection
-                referencesSection
+                DisclosureGroup("Data Sources") { provenanceTaxonomySection }
+                DisclosureGroup("Privacy & Safety") { privacyAndSafetySection }
+                DisclosureGroup("References") { referencesSection }
             }
             .padding(.horizontal, RunLabSpacing.lg)
             .padding(.top, RunLabSpacing.sm)
@@ -27,61 +26,15 @@ struct MethodologyView: View {
         #endif
     }
 
-    // MARK: - Overview
-
-    private var overviewCard: some View {
-        VStack(alignment: .leading, spacing: RunLabSpacing.sm) {
-            Text("Scientific Transparency")
-                .font(.title3.weight(.semibold))
-                .foregroundStyle(.primary)
-                .accessibilityAddTraits(.isHeader)
-
-            Text(
-                "RunLab separates directly measured hardware telemetry from derived ratios and experimental physiological estimates. When required data are missing, noisy, or outside validated bounds, metrics are explicitly withheld rather than fabricated."
-            )
-            .font(.subheadline)
-            .foregroundStyle(.secondary)
-            .fixedSize(horizontal: false, vertical: true)
-        }
-        .padding(RunLabSpacing.lg)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .runLabSurface(elevated: true)
-    }
-
-    // MARK: - Provenance Taxonomy
-
     private var provenanceTaxonomySection: some View {
         VStack(alignment: .leading, spacing: RunLabSpacing.md) {
-            sectionHeading("Provenance Taxonomy")
-
-            VStack(alignment: .leading, spacing: 0) {
-                provenanceRow(
-                    provenance: .watchMeasured,
-                    description: "Read-only workout totals, heart rate, step counts, and running dynamics reported directly by Apple Watch via Apple Health."
-                )
-                divider
-                provenanceRow(
-                    provenance: .treadmillMeasured,
-                    description: "Read-only Bluetooth FTMS (0x2ACD) belt speed, incline, and cumulative distance streamed from the treadmill."
-                )
-                divider
-                provenanceRow(
-                    provenance: .manualInput,
-                    description: "Totals or constant-workload settings typed by you from the treadmill console."
-                )
-                divider
-                provenanceRow(
-                    provenance: .derived,
-                    description: "Deterministic calculations over measured data, such as Watch-vs-belt agreement, cardiac drift, running efficiency, and single-source step length."
-                )
-                divider
-                provenanceRow(
-                    provenance: .experimentalEstimate,
-                    description: "Physiological model extrapolations (VO₂ max, flat-equivalent time, race predictions, HR deflection point). Always shown with uncertainty or limitations."
-                )
-            }
-            .runLabSurface()
+            provenanceRow(provenance: .watchMeasured, description: "Apple Health totals, heart rate, steps and running dynamics.")
+            provenanceRow(provenance: .treadmillMeasured, description: "Bluetooth FTMS (0x2ACD) speed, incline and distance.")
+            provenanceRow(provenance: .manualInput, description: "Console totals or steady settings you enter.")
+            provenanceRow(provenance: .derived, description: "Agreement, drift, efficiency and step length calculated from measurements.")
+            provenanceRow(provenance: .experimentalEstimate, description: "Model estimates with uncertainty or limitations.")
         }
+        .padding(.top, RunLabSpacing.md)
     }
 
     private func provenanceRow(
@@ -96,8 +49,6 @@ struct MethodologyView: View {
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
         }
-        .padding(RunLabSpacing.lg)
-        .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .combine)
     }
 
@@ -106,45 +57,71 @@ struct MethodologyView: View {
     private var formulasSection: some View {
         VStack(alignment: .leading, spacing: RunLabSpacing.md) {
             sectionHeading("Models & Formulas")
+            Text("Missing or unreliable data can prevent a result.")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
 
             formulaCard(
-                title: "ACSM Running Equation & Submaximal VO₂ Max",
-                formula: "VO₂ = 3.5 + 0.2v + 0.9vg   ·   HRmax = 208 − 0.7 × age",
+                title: "Indoor VO₂ Max",
+                formula: "VO₂ = 3.5 + 0.2v + 0.9vg\nHRmax = 208 − 0.7 × age",
                 methodVersion: MethodVersion.vo2SubmaxLinear,
                 provenance: .experimentalEstimate,
-                explanation: "Speed v is in meters per minute and fractional grade g is nonnegative incline (incline% ÷ 100), valid above 8.04 km/h (5.0 mph). RunLab pools steady stages lasting at least 150 s (ignoring the first 60 s transient), requires ≥3 distinct workloads, ≥60% heart rate coverage per stage, ≥20 bpm HR span, and caps submaximal points at 85% of assumed HRmax. Ordinary least-squares regression extrapolates VO₂ to Tanaka HRmax (or your custom HRmax) with a 95% interval combining a 3.5 mL/kg/min baseline error and regression leverage."
+                facts: [
+                    "ACSM speed v in m/min, above 8.04 km/h (5 mph). Grade g = nonnegative incline % ÷ 100.",
+                    "≥3 steady workloads, each ≥150 s. Skip the first 60 s per stage.",
+                    "≥60% HR coverage per stage, ≥20 bpm span, ≤85% of max HR.",
+                    "Least squares projects VO₂ to Tanaka or custom max HR.",
+                    "95% interval includes regression leverage and 3.5 mL/kg/min baseline error."
+                ]
             )
 
             formulaCard(
-                title: "Minetti (2002) Flat-Equivalent Time",
+                title: "Flat-Equivalent Time",
                 formula: "C(i) = 155.4i⁵ − 30.4i⁴ − 43.3i³ + 46.3i² + 19.5i + 3.6",
                 methodVersion: MethodVersion.flatEquivalentMinetti,
                 provenance: .experimentalEstimate,
-                explanation: "Energy cost relative to level running (3.6 J/kg/m) converts recorded moving time on incline i (clamped between −15% and +30%, ratio floor 0.70) into equivalent flat duration and elevation climb. RunLab requires known grade across at least 80% of moving time (or a manually supplied console average). Missing incline is never assumed to be 0%."
+                facts: [
+                    "Minetti (2002) uses fractional grade i, limited to −15% through +30%.",
+                    "Flat time sums each duration ÷ max(0.70, C(i) ÷ 3.6), with level cost 3.6 J/kg/m.",
+                    "Requires grade for ≥80% of moving time or a console average.",
+                    "Time and climb exclude missing grades. Only uphill segments add climb."
+                ]
             )
 
             formulaCard(
-                title: "Decoupled Race Time Predictions",
+                title: "Race Predictions",
                 formula: "T₂ = [T₁ ÷ (1 + reserve)] × (D₂ ÷ D₁)ᵇ",
                 methodVersion: MethodVersion.racePredictionRiegelEffort,
                 provenance: .experimentalEstimate,
-                explanation: "Calculated strictly from your best sustained treadmill effort within the last 56 days (≥12 continuous minutes, ≥2 km, ≥70% HR coverage, ≥65% HRmax)—completely decoupled from VO₂ max so errors in HRmax extrapolation cannot corrupt predicted finishing times. Uses flat-equivalent time when grade is fully known, exponent b = 1.06 for 1 Mile–10K and 1.08 for Half Marathon, and caps the submaximal effort adjustment reserve at 10%."
+                facts: [
+                    "Best sustained treadmill effort in 56 days, independent of VO₂ max.",
+                    "≥12 continuous minutes, ≥2 km, ≥70% HR coverage and ≥65% of max HR.",
+                    "Full grade coverage enables flat-equivalent time. Reserve caps at 10%.",
+                    "Riegel exponent b = 1.06 for 1 mile to 10K, 1.08 for half marathon."
+                ]
             )
 
             formulaCard(
-                title: "Cardiac Drift & 30-Second Bin Medians",
+                title: "Cardiac Drift",
                 formula: "Drift% = 100 × (HR_late ÷ HR_early − 1)",
                 methodVersion: MethodVersion.cardiacDriftHalfMedian,
                 provenance: .derived,
-                explanation: "Evaluates the longest uninterrupted constant-workload segment of at least 20 minutes (dropping the first 3 minutes when duration is ≥23 minutes). Each half is divided into 30-second bins taking the median heart rate per bin to dampen optical sensor spikes. Both halves must have ≥90% populated bins and no adjacent empty bins."
+                facts: [
+                    "Longest steady segment ≥20 min. Skip 3 min for segments ≥23 min.",
+                    "Median HR in 30 s bins reduces sensor spikes.",
+                    "Each half needs ≥90% filled bins with no consecutive gaps."
+                ]
             )
 
             formulaCard(
-                title: "Single-Source Step Deduplication",
-                formula: "Step Length = Treadmill Distance ÷ Selected Source Steps",
+                title: "Step Length",
+                formula: "Step length = belt distance ÷ steps",
                 methodVersion: MethodVersion.biomechanicsSingleSource,
                 provenance: .derived,
-                explanation: "Apple Health often stores overlapping step intervals from both iPhone and Apple Watch. RunLab picks exactly one highest-ranked source (preferring Apple Watch and the workout's owning source) to prevent double-counting. Step length is withheld whenever step intervals cross workout boundaries or matched treadmill distance is unavailable."
+                facts: [
+                    "One step source prevents double counting. Apple Watch and the workout source take priority.",
+                    "Requires matched treadmill distance and step intervals within the workout."
+                ]
             )
         }
     }
@@ -154,85 +131,60 @@ struct MethodologyView: View {
         formula: String,
         methodVersion: String,
         provenance: MeasurementProvenance,
-        explanation: String
+        facts: [String]
     ) -> some View {
-        VStack(alignment: .leading, spacing: RunLabSpacing.sm) {
-            HStack(alignment: .top, spacing: RunLabSpacing.sm) {
-                Text(title)
-                    .font(.headline)
-                    .foregroundStyle(.primary)
-                    .fixedSize(horizontal: false, vertical: true)
-
-                Spacer(minLength: RunLabSpacing.xs)
-
-                ProvenanceBadge(provenance: provenance, compact: true)
+        DisclosureGroup {
+            VStack(alignment: .leading, spacing: RunLabSpacing.md) {
+                Text(formula)
+                    .font(.footnote.monospaced())
+                    .foregroundStyle(RunLabTheme.tint)
+                ForEach(facts, id: \.self) { fact in
+                    HStack(alignment: .firstTextBaseline, spacing: RunLabSpacing.sm) {
+                        Text("•").accessibilityHidden(true)
+                        Text(fact)
+                    }
+                    .font(.footnote)
+                }
+                Text(methodVersion)
+                    .font(.caption2.monospaced())
+                    .foregroundStyle(.secondary)
             }
-
-            Text(formula)
-                .font(.footnote.monospaced())
-                .foregroundStyle(RunLabTheme.tint)
-                .padding(.horizontal, RunLabSpacing.md)
-                .padding(.vertical, RunLabSpacing.sm)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(
-                    RunLabTheme.surfaceElevated,
-                    in: RoundedRectangle(cornerRadius: RunLabRadius.compact, style: .continuous)
-                )
-
-            Text(explanation)
-                .font(.footnote)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-
-            Text(methodVersion)
-                .font(.caption2.monospaced())
-                .foregroundStyle(.tertiary)
+            .padding(.top, RunLabSpacing.sm)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        } label: {
+            ViewThatFits(in: .horizontal) {
+                HStack {
+                    Text(title).font(.headline)
+                    Spacer()
+                    ProvenanceBadge(provenance: provenance, compact: true)
+                }
+                VStack(alignment: .leading) {
+                    Text(title).font(.headline)
+                    ProvenanceBadge(provenance: provenance, compact: true)
+                }
+            }
         }
-        .padding(RunLabSpacing.lg)
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(RunLabSpacing.md)
         .runLabSurface()
     }
 
-    // MARK: - Dublin Dataset Validation
-
     private var dublinValidationSection: some View {
         VStack(alignment: .leading, spacing: RunLabSpacing.md) {
-            sectionHeading("Trinity College Dublin Lab Validation")
-
-            VStack(alignment: .leading, spacing: RunLabSpacing.sm) {
-                Text(
-                    "Aggregate benchmarks computed against the Trinity College Dublin Human Performance Laboratory Graded Incremental Test Dataset (doi:\(DublinBenchmarkReference.datasetDOI), \(DublinBenchmarkReference.license)). Aggregate statistics only; zero participant records are bundled in RunLab."
-                )
+            sectionHeading("Trinity College Dublin")
+            Text("Lab results only. No participant records are included.")
                 .font(.footnote)
                 .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-
-                Group {
-                    if dynamicTypeSize.isAccessibilitySize {
-                        VStack(alignment: .leading, spacing: RunLabSpacing.sm) {
-                            statSummary(label: "Total Tests", value: "\(DublinBenchmarkReference.totalRunningTests)")
-                            statSummary(label: "Eligible Adults", value: "\(DublinBenchmarkReference.eligiblePrimaryAdultTests)")
-                            statSummary(label: "Subjects", value: "\(DublinBenchmarkReference.uniquePrimarySubjects)")
-                        }
-                    } else {
-                        HStack(spacing: RunLabSpacing.lg) {
-                            statSummary(label: "Total Tests", value: "\(DublinBenchmarkReference.totalRunningTests)")
-                            statSummary(label: "Eligible Adults", value: "\(DublinBenchmarkReference.eligiblePrimaryAdultTests)")
-                            statSummary(label: "Subjects", value: "\(DublinBenchmarkReference.uniquePrimarySubjects)")
-                        }
-                    }
-                }
-                .padding(.top, RunLabSpacing.xs)
+            let layout = dynamicTypeSize.isAccessibilitySize
+                ? AnyLayout(VStackLayout(alignment: .leading))
+                : AnyLayout(HStackLayout(spacing: RunLabSpacing.lg))
+            layout {
+                statSummary(label: "Total tests", value: "\(DublinBenchmarkReference.totalRunningTests)")
+                statSummary(label: "Adult tests used", value: "\(DublinBenchmarkReference.eligiblePrimaryAdultTests)")
+                statSummary(label: "Participants", value: "\(DublinBenchmarkReference.uniquePrimarySubjects)")
             }
-            .padding(RunLabSpacing.lg)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .runLabSurface()
-
-            vo2BenchmarkTable
-
-            lactateBenchmarkCard
-
+            DisclosureGroup("Adult VO₂ Max") { vo2BenchmarkTable }
             teenExploratoryWarningCard
+            DisclosureGroup("Lactate Threshold") { lactateBenchmarkCard }
         }
     }
 
@@ -250,10 +202,6 @@ struct MethodologyView: View {
 
     private var vo2BenchmarkTable: some View {
         VStack(alignment: .leading, spacing: RunLabSpacing.sm) {
-            Text("Submaximal VO₂ Max Model Comparison (Adults)")
-                .font(.headline)
-                .foregroundStyle(.primary)
-
             VStack(spacing: 0) {
                 ForEach(Array(DublinBenchmarkReference.vo2Models.enumerated()), id: \.element.id) { index, model in
                     vo2ModelRow(model, isPrimary: model.id == "model_a_tanaka")
@@ -321,27 +269,12 @@ struct MethodologyView: View {
 
     private var lactateBenchmarkCard: some View {
         VStack(alignment: .leading, spacing: RunLabSpacing.md) {
-            HStack(alignment: .top, spacing: RunLabSpacing.sm) {
-                VStack(alignment: .leading, spacing: RunLabSpacing.xs) {
-                    Text("Lactate Threshold — HR Deflection Point (HRDP)")
-                        .font(.headline)
-                        .foregroundStyle(.primary)
-
-                    Text(
-                        String(
-                            format: "Detection rate: %.1f%% · Systematic speed underestimation of −1.23 to −2.23 km/h across lab criteria, so RunLab labels HRDP strictly Experimental.",
-                            DublinBenchmarkReference.lactateDetectionRatePercent
-                        )
-                    )
-                    .font(.footnote.monospacedDigit())
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                }
-
-                Spacer(minLength: RunLabSpacing.xs)
-
-                ProvenanceBadge(provenance: .experimentalEstimate, compact: true)
-            }
+            Text("Heart Rate Deflection Point (HRDP)").font(.headline)
+            ProvenanceBadge(provenance: .experimentalEstimate, compact: true)
+            LabeledContent("Detection", value: String(format: "%.1f%%", DublinBenchmarkReference.lactateDetectionRatePercent))
+            Text("HRDP underestimated threshold speed by 1.23–2.23 km/h across lab criteria.")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
 
             Divider()
 
@@ -394,40 +327,19 @@ struct MethodologyView: View {
     }
 
     private var teenExploratoryWarningCard: some View {
-        let shape = RoundedRectangle(cornerRadius: RunLabRadius.card, style: .continuous)
-
-        return HStack(alignment: .top, spacing: RunLabSpacing.md) {
-            Image(systemName: "exclamationmark.triangle")
-                .font(.title3)
+        VStack(alignment: .leading, spacing: RunLabSpacing.sm) {
+            Text("Under 18 · Exploratory")
+                .font(.headline)
                 .foregroundStyle(RunLabTheme.warning)
-                .padding(.top, 2)
-                .accessibilityHidden(true)
-
-            VStack(alignment: .leading, spacing: RunLabSpacing.xs) {
-                Text("Exploratory Youth Cohort (Age < 18)")
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(.primary)
-
-                Text(
-                    String(
-                        format: "The Dublin validation dataset included only n=%d eligible tests under age 18. Observed error was substantially higher (MAE %.2f mL/kg/min, MAPE %.2f%%) than in adults. Estimates for runners under 18 are always flagged Exploratory (<18) and should never be used as medical or clinical assessments.",
-                        DublinBenchmarkReference.teenExploratoryEligibleTests,
-                        DublinBenchmarkReference.teenExploratoryMAEMLKgMin,
-                        DublinBenchmarkReference.teenExploratoryMAPEPercent
-                    )
-                )
-                .font(.footnote.monospacedDigit())
+            LabeledContent("Eligible tests", value: "\(DublinBenchmarkReference.teenExploratoryEligibleTests)")
+            LabeledContent("MAE", value: String(format: "%.2f mL/kg/min", DublinBenchmarkReference.teenExploratoryMAEMLKgMin))
+            LabeledContent("MAPE", value: String(format: "%.2f%%", DublinBenchmarkReference.teenExploratoryMAPEPercent))
+            Text("Higher error than adults. Unsuitable for clinical assessment.")
                 .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-            }
         }
+        .font(.footnote.monospacedDigit())
         .padding(RunLabSpacing.lg)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(RunLabTheme.demoBannerBackground, in: shape)
-        .overlay {
-            shape.strokeBorder(RunLabTheme.warning.opacity(0.35), lineWidth: 1)
-        }
-        .accessibilityElement(children: .combine)
+        .runLabSurface()
     }
 
     private func benchmarkCell(label: String, value: String) -> some View {
@@ -445,41 +357,13 @@ struct MethodologyView: View {
 
     private var privacyAndSafetySection: some View {
         VStack(alignment: .leading, spacing: RunLabSpacing.md) {
-            sectionHeading("Privacy & Safety Guarantees")
-
-            VStack(alignment: .leading, spacing: 0) {
-                guaranteeRow(
-                    symbol: "lock.shield",
-                    title: "Local-Only Storage",
-                    detail: "Workout history and profile settings live in RunLab's app storage directory excluded from iCloud Backup. There is no RunLab cloud backend or analytics telemetry."
-                )
-                divider
-                guaranteeRow(
-                    symbol: "heart.slash",
-                    title: "Zero Apple Health Writes",
-                    detail: "RunLab opens Apple Health strictly read-only. Derived ratios, experimental estimates, and synthetic demo workouts are never written back to Health."
-                )
-                divider
-                guaranteeRow(
-                    symbol: "dot.radiowaves.left.and.right",
-                    title: "Read-Only Bluetooth FTMS",
-                    detail: "RunLab listens to treadmill broadcast telemetry only. It never requests control or sends speed/incline adjustment commands to your treadmill."
-                )
-                divider
-                guaranteeRow(
-                    symbol: "figure.indoor.run",
-                    title: "No Maximal-Effort Prompts",
-                    detail: "Submaximal modeling operates on ordinary steady running below 85% HRmax. RunLab includes no coaching directives, RPE prompts, training zones, or target speeds."
-                )
-                divider
-                guaranteeRow(
-                    symbol: "doc.text",
-                    title: "Sanitized Exports",
-                    detail: "Optional CSV exports omit names, device serial numbers, and Bluetooth MAC addresses. Destination apps such as iCloud Drive may still sync exported files."
-                )
-            }
-            .runLabSurface()
+            guaranteeRow(symbol: "lock.shield", title: "Local storage", detail: "Runs and profiles stay off iCloud Backup. No servers or analytics.")
+            guaranteeRow(symbol: "heart.slash", title: "Read-only Apple Health", detail: "No estimates or demo runs written to Health.")
+            guaranteeRow(symbol: "dot.radiowaves.left.and.right", title: "Read-only Bluetooth FTMS", detail: "No belt or incline control.")
+            guaranteeRow(symbol: "figure.indoor.run", title: "Submaximal estimates", detail: "No maximal tests, coaching, effort ratings, zones or speed targets.")
+            guaranteeRow(symbol: "doc.text", title: "CSV exports", detail: "Names, serial numbers and Bluetooth addresses omitted. Destination apps may sync files.")
         }
+        .padding(.top, RunLabSpacing.md)
     }
 
     private func guaranteeRow(symbol: String, title: String, detail: String) -> some View {
@@ -501,8 +385,6 @@ struct MethodologyView: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
-        .padding(RunLabSpacing.lg)
-        .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .combine)
     }
 
@@ -510,8 +392,6 @@ struct MethodologyView: View {
 
     private var referencesSection: some View {
         VStack(alignment: .leading, spacing: RunLabSpacing.md) {
-            sectionHeading("References")
-
             VStack(alignment: .leading, spacing: RunLabSpacing.sm) {
                 referenceLine("American College of Sports Medicine. ACSM’s Guidelines for Exercise Testing and Prescription (running metabolic equation).")
                 referenceLine("Tanaka, H., Monahan, K. D., & Seals, D. R. (2001). Age-predicted maximal heart rate revisited. Journal of the American College of Cardiology, 37(1), 153–156.")

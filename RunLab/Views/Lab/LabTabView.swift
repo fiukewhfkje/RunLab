@@ -96,9 +96,9 @@ struct LabTabView: View {
         case .records:
             if appStore.activeSessions.isEmpty {
                 emptyState(
-                    title: "No Personal Records Yet",
+                    title: "No PRs Yet",
                     systemImage: "stopwatch",
-                    description: "Record a Bluetooth FTMS treadmill session, sync Apple Health workouts, or explore synthetic demo runs to populate indoor personal records."
+                    description: "Log or sync an indoor run to unlock PRs."
                 )
             } else {
                 VStack(alignment: .leading, spacing: RunLabSpacing.lg) {
@@ -119,9 +119,9 @@ struct LabTabView: View {
         case .trends:
             if appStore.activeSessions.isEmpty {
                 emptyState(
-                    title: "No Longitudinal Trends Yet",
+                    title: "No Trends Yet",
                     systemImage: "chart.xyaxis.line",
-                    description: "Add indoor workouts to track weekly volume, indoor versus outdoor VO\u{2082} Max comparisons, aerobic efficiency, and cardiac drift."
+                    description: "Add indoor runs to track volume, VO\u{2082} Max, and drift."
                 )
             } else {
                 TrendsAndComparisonSectionView(
@@ -132,9 +132,9 @@ struct LabTabView: View {
         case .agreement:
             if appStore.activeSessions.isEmpty {
                 emptyState(
-                    title: "No Agreement Data Yet",
+                    title: "No Agreement Data",
                     systemImage: "arrow.left.and.right.square",
-                    description: "Pair Apple Watch indoor runs with treadmill telemetry or manual console totals to evaluate device disagreement across speeds."
+                    description: "Pair Watch and treadmill runs to compare distance."
                 )
             } else {
                 DeviceAgreementSectionView(
@@ -166,9 +166,7 @@ private struct DublinValidationSectionView: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     private var models: [DublinModelBenchmark] {
-        var combined: [DublinModelBenchmark] = []
-        let flatModel = DublinBenchmarkReference.bestMechanisticFlatModel
-        combined.append(flatModel)
+        var combined: [DublinModelBenchmark] = [DublinBenchmarkReference.bestMechanisticFlatModel]
         for model in DublinBenchmarkReference.vo2Models where !combined.contains(where: { $0.id == model.id }) {
             combined.append(model)
         }
@@ -177,17 +175,17 @@ private struct DublinValidationSectionView: View {
 
     private var chartAccessibilitySummary: String {
         let entries = models.map { model in
-            "\(shortLabel(for: model)): \(String(format: "%.2f", model.maeMLKgMin)) milliliters per kilogram per minute MAE"
+            "\(shortLabel(for: model)): \(String(format: "%.2f", model.maeMLKgMin)) mL/kg/min MAE"
         }
-        return "Mean absolute error comparison across \(DublinBenchmarkReference.eligiblePrimaryAdultTests) eligible adult laboratory tests. " + entries.joined(separator: ". ")
+        return "Mean absolute error across \(DublinBenchmarkReference.eligiblePrimaryAdultTests) adult lab tests. " + entries.joined(separator: ". ")
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: RunLabSpacing.lg) {
             overviewHeaderCard
             maeComparisonChartCard
-            vo2SummaryTableCard
             OpticalHRNoiseCardView()
+            vo2SummaryTableCard
             domainShiftAuditCard
             lactateValidationCard
             teenExploratoryCaveatCard
@@ -195,83 +193,30 @@ private struct DublinValidationSectionView: View {
     }
 
     private var overviewHeaderCard: some View {
-        VStack(alignment: .leading, spacing: RunLabSpacing.sm) {
-            Text("Trinity College Dublin Validation")
+        VStack(alignment: .leading, spacing: RunLabSpacing.xs) {
+            Text("Dublin Lab Benchmark")
                 .font(.title3.weight(.semibold))
                 .foregroundStyle(.primary)
+                .accessibilityAddTraits(.isHeader)
 
-            Text("Aggregate benchmark metrics reproduced against graded incremental treadmill laboratory tests (doi:\(DublinBenchmarkReference.datasetDOI), \(DublinBenchmarkReference.license)). Zero participant-level data is bundled in RunLab.")
-                .font(.footnote)
+            Text("\(DublinBenchmarkReference.eligiblePrimaryAdultTests) adult tests · \(DublinBenchmarkReference.uniquePrimarySubjects) runners · \(DublinBenchmarkReference.license)")
+                .font(.subheadline.monospacedDigit())
                 .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-
-            LazyVGrid(
-                columns: dynamicTypeSize.isAccessibilitySize
-                    ? [GridItem(.flexible())]
-                    : [GridItem(.flexible(), spacing: RunLabSpacing.sm), GridItem(.flexible(), spacing: RunLabSpacing.sm)],
-                spacing: RunLabSpacing.sm
-            ) {
-                benchmarkStatTile(
-                    label: "Eligible Adult Tests",
-                    value: "\(DublinBenchmarkReference.eligiblePrimaryAdultTests)",
-                    detail: "of \(DublinBenchmarkReference.totalRunningTests) total tests"
-                )
-                benchmarkStatTile(
-                    label: "Unique Subjects",
-                    value: "\(DublinBenchmarkReference.uniquePrimarySubjects)",
-                    detail: "primary adult cohort"
-                )
-            }
-            .padding(.top, RunLabSpacing.xs)
-
-            Label("Published Lab Reference", systemImage: "books.vertical")
-                .font(.caption2.weight(.medium))
-                .foregroundStyle(RunLabTheme.provenanceDerived)
-                .padding(.horizontal, RunLabSpacing.sm)
-                .padding(.vertical, 3)
-                .background(RunLabTheme.provenanceDerived.opacity(0.13), in: Capsule())
-                .overlay {
-                    Capsule()
-                        .strokeBorder(RunLabTheme.provenanceDerived.opacity(0.28), lineWidth: 0.75)
-                }
-                .fixedSize(horizontal: true, vertical: false)
-                .padding(.top, 2)
         }
         .padding(RunLabSpacing.lg)
         .frame(maxWidth: .infinity, alignment: .leading)
         .runLabSurface()
     }
 
-    private func benchmarkStatTile(label: String, value: String, detail: String) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(label)
-                .font(.caption)
-                .foregroundStyle(.secondary)
-            Text(value)
-                .font(.title3.weight(.semibold).monospacedDigit())
-                .foregroundStyle(.primary)
-            Text(detail)
-                .font(.caption2.monospacedDigit())
-                .foregroundStyle(.secondary)
-        }
-        .padding(RunLabSpacing.md)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(
-            RunLabTheme.surfaceElevated,
-            in: RoundedRectangle(cornerRadius: RunLabRadius.compact, style: .continuous)
-        )
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(label): \(value), \(detail).")
-    }
-
     private var maeComparisonChartCard: some View {
         VStack(alignment: .leading, spacing: RunLabSpacing.md) {
             VStack(alignment: .leading, spacing: 2) {
-                Text("VO\u{2082} Max Mean Absolute Error")
+                Text("VO\u{2082} Max Error")
                     .font(.headline)
                     .foregroundStyle(.primary)
-                Text("Lower is better · n = \(DublinBenchmarkReference.eligiblePrimaryAdultTests) adult lab tests (mL/kg/min)")
-                    .font(.caption.monospacedDigit())
+                    .accessibilityAddTraits(.isHeader)
+                Text("MAE (mL/kg/min) · lower is better")
+                    .font(.caption)
                     .foregroundStyle(.secondary)
             }
 
@@ -308,7 +253,7 @@ private struct DublinValidationSectionView: View {
                         .font(.caption.weight(.medium))
                 }
             }
-            .frame(height: 228)
+            .frame(height: 224)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(chartAccessibilitySummary)
         }
@@ -319,9 +264,16 @@ private struct DublinValidationSectionView: View {
 
     private var vo2SummaryTableCard: some View {
         VStack(alignment: .leading, spacing: RunLabSpacing.md) {
-            Text("VO\u{2082} Max Model Error Table")
-                .font(.headline)
-                .foregroundStyle(.primary)
+            HStack(alignment: .firstTextBaseline) {
+                Text("Model Error Table")
+                    .font(.headline)
+                    .foregroundStyle(.primary)
+                    .accessibilityAddTraits(.isHeader)
+                Spacer(minLength: RunLabSpacing.xs)
+                Text("mL/kg/min")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
 
             ForEach(Array(models.enumerated()), id: \.element.id) { index, model in
                 VStack(alignment: .leading, spacing: RunLabSpacing.sm) {
@@ -337,7 +289,7 @@ private struct DublinValidationSectionView: View {
 
                         Spacer(minLength: RunLabSpacing.xs)
 
-                        Text("n = \(model.sampleCount)")
+                        Text("n=\(model.sampleCount)")
                             .font(.caption.monospacedDigit())
                             .foregroundStyle(.secondary)
                     }
@@ -355,16 +307,15 @@ private struct DublinValidationSectionView: View {
                     ) {
                         metricCell(label: "Bias", value: formatSigned(model.biasMLKgMin, decimals: 2))
                         metricCell(label: "MAE", value: String(format: "%.2f", model.maeMLKgMin))
-                        metricCell(label: "MAPE", value: String(format: "%.2f%%", model.mapePercent))
+                        metricCell(label: "MAPE", value: String(format: "%.1f%%", model.mapePercent))
                         metricCell(
                             label: "95% LoA",
-                            value: "[\(formatSigned(model.loaLowerMLKgMin, decimals: 2)), \(formatSigned(model.loaUpperMLKgMin, decimals: 2))]"
+                            value: "\(formatSigned(model.loaLowerMLKgMin, decimals: 1))…\(formatSigned(model.loaUpperMLKgMin, decimals: 1))"
                         )
-                        metricCell(label: "Within 5%", value: String(format: "%.1f%%", model.within5Percent))
-                        metricCell(label: "Pearson r", value: String(format: "%.3f", model.pearsonR))
+                        metricCell(label: "±5%", value: String(format: "%.1f%%", model.within5Percent))
+                        metricCell(label: "r", value: String(format: "%.3f", model.pearsonR))
                     }
                 }
-                .padding(.vertical, RunLabSpacing.xs)
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(vo2RowAccessibilityLabel(model))
 
@@ -372,69 +323,108 @@ private struct DublinValidationSectionView: View {
                     Divider()
                 }
             }
-
-            Text("Units for Bias, MAE, and 95% Bland–Altman Limits of Agreement (LoA) are mL/kg/min.")
-                .font(.caption)
-                .foregroundStyle(.secondary)
         }
         .padding(RunLabSpacing.lg)
         .frame(maxWidth: .infinity, alignment: .leading)
         .runLabSurface()
     }
 
-    private func metricCell(label: String, value: String) -> some View {
-        VStack(alignment: .leading, spacing: 1) {
-            Text(label)
-                .font(.caption2)
-                .foregroundStyle(.secondary)
-            Text(value)
-                .font(.footnote.weight(.medium).monospacedDigit())
-                .foregroundStyle(.primary)
-                .fixedSize(horizontal: false, vertical: true)
+    private var domainShiftAuditCard: some View {
+        let items = DublinBenchmarkReference.domainShiftWarnings
+        return VStack(alignment: .leading, spacing: RunLabSpacing.md) {
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: RunLabSpacing.sm) {
+                    Image(systemName: "exclamationmark.shield")
+                        .font(.body.weight(.semibold))
+                        .foregroundStyle(RunLabTheme.critical)
+                        .accessibilityHidden(true)
+                    Text("ML Domain-Shift Audit")
+                        .font(.headline)
+                        .foregroundStyle(.primary)
+                        .accessibilityAddTraits(.isHeader)
+                }
+
+                Text("Rejected: +9 to +12 bias on everyday runners")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+
+            Divider()
+
+            ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
+                VStack(alignment: .leading, spacing: RunLabSpacing.sm) {
+                    HStack(alignment: .firstTextBaseline, spacing: RunLabSpacing.sm) {
+                        Text(item.modelName)
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(.primary)
+                            .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
+                        Spacer(minLength: RunLabSpacing.xs)
+                        verdictPill("Rejected")
+                    }
+
+                    LazyVGrid(
+                        columns: dynamicTypeSize.isAccessibilitySize
+                            ? [GridItem(.flexible())]
+                            : [
+                                GridItem(.flexible(), spacing: RunLabSpacing.sm),
+                                GridItem(.flexible(), spacing: RunLabSpacing.sm),
+                                GridItem(.flexible(), spacing: RunLabSpacing.sm)
+                            ],
+                        alignment: .leading,
+                        spacing: RunLabSpacing.sm
+                    ) {
+                        metricCell(label: "OOF MAE", value: String(format: "%.2f", item.dublinOOFMAE))
+                        metricCell(label: "Rec. 38", value: String(format: "%.1f", item.recreational38Prediction))
+                        metricCell(label: "Bias", value: formatSigned(item.recreational38Bias, decimals: 1))
+                    }
+                }
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(
+                    "\(item.modelName), rejected. Dublin OOF MAE \(String(format: "%.2f", item.dublinOOFMAE)). Recreational 38 prediction \(String(format: "%.1f", item.recreational38Prediction)), bias \(formatSigned(item.recreational38Bias, decimals: 1)) mL/kg/min."
+                )
+
+                if index < items.count - 1 {
+                    Divider()
+                }
+            }
         }
+        .padding(RunLabSpacing.lg)
         .frame(maxWidth: .infinity, alignment: .leading)
+        .runLabSurface()
     }
 
     private var lactateValidationCard: some View {
-        VStack(alignment: .leading, spacing: RunLabSpacing.md) {
-            HStack(alignment: .top, spacing: RunLabSpacing.md) {
-                Image(systemName: "waveform.path.ecg")
-                    .font(.title3)
-                    .foregroundStyle(RunLabTheme.vo2)
-                    .accessibilityHidden(true)
+        let biases = DublinBenchmarkReference.lactateBenchmarks.map { abs($0.speedBiasKmh) }
+        let minBias = biases.min() ?? 1.2
+        let maxBias = biases.max() ?? 2.2
+        let detection = String(format: "%.0f%%", DublinBenchmarkReference.lactateDetectionRatePercent)
 
-                VStack(alignment: .leading, spacing: RunLabSpacing.xs) {
-                    Text("Experimental Lactate Threshold Validation")
+        return VStack(alignment: .leading, spacing: RunLabSpacing.md) {
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(alignment: .center, spacing: RunLabSpacing.sm) {
+                    Text("Lactate Threshold")
                         .font(.headline)
                         .foregroundStyle(.primary)
-
-                    Text("Heart-rate deflection was detected in \(String(format: "%.1f%%", DublinBenchmarkReference.lactateDetectionRatePercent)) of incremental tests, but systematically underestimated reference speed by −1.23 to −2.23 km/h across lab criteria.")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityAddTraits(.isHeader)
+                    Spacer(minLength: RunLabSpacing.xs)
+                    ProvenanceBadge(provenance: .experimentalEstimate, compact: true)
                 }
-            }
 
-            HStack(alignment: .firstTextBaseline, spacing: RunLabSpacing.sm) {
-                Text(String(format: "%.1f%%", DublinBenchmarkReference.lactateDetectionRatePercent))
-                    .font(.title2.weight(.semibold).monospacedDigit())
-                    .foregroundStyle(RunLabTheme.vo2)
-                Text("HR-deflection detection rate")
-                    .font(.subheadline)
+                Text("Detects \(detection) of tests, runs \(String(format: "%.1f–%.1f", minBias, maxBias)) km/h slow")
+                    .font(.caption)
                     .foregroundStyle(.secondary)
             }
-            .accessibilityElement(children: .combine)
 
             Divider()
 
             ForEach(Array(DublinBenchmarkReference.lactateBenchmarks.enumerated()), id: \.element.id) { index, item in
                 VStack(alignment: .leading, spacing: RunLabSpacing.xs) {
                     HStack(alignment: .firstTextBaseline) {
-                        Text(item.comparisonLabel)
+                        Text(shortLactateLabel(item.comparisonLabel))
                             .font(.subheadline.weight(.medium))
                             .foregroundStyle(.primary)
                         Spacer(minLength: RunLabSpacing.xs)
-                        Text("n = \(item.sampleCount)")
+                        Text("n=\(item.sampleCount)")
                             .font(.caption.monospacedDigit())
                             .foregroundStyle(.secondary)
                     }
@@ -450,24 +440,22 @@ private struct DublinValidationSectionView: View {
                         alignment: .leading,
                         spacing: RunLabSpacing.sm
                     ) {
-                        metricCell(label: "Speed Bias", value: "\(formatSigned(item.speedBiasKmh, decimals: 2)) km/h")
-                        metricCell(label: "Speed MAE", value: String(format: "%.2f km/h", item.speedMAEKmh))
-                        metricCell(label: "Speed r", value: String(format: "%.3f", item.speedR))
+                        metricCell(label: "Spd Bias", value: "\(formatSigned(item.speedBiasKmh, decimals: 2))")
+                        metricCell(label: "Spd MAE", value: String(format: "%.2f", item.speedMAEKmh))
+                        metricCell(label: "r", value: String(format: "%.3f", item.speedR))
                         metricCell(label: "HR Bias", value: "\(formatSigned(item.hrBiasBPM, decimals: 1)) bpm")
                         metricCell(label: "HR MAE", value: String(format: "%.1f bpm", item.hrMAEBPM))
                     }
                 }
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(
-                    "\(item.comparisonLabel), \(item.sampleCount) tests. Speed bias \(formatSigned(item.speedBiasKmh, decimals: 2)) kilometers per hour, speed MAE \(String(format: "%.2f", item.speedMAEKmh)) kilometers per hour, correlation \(String(format: "%.3f", item.speedR)). Heart rate bias \(formatSigned(item.hrBiasBPM, decimals: 1)) beats per minute, heart rate MAE \(String(format: "%.1f", item.hrMAEBPM)) beats per minute."
+                    "\(item.comparisonLabel), n equals \(item.sampleCount). Speed bias \(formatSigned(item.speedBiasKmh, decimals: 2)) km/h, MAE \(String(format: "%.2f", item.speedMAEKmh)) km/h, r \(String(format: "%.3f", item.speedR)). HR bias \(formatSigned(item.hrBiasBPM, decimals: 1)) bpm, MAE \(String(format: "%.1f", item.hrMAEBPM)) bpm."
                 )
 
                 if index < DublinBenchmarkReference.lactateBenchmarks.count - 1 {
                     Divider()
                 }
             }
-
-            ProvenanceBadge(provenance: .experimentalEstimate, compact: true)
         }
         .padding(RunLabSpacing.lg)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -476,44 +464,26 @@ private struct DublinValidationSectionView: View {
 
     private var teenExploratoryCaveatCard: some View {
         let shape = RoundedRectangle(cornerRadius: RunLabRadius.card, style: .continuous)
-        return VStack(alignment: .leading, spacing: RunLabSpacing.sm) {
-            HStack(alignment: .top, spacing: RunLabSpacing.md) {
-                Image(systemName: "exclamationmark.triangle")
-                    .font(.title3)
-                    .foregroundStyle(RunLabTheme.warning)
-                    .accessibilityHidden(true)
+        let n = DublinBenchmarkReference.teenExploratoryEligibleTests
+        let mae = String(format: "%.1f", DublinBenchmarkReference.teenExploratoryMAEMLKgMin)
+        let mape = String(format: "%.1f%%", DublinBenchmarkReference.teenExploratoryMAPEPercent)
 
-                VStack(alignment: .leading, spacing: RunLabSpacing.xs) {
-                    Text("Teen (<18) Exploratory Caveat")
-                        .font(.headline)
-                        .foregroundStyle(.primary)
+        return HStack(alignment: .center, spacing: RunLabSpacing.md) {
+            Image(systemName: "exclamationmark.triangle")
+                .font(.title3)
+                .foregroundStyle(RunLabTheme.warning)
+                .accessibilityHidden(true)
 
-                    Text("Only n = \(DublinBenchmarkReference.teenExploratoryEligibleTests) eligible adolescent tests exist in the Dublin reference set, with higher error than adults. Adult HRmax formulas (Tanaka) and submaximal ACSM regressions do not generalize reliably to runners under 18.")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Teen (<18) Caveat")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.primary)
+                Text("Exploratory under 18 (n=\(n) · MAE \(mae) · MAPE \(mape))")
+                    .font(.caption.monospacedDigit())
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
-
-            LazyVGrid(
-                columns: dynamicTypeSize.isAccessibilitySize
-                    ? [GridItem(.flexible())]
-                    : [
-                        GridItem(.flexible(), spacing: RunLabSpacing.sm),
-                        GridItem(.flexible(), spacing: RunLabSpacing.sm),
-                        GridItem(.flexible(), spacing: RunLabSpacing.sm)
-                    ],
-                alignment: .leading,
-                spacing: RunLabSpacing.sm
-            ) {
-                metricCell(label: "Eligible Tests", value: "n = \(DublinBenchmarkReference.teenExploratoryEligibleTests)")
-                metricCell(label: "MAE", value: String(format: "%.2f mL/kg/min", DublinBenchmarkReference.teenExploratoryMAEMLKgMin))
-                metricCell(label: "MAPE", value: String(format: "%.2f%%", DublinBenchmarkReference.teenExploratoryMAPEPercent))
-            }
-            .padding(.top, RunLabSpacing.xs)
-
-            ProvenanceBadge(provenance: .experimentalEstimate, quality: .exploratoryTeen, compact: true)
-                .padding(.top, 2)
+            Spacer(minLength: 0)
         }
         .padding(RunLabSpacing.lg)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -524,87 +494,17 @@ private struct DublinValidationSectionView: View {
         .accessibilityElement(children: .combine)
     }
 
-    private var domainShiftAuditCard: some View {
-        let items = DublinBenchmarkReference.domainShiftWarnings
-        return VStack(alignment: .leading, spacing: RunLabSpacing.md) {
-            HStack(alignment: .top, spacing: RunLabSpacing.md) {
-                Image(systemName: "exclamationmark.shield")
-                    .font(.title3)
-                    .foregroundStyle(RunLabTheme.critical)
-                    .accessibilityHidden(true)
-
-                VStack(alignment: .leading, spacing: RunLabSpacing.xs) {
-                    Text("ML Domain-Shift Audit")
-                        .font(.headline)
-                        .foregroundStyle(.primary)
-                        .accessibilityAddTraits(.isHeader)
-
-                    Text("Dublin-trained Ridge regression models achieved strong out-of-fold error (4.57 mL/kg/min MAE) on competitive adults, but were rejected from shipping after inflating recreational runner estimates by +9.3 to +12.3 mL/kg/min.")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-            }
-
-            Divider()
-
-            ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
-                VStack(alignment: .leading, spacing: RunLabSpacing.sm) {
-                    if dynamicTypeSize.isAccessibilitySize {
-                        VStack(alignment: .leading, spacing: RunLabSpacing.xs) {
-                            Text(item.modelName)
-                                .font(.subheadline.weight(.semibold))
-                                .foregroundStyle(.primary)
-                            verdictPill("Rejected")
-                        }
-                    } else {
-                        HStack(alignment: .firstTextBaseline, spacing: RunLabSpacing.sm) {
-                            Text(item.modelName)
-                                .font(.subheadline.weight(.semibold))
-                                .foregroundStyle(.primary)
-                            Spacer(minLength: RunLabSpacing.xs)
-                            verdictPill("Rejected")
-                        }
-                    }
-
-                    Text(item.verdict)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-
-                    LazyVGrid(
-                        columns: dynamicTypeSize.isAccessibilitySize
-                            ? [GridItem(.flexible())]
-                            : [
-                                GridItem(.flexible(), spacing: RunLabSpacing.sm),
-                                GridItem(.flexible(), spacing: RunLabSpacing.sm),
-                                GridItem(.flexible(), spacing: RunLabSpacing.sm)
-                            ],
-                        alignment: .leading,
-                        spacing: RunLabSpacing.sm
-                    ) {
-                        metricCell(label: "Dublin OOF MAE", value: String(format: "%.2f", item.dublinOOFMAE))
-                        metricCell(label: "Rec. 38 Pred.", value: String(format: "%.1f", item.recreational38Prediction))
-                        metricCell(label: "Rec. 38 Bias", value: formatSigned(item.recreational38Bias, decimals: 1))
-                    }
-                }
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel(
-                    "\(item.modelName), verdict \(item.verdict). Dublin out-of-fold MAE \(String(format: "%.2f", item.dublinOOFMAE)) milliliters per kilogram per minute. Recreational 38 prediction \(String(format: "%.1f", item.recreational38Prediction)), bias \(formatSigned(item.recreational38Bias, decimals: 1)) milliliters per kilogram per minute."
-                )
-
-                if index < items.count - 1 {
-                    Divider()
-                }
-            }
-
-            Text("Units are mL/kg/min. Low cross-validation error inside one athletic cohort does not guarantee safe generalization.")
-                .font(.caption)
+    private func metricCell(label: String, value: String) -> some View {
+        VStack(alignment: .leading, spacing: 1) {
+            Text(label)
+                .font(.caption2)
                 .foregroundStyle(.secondary)
+            Text(value)
+                .font(.footnote.weight(.medium).monospacedDigit())
+                .foregroundStyle(.primary)
+                .fixedSize(horizontal: false, vertical: true)
         }
-        .padding(RunLabSpacing.lg)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .runLabSurface()
     }
 
     private func verdictPill(_ verdict: String) -> some View {
@@ -619,6 +519,10 @@ private struct DublinValidationSectionView: View {
                     .strokeBorder(RunLabTheme.critical.opacity(0.32), lineWidth: 0.75)
             }
             .fixedSize(horizontal: true, vertical: false)
+    }
+
+    private func shortLactateLabel(_ label: String) -> String {
+        label.replacingOccurrences(of: "HR Deflection vs. ", with: "vs. ")
     }
 
     private func shortLabel(for model: DublinModelBenchmark) -> String {
@@ -647,7 +551,7 @@ private struct DublinValidationSectionView: View {
     }
 
     private func vo2RowAccessibilityLabel(_ model: DublinModelBenchmark) -> String {
-        "\(model.name), n equals \(model.sampleCount). Bias \(formatSigned(model.biasMLKgMin, decimals: 2)), MAE \(String(format: "%.2f", model.maeMLKgMin)), MAPE \(String(format: "%.2f", model.mapePercent)) percent, 95 percent limits of agreement \(formatSigned(model.loaLowerMLKgMin, decimals: 2)) to \(formatSigned(model.loaUpperMLKgMin, decimals: 2)) milliliters per kilogram per minute, within 5 percent \(String(format: "%.1f", model.within5Percent)) percent, Pearson r \(String(format: "%.3f", model.pearsonR))."
+        "\(model.name), n equals \(model.sampleCount). Bias \(formatSigned(model.biasMLKgMin, decimals: 2)), MAE \(String(format: "%.2f", model.maeMLKgMin)), MAPE \(String(format: "%.2f", model.mapePercent)) percent, 95 percent limits of agreement \(formatSigned(model.loaLowerMLKgMin, decimals: 2)) to \(formatSigned(model.loaUpperMLKgMin, decimals: 2)) mL/kg/min, within 5 percent \(String(format: "%.1f", model.within5Percent)) percent, Pearson r \(String(format: "%.3f", model.pearsonR))."
     }
 }
 
@@ -660,8 +564,8 @@ private struct NoiseSeriesPoint: Identifiable {
 
 private struct OpticalHRNoiseCardView: View {
     private enum NoiseScenario: String, CaseIterable, Identifiable {
-        case gaussianOnly = "Gaussian Only"
-        case withOutlier = "+ ±10 bpm Outlier"
+        case gaussianOnly = "Gaussian"
+        case withOutlier = "+ ±10 bpm"
 
         var id: String { rawValue }
 
@@ -683,7 +587,7 @@ private struct OpticalHRNoiseCardView: View {
         filteredPoints.flatMap { point in
             [
                 NoiseSeriesPoint(id: "\(point.id)-ols", sigmaBPM: point.noiseSigmaBPM, model: "OLS (M1)", mae: point.olsMAE),
-                NoiseSeriesPoint(id: "\(point.id)-huber", sigmaBPM: point.noiseSigmaBPM, model: "Huber IRLS (M4)", mae: point.huberMAE),
+                NoiseSeriesPoint(id: "\(point.id)-huber", sigmaBPM: point.noiseSigmaBPM, model: "Huber (M4)", mae: point.huberMAE),
                 NoiseSeriesPoint(id: "\(point.id)-stab", sigmaBPM: point.noiseSigmaBPM, model: "Stabilized (M5)", mae: point.stabilizedMAE)
             ]
         }
@@ -706,18 +610,18 @@ private struct OpticalHRNoiseCardView: View {
                 point.stabilizedMAE
             )
         }
-        return "Optical wrist heart rate noise degradation chart, \(scenario.rawValue). " + entries.joined(separator: ". ")
+        return "Optical wrist heart rate noise chart, \(scenario.rawValue). " + entries.joined(separator: ". ")
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: RunLabSpacing.md) {
             VStack(alignment: .leading, spacing: 2) {
-                Text("Optical Wrist-HR Noise Robustness")
+                Text("Optical HR Noise")
                     .font(.headline)
                     .foregroundStyle(.primary)
                     .accessibilityAddTraits(.isHeader)
 
-                Text("Simulated MAE degradation across sensor noise σ (mL/kg/min)")
+                Text("Simulated MAE vs. sensor noise σ")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
@@ -747,7 +651,7 @@ private struct OpticalHRNoiseCardView: View {
             }
             .chartForegroundStyleScale([
                 "OLS (M1)": RunLabTheme.critical,
-                "Huber IRLS (M4)": RunLabTheme.warning,
+                "Huber (M4)": RunLabTheme.warning,
                 "Stabilized (M5)": RunLabTheme.positiveDelta
             ])
             .chartLegend(position: .bottom, alignment: .leading, spacing: RunLabSpacing.sm)
@@ -779,30 +683,29 @@ private struct OpticalHRNoiseCardView: View {
                     }
                 }
             }
-            .frame(height: 220)
+            .frame(height: 216)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(chartAccessibilitySummary)
 
             if let maxSigma = filteredPoints.last {
-                LazyVGrid(
-                    columns: dynamicTypeSize.isAccessibilitySize
-                        ? [GridItem(.flexible())]
-                        : [
-                            GridItem(.flexible(), spacing: RunLabSpacing.sm),
-                            GridItem(.flexible(), spacing: RunLabSpacing.sm)
-                        ],
-                    spacing: RunLabSpacing.sm
-                ) {
-                    rejectionTile(
-                        label: "OLS Rejected (σ = \(String(format: "%.0f", maxSigma.noiseSigmaBPM)))",
+                Divider()
+                let layout = dynamicTypeSize.isAccessibilitySize
+                    ? AnyLayout(VStackLayout(alignment: .leading, spacing: RunLabSpacing.sm))
+                    : AnyLayout(HStackLayout(spacing: RunLabSpacing.lg))
+                layout {
+                    rejectionStat(
+                        label: "OLS Rejected (σ=\(String(format: "%.0f", maxSigma.noiseSigmaBPM)))",
                         value: String(format: "%.1f%%", maxSigma.olsRejectedPercent),
                         tint: RunLabTheme.critical
                     )
-                    rejectionTile(
-                        label: "Stabilized Rejected (σ = \(String(format: "%.0f", maxSigma.noiseSigmaBPM)))",
+                    rejectionStat(
+                        label: "Stabilized Rejected",
                         value: String(format: "%.1f%%", maxSigma.stabilizedRejectedPercent),
                         tint: RunLabTheme.positiveDelta
                     )
+                    if !dynamicTypeSize.isAccessibilitySize {
+                        Spacer(minLength: 0)
+                    }
                 }
             }
         }
@@ -811,8 +714,8 @@ private struct OpticalHRNoiseCardView: View {
         .runLabSurface()
     }
 
-    private func rejectionTile(label: String, value: String, tint: Color) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
+    private func rejectionStat(label: String, value: String, tint: Color) -> some View {
+        VStack(alignment: .leading, spacing: 1) {
             Text(label)
                 .font(.caption2)
                 .foregroundStyle(.secondary)
@@ -820,12 +723,6 @@ private struct OpticalHRNoiseCardView: View {
                 .font(.subheadline.weight(.semibold).monospacedDigit())
                 .foregroundStyle(tint)
         }
-        .padding(RunLabSpacing.md)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(
-            RunLabTheme.surfaceElevated,
-            in: RoundedRectangle(cornerRadius: RunLabRadius.compact, style: .continuous)
-        )
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(label): \(value).")
     }

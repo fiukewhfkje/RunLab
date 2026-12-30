@@ -2,8 +2,6 @@ import RunLabCore
 import SwiftUI
 
 struct FlatEquivalentDeltaBanner: View {
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-
     let result: FlatEquivalentResult
     let units: UnitPreference
     let quality: QualityFlag
@@ -111,183 +109,77 @@ struct FlatEquivalentDeltaBanner: View {
 
     private var bannerContent: some View {
         VStack(alignment: .leading, spacing: RunLabSpacing.md) {
-            headerRow
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: RunLabSpacing.md) {
+                    actualColumn
+                    Spacer(minLength: 0)
+                    Image(systemName: "arrow.right").foregroundStyle(.secondary)
+                    Spacer(minLength: 0)
+                    flatColumn
+                }
+                VStack(alignment: .leading, spacing: RunLabSpacing.sm) {
+                    actualColumn
+                    flatColumn
+                }
+            }
 
-            comparisonLayout
-
-            Rectangle()
-                .fill(RunLabTheme.hairlineBorder)
-                .frame(height: 1)
-
-            footerRow
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: RunLabSpacing.sm) {
+                    summary
+                    Spacer(minLength: 0)
+                    source
+                }
+                VStack(alignment: .leading, spacing: RunLabSpacing.sm) {
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: RunLabSpacing.md) { summary }
+                        VStack(alignment: .leading, spacing: RunLabSpacing.xs) { summary }
+                    }
+                    source
+                }
+            }
         }
         .padding(RunLabSpacing.lg)
-        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .runLabSurface()
     }
 
-    @ViewBuilder
-    private var headerRow: some View {
-        let badge = ProvenanceBadge(
-            provenance: .experimentalEstimate,
-            quality: quality.showsWarningPill ? quality : nil,
-            compact: true
-        )
-
-        if dynamicTypeSize.isAccessibilitySize {
-            VStack(alignment: .leading, spacing: RunLabSpacing.xs) {
-                HStack(alignment: .firstTextBaseline) {
-                    Text("Flat-Equivalent Time")
-                        .font(.headline)
-                        .foregroundStyle(.primary)
-                    Spacer(minLength: RunLabSpacing.xs)
-                    disclosureChevron
-                }
-                badge
-            }
-        } else {
-            ViewThatFits(in: .horizontal) {
-                HStack(alignment: .center, spacing: RunLabSpacing.sm) {
-                    Text("Flat-Equivalent Time")
-                        .font(.headline)
-                        .foregroundStyle(.primary)
-                    Spacer(minLength: RunLabSpacing.xs)
-                    badge
-                    disclosureChevron
-                }
-                VStack(alignment: .leading, spacing: RunLabSpacing.xs) {
-                    HStack(alignment: .firstTextBaseline) {
-                        Text("Flat-Equivalent Time")
-                            .font(.headline)
-                            .foregroundStyle(.primary)
-                        Spacer(minLength: RunLabSpacing.xs)
-                        disclosureChevron
-                    }
-                    badge
-                }
-            }
-        }
-    }
-
-    @ViewBuilder
-    private var disclosureChevron: some View {
-        if showsDisclosure || action != nil {
-            Image(systemName: "chevron.right")
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(.tertiary)
-                .accessibilityHidden(true)
-        }
-    }
-
-    @ViewBuilder
-    private var comparisonLayout: some View {
-        if dynamicTypeSize.isAccessibilitySize {
-            VStack(alignment: .leading, spacing: RunLabSpacing.md) {
-                actualColumn
-                HStack(spacing: RunLabSpacing.sm) {
-                    Image(systemName: "arrow.down")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(.secondary)
-                    Rectangle()
-                        .fill(RunLabTheme.hairlineBorder)
-                        .frame(height: 1)
-                }
-                flatColumn
-            }
-        } else {
-            HStack(alignment: .center, spacing: RunLabSpacing.md) {
-                actualColumn
-                    .frame(maxWidth: .infinity, alignment: .leading)
-
-                Image(systemName: "arrow.right")
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(.secondary)
-                    .accessibilityHidden(true)
-
-                flatColumn
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            }
-        }
-    }
-
     private var actualColumn: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text("Actual")
-                .font(.caption.weight(.medium))
-                .foregroundStyle(.secondary)
-            Text(actualTimeText)
-                .font(.title2.weight(.semibold).monospacedDigit())
-                .foregroundStyle(.primary)
-            Text("\(distanceText) · \(averageGradeText) avg")
-                .font(.caption.monospacedDigit())
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-        }
+        time("Actual", duration: actualTimeText, detail: "\(distanceText) · \(averageGradeText) avg")
     }
 
     private var flatColumn: some View {
+        time("Flat-Equiv.", duration: flatTimeText, detail: flatPaceText)
+    }
+
+    private func time(_ title: String, duration: String, detail: String) -> some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text("Flat-Equiv.")
-                .font(.caption.weight(.medium))
-                .foregroundStyle(.secondary)
-            Text(flatTimeText)
-                .font(.title2.weight(.semibold).monospacedDigit())
-                .foregroundStyle(.primary)
-            Text("\(flatPaceText) pace")
-                .font(.caption.monospacedDigit())
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
+            Text(title).font(.subheadline.weight(.medium))
+            Text(duration).font(.title.bold().monospacedDigit())
+            Text(detail).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
         }
     }
 
     @ViewBuilder
-    private var footerRow: some View {
-        if dynamicTypeSize.isAccessibilitySize {
-            VStack(alignment: .leading, spacing: RunLabSpacing.sm) {
-                deltaSummary
-                elevationSummary
-            }
-        } else {
-            ViewThatFits(in: .horizontal) {
-                HStack(alignment: .center, spacing: RunLabSpacing.md) {
-                    deltaSummary
-                    Spacer(minLength: RunLabSpacing.xs)
-                    elevationSummary
-                }
-                VStack(alignment: .leading, spacing: RunLabSpacing.sm) {
-                    deltaSummary
-                    elevationSummary
-                }
-            }
-        }
+    private var summary: some View {
+        Text(deltaText)
+            .font(.footnote.bold().monospacedDigit())
+            .foregroundStyle(deltaColor)
+            .padding(.horizontal, RunLabSpacing.sm)
+            .padding(.vertical, 3)
+            .background(deltaColor.opacity(0.10), in: Capsule())
+        Label("\(elevationText) climb", systemImage: "mountain.2")
+            .font(.caption.monospacedDigit())
+            .foregroundStyle(.secondary)
     }
 
-    private var deltaSummary: some View {
-        HStack(spacing: RunLabSpacing.xs) {
-            Text(deltaText)
-                .font(.subheadline.weight(.semibold).monospacedDigit())
-                .foregroundStyle(deltaColor)
-                .padding(.horizontal, RunLabSpacing.sm)
-                .padding(.vertical, 3)
-                .background(deltaColor.opacity(0.14), in: Capsule())
-                .fixedSize(horizontal: true, vertical: false)
-
-            Text(deltaCaption)
-                .font(.footnote)
-                .foregroundStyle(.secondary)
+    private var source: some View {
+        HStack {
+            ProvenanceBadge(provenance: .experimentalEstimate, quality: quality, compact: true)
+            if showsDisclosure || action != nil {
+                Image(systemName: "chevron.right")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.secondary)
+            }
         }
-    }
-
-    private var elevationSummary: some View {
-        Label {
-            Text("+\(elevationText) equiv.")
-                .font(.footnote.weight(.medium).monospacedDigit())
-        } icon: {
-            Image(systemName: "mountain.2")
-                .imageScale(.small)
-                .foregroundStyle(RunLabTheme.incline)
-        }
-        .foregroundStyle(.secondary)
-        .fixedSize(horizontal: true, vertical: false)
     }
 }

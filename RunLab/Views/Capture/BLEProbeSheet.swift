@@ -18,29 +18,7 @@ struct BLEProbeSheet: View {
     var body: some View {
         NavigationStack {
             List {
-                Section("Capability Flags (0x2ACC)") {
-                    if captureVM.isReplayMode {
-                        Label("Synthetic Replay — Isolated from Real Sessions", systemImage: "testtube.2")
-                            .foregroundStyle(RunLabTheme.warning)
-                    }
-                    if let flags = captureVM.featureFlags, captureVM.isConnected || captureVM.isReplayMode {
-                        capability("Average Speed", flags.supportsAverageSpeed)
-                        capability("Total Distance", flags.supportsTotalDistance)
-                        capability("Inclination", flags.supportsInclination)
-                        capability("Elevation Gain", flags.supportsElevationGain)
-                        capability("Pace", flags.supportsPace)
-                        capability("Heart Rate", flags.supportsHeartRate)
-                        capability("Elapsed Time", flags.supportsElapsedTime)
-                        capability("Force & Power", flags.supportsForceAndPower)
-                        capability("Cadence", flags.supportsCadence)
-                        capability("Step Count", flags.supportsStepCount)
-                        capability("Expended Energy", flags.supportsExpendedEnergy)
-                    } else {
-                        Text(captureVM.isConnected ? "No feature flags received." : "Connect a treadmill in Capture or start a replay to read capabilities.")
-                            .foregroundStyle(.secondary)
-                    }
-                }
-                Section("Synthetic Packet Replay Tester") {
+                Section("Synthetic Replay") {
                     Picker("Scenario", selection: $captureVM.selectedReplayScenario) {
                         ForEach(FTMSReplayScenario.allCases) { scenario in
                             Text(scenario == .splitPacketsBowFlexStyle ? "Split packets (BowFlex)" : scenario.displayName)
@@ -58,7 +36,7 @@ struct BLEProbeSheet: View {
                             .buttonStyle(RunLabPrimaryButtonStyle())
                             .disabled(changingReplay || busy)
                         if busy {
-                            Text("Finish recording and disconnect the treadmill before replaying packets.")
+                            Text("Stop recording and disconnect first.")
                                 .font(.footnote).foregroundStyle(.secondary)
                         }
                     }
@@ -68,29 +46,46 @@ struct BLEProbeSheet: View {
                         } ?? "—")
                         LabeledContent("Incline", value: captureVM.latestInclinePercent.map {
                             RunLabFormatting.formatGrade(percent: $0)
-                        } ?? "Not reported")
+                        } ?? "—")
                         if captureVM.isSignalStale {
                             Label("Signal Stale", systemImage: "exclamationmark.triangle")
                                 .foregroundStyle(RunLabTheme.warning)
                         }
                     }
                 }
-                Section("Parser Warnings") {
-                    if captureVM.parserWarnings.isEmpty {
-                        Text("No warnings").foregroundStyle(.secondary)
-                    }
-                    ForEach(captureVM.parserWarnings, id: \.self) { warning in
-                        Label(warning, systemImage: "exclamationmark.triangle")
+                Section("Capabilities (0x2ACC)") {
+                    if let flags = captureVM.featureFlags, captureVM.isConnected || captureVM.isReplayMode {
+                        capability("Average Speed", flags.supportsAverageSpeed)
+                        capability("Total Distance", flags.supportsTotalDistance)
+                        capability("Inclination", flags.supportsInclination)
+                        capability("Elevation Gain", flags.supportsElevationGain)
+                        capability("Pace", flags.supportsPace)
+                        capability("Heart Rate", flags.supportsHeartRate)
+                        capability("Elapsed Time", flags.supportsElapsedTime)
+                        capability("Force & Power", flags.supportsForceAndPower)
+                        capability("Cadence", flags.supportsCadence)
+                        capability("Step Count", flags.supportsStepCount)
+                        capability("Expended Energy", flags.supportsExpendedEnergy)
+                    } else {
+                        Text(captureVM.isConnected ? "No flags received" : "Connect or replay to see flags.")
+                            .foregroundStyle(.secondary)
                     }
                 }
-                Section("Live Raw Frame Log") {
+                if !captureVM.parserWarnings.isEmpty {
+                    Section("Parser Warnings") {
+                        ForEach(captureVM.parserWarnings, id: \.self) { warning in
+                            Label(warning, systemImage: "exclamationmark.triangle")
+                        }
+                    }
+                }
+                Section("Raw Frames") {
                     if !captureVM.isReplayMode && !captureVM.isConnected
                         && (!captureVM.diagnosticPackets.isEmpty || !captureVM.parserWarnings.isEmpty) {
-                        Text("Retained from the last session or replay until cleared.")
+                        Text("Previous session or replay")
                             .font(.footnote)
                             .foregroundStyle(.secondary)
                     }
-                    Button("Export Raw BLE Log (JSONL)", systemImage: "square.and.arrow.up") {
+                    Button("Export Raw BLE Log", systemImage: "square.and.arrow.up") {
                         prepareRawLogExport()
                     }
                     .frame(minHeight: 44)
@@ -98,7 +93,7 @@ struct BLEProbeSheet: View {
                     .accessibilityHint("Generates a sanitized JSONL diagnostic file without hardware identifiers.")
                     if let url = exportedLogURL {
                         ShareLink(item: url) {
-                            Label("Share Ready BLE Log", systemImage: "doc.badge.arrow.up")
+                            Label("Share JSONL", systemImage: "doc.badge.arrow.up")
                                 .frame(minHeight: 44)
                         }
                     }

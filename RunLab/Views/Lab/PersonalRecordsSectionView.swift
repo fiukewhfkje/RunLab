@@ -21,242 +21,182 @@ struct PersonalRecordsSectionView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: RunLabSpacing.lg) {
-            lifetimeTotalsSection
-            recordsListSection
-            telemetryIntegrityNote
+            totalsSummaryCard
+            recordsListCard
         }
     }
 
-    private var lifetimeTotalsSection: some View {
+    private var totalsSummaryCard: some View {
         VStack(alignment: .leading, spacing: RunLabSpacing.md) {
-            Text("Lifetime Indoor Totals")
-                .font(.headline)
-                .foregroundStyle(.primary)
-
-            VStack(spacing: RunLabSpacing.sm) {
-                totalHeroTile(
-                    title: "Total Distance",
-                    value: RunLabFormatting.formatDistance(meters: stats.totalDistanceMeters, units: units),
-                    symbolName: "figure.indoor.run",
-                    accentColor: RunLabTheme.tint
-                )
-
-                LazyVGrid(
-                    columns: dynamicTypeSize.isAccessibilitySize
-                        ? [GridItem(.flexible())]
-                        : [
-                            GridItem(.flexible(), spacing: RunLabSpacing.sm),
-                            GridItem(.flexible(), spacing: RunLabSpacing.sm)
-                        ],
-                    spacing: RunLabSpacing.sm
-                ) {
-                    compactTotalTile(
-                        title: "Total Runs",
-                        value: "\(stats.totalRuns)",
-                        symbolName: "number"
-                    )
-                    compactTotalTile(
-                        title: "Matched Runs",
-                        value: "\(stats.matchedRuns)",
-                        symbolName: "link"
-                    )
-                    compactTotalTile(
-                        title: "Active Time",
-                        value: RunLabFormatting.formatDuration(seconds: stats.totalActiveDurationSeconds),
-                        symbolName: "clock"
-                    )
-                    compactTotalTile(
-                        title: "Equiv. Climb",
-                        value: RunLabFormatting.formatElevation(meters: stats.totalEquivalentElevationGainMeters, units: units),
-                        symbolName: "mountain.2",
-                        provenance: .derived
-                    )
-                }
-            }
-        }
-    }
-
-    private func totalHeroTile(
-        title: String,
-        value: String,
-        symbolName: String,
-        accentColor: Color
-    ) -> some View {
-        HStack(alignment: .center, spacing: RunLabSpacing.md) {
-            Image(systemName: symbolName)
-                .font(.title3)
-                .foregroundStyle(accentColor)
-                .frame(width: 32, height: 32)
-                .background(accentColor.opacity(0.14), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                .accessibilityHidden(true)
-
             VStack(alignment: .leading, spacing: 2) {
-                Text(title)
-                    .font(.subheadline)
+                Text("Lifetime Indoor")
+                    .font(.caption)
                     .foregroundStyle(.secondary)
-                Text(value)
-                    .font(.title2.weight(.semibold).monospacedDigit())
+                    .accessibilityAddTraits(.isHeader)
+                Text(RunLabFormatting.formatDistance(meters: stats.totalDistanceMeters, units: units))
+                    .font(.title.weight(.bold).monospacedDigit())
                     .foregroundStyle(.primary)
             }
 
-            Spacer(minLength: 0)
+            Divider()
+
+            if dynamicTypeSize.isAccessibilitySize {
+                VStack(alignment: .leading, spacing: RunLabSpacing.sm) {
+                    compactStat(label: "Runs", value: "\(stats.totalRuns)")
+                    compactStat(label: "Matched", value: "\(stats.matchedRuns)")
+                    compactStat(label: "Time", value: RunLabFormatting.formatDuration(seconds: stats.totalActiveDurationSeconds))
+                    compactStat(label: "Climb", value: RunLabFormatting.formatElevation(meters: stats.totalEquivalentElevationGainMeters, units: units))
+                }
+            } else {
+                HStack(alignment: .top, spacing: RunLabSpacing.md) {
+                    compactStat(label: "Runs", value: "\(stats.totalRuns)")
+                    compactStat(label: "Matched", value: "\(stats.matchedRuns)")
+                    compactStat(label: "Time", value: RunLabFormatting.formatDuration(seconds: stats.totalActiveDurationSeconds))
+                    compactStat(label: "Climb", value: RunLabFormatting.formatElevation(meters: stats.totalEquivalentElevationGainMeters, units: units))
+                }
+            }
         }
         .padding(RunLabSpacing.lg)
         .frame(maxWidth: .infinity, alignment: .leading)
         .runLabSurface()
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(title): \(value).")
     }
 
-    private func compactTotalTile(
-        title: String,
-        value: String,
-        symbolName: String,
-        provenance: MeasurementProvenance? = nil
-    ) -> some View {
-        VStack(alignment: .leading, spacing: RunLabSpacing.xs) {
-            HStack(spacing: RunLabSpacing.xs) {
-                Image(systemName: symbolName)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .accessibilityHidden(true)
-                Text(title)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
+    private func compactStat(label: String, value: String) -> some View {
+        VStack(alignment: .leading, spacing: 1) {
+            Text(label)
+                .font(.caption2)
+                .foregroundStyle(.secondary)
             Text(value)
-                .font(.title3.weight(.semibold).monospacedDigit())
+                .font(.subheadline.weight(.semibold).monospacedDigit())
                 .foregroundStyle(.primary)
-                .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
-                .minimumScaleFactor(0.8)
-                .fixedSize(horizontal: false, vertical: true)
-
-            if let provenance {
-                ProvenanceBadge(provenance: provenance, compact: true)
-            }
+                .lineLimit(1)
+                .minimumScaleFactor(0.75)
         }
-        .padding(RunLabSpacing.md)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .runLabSurface()
+        .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(
-            provenance.map { "\(title): \(value). Source: \($0.displayName)." } ?? "\(title): \(value)."
-        )
+        .accessibilityLabel("\(label): \(value).")
     }
 
-    private var recordsListSection: some View {
-        VStack(alignment: .leading, spacing: RunLabSpacing.md) {
+    private var recordsListCard: some View {
+        VStack(alignment: .leading, spacing: RunLabSpacing.sm) {
             Text("Personal Records")
                 .font(.headline)
                 .foregroundStyle(.primary)
+                .accessibilityAddTraits(.isHeader)
+                .padding(.horizontal, RunLabSpacing.xs)
 
-            VStack(spacing: RunLabSpacing.sm) {
-                ForEach(PersonalRecordCategory.allCases) { category in
+            VStack(spacing: 0) {
+                ForEach(Array(PersonalRecordCategory.allCases.enumerated()), id: \.element.id) { index, category in
                     if let record = recordsByCategory[category] {
                         achievedRecordRow(record)
                     } else {
                         unachievedRecordRow(for: category)
                     }
+
+                    if index < PersonalRecordCategory.allCases.count - 1 {
+                        Divider()
+                            .padding(.leading, 44)
+                    }
                 }
             }
+            .padding(.horizontal, RunLabSpacing.md)
+            .runLabSurface()
+
+            Text("Sub-run PRs use continuous timestamped splits only.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .padding(.horizontal, RunLabSpacing.xs)
         }
     }
 
     private func achievedRecordRow(_ record: PersonalRecord) -> some View {
         let formattedDate = record.date.formatted(date: .abbreviated, time: .omitted)
+        let pace = derivedPace(for: record)
+        let label = shortName(for: record.category)
+
         return Button {
             onSelectSession(record.sessionID)
         } label: {
             Group {
                 if dynamicTypeSize.isAccessibilitySize {
-                    VStack(alignment: .leading, spacing: RunLabSpacing.sm) {
-                        HStack(alignment: .top, spacing: RunLabSpacing.sm) {
-                            Image(systemName: symbolName(for: record.category))
-                                .font(.body.weight(.semibold))
-                                .foregroundStyle(accentColor(for: record.category))
-                                .frame(width: 34, height: 34)
-                                .background(
-                                    accentColor(for: record.category).opacity(0.14),
-                                    in: RoundedRectangle(cornerRadius: 9, style: .continuous)
-                                )
-                                .accessibilityHidden(true)
-
-                            Text(record.category.displayName)
+                    VStack(alignment: .leading, spacing: RunLabSpacing.xs) {
+                        HStack {
+                            Text(label)
                                 .font(.subheadline.weight(.semibold))
                                 .foregroundStyle(.primary)
-                                .multilineTextAlignment(.leading)
-
-                            Spacer(minLength: RunLabSpacing.xs)
-
+                            Spacer()
                             Image(systemName: "chevron.right")
                                 .font(.caption.weight(.semibold))
                                 .foregroundStyle(.tertiary)
-                                .padding(.top, 4)
                                 .accessibilityHidden(true)
                         }
-
                         Text(record.formattedPrimary)
-                            .font(.headline.weight(.semibold).monospacedDigit())
+                            .font(.headline.weight(.bold).monospacedDigit())
                             .foregroundStyle(.primary)
-                            .fixedSize(horizontal: false, vertical: true)
-
-                        Text(formattedDate)
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-
-                        ProvenanceBadge(provenance: record.provenance, compact: true)
+                        HStack(spacing: RunLabSpacing.sm) {
+                            if let pace {
+                                Text(pace)
+                                    .font(.caption.monospacedDigit())
+                                    .foregroundStyle(.secondary)
+                            }
+                            Text(formattedDate)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
                     }
                 } else {
                     HStack(alignment: .center, spacing: RunLabSpacing.md) {
                         Image(systemName: symbolName(for: record.category))
-                            .font(.body.weight(.semibold))
+                            .font(.subheadline.weight(.semibold))
                             .foregroundStyle(accentColor(for: record.category))
-                            .frame(width: 34, height: 34)
-                            .background(
-                                accentColor(for: record.category).opacity(0.14),
-                                in: RoundedRectangle(cornerRadius: 9, style: .continuous)
-                            )
+                            .frame(width: 24, alignment: .center)
                             .accessibilityHidden(true)
 
-                        VStack(alignment: .leading, spacing: 3) {
-                            Text(record.category.displayName)
-                                .font(.subheadline.weight(.semibold))
-                                .foregroundStyle(.primary)
-                                .multilineTextAlignment(.leading)
-
-                            HStack(spacing: RunLabSpacing.sm) {
-                                Text(formattedDate)
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                                ProvenanceBadge(provenance: record.provenance, compact: true)
+                        VStack(alignment: .leading, spacing: 1) {
+                            HStack(spacing: RunLabSpacing.xs) {
+                                Text(label)
+                                    .font(.subheadline.weight(.semibold))
+                                    .foregroundStyle(.primary)
+                                if record.category == .fastestFlatEquivalent5K {
+                                    Image(systemName: "flask")
+                                        .font(.caption2)
+                                        .foregroundStyle(RunLabTheme.vo2)
+                                        .accessibilityHidden(true)
+                                }
                             }
+                            Text(formattedDate)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
                         }
 
                         Spacer(minLength: RunLabSpacing.xs)
 
-                        HStack(spacing: RunLabSpacing.xs) {
+                        VStack(alignment: .trailing, spacing: 1) {
                             Text(record.formattedPrimary)
-                                .font(.headline.weight(.semibold).monospacedDigit())
+                                .font(.headline.weight(.bold).monospacedDigit())
                                 .foregroundStyle(.primary)
-                                .multilineTextAlignment(.trailing)
-
-                            Image(systemName: "chevron.right")
-                                .font(.caption.weight(.semibold))
-                                .foregroundStyle(.tertiary)
-                                .accessibilityHidden(true)
+                            if let pace {
+                                Text(pace)
+                                    .font(.caption2.monospacedDigit())
+                                    .foregroundStyle(.secondary)
+                            }
                         }
+
+                        Image(systemName: "chevron.right")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.tertiary)
+                            .accessibilityHidden(true)
                     }
                 }
             }
-            .padding(RunLabSpacing.md)
+            .padding(.vertical, RunLabSpacing.md)
             .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-            .runLabSurface()
-            .contentShape(RoundedRectangle(cornerRadius: RunLabRadius.card, style: .continuous))
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(
-            "\(record.category.displayName): \(record.formattedPrimary). Achieved \(formattedDate). Source: \(record.provenance.displayName)."
+            "\(record.category.displayName): \(record.formattedPrimary)\(pace.map { ", pace \($0)" } ?? ""). \(formattedDate). Source: \(record.provenance.displayName)."
         )
         .accessibilityAddTraits(.isButton)
         .accessibilityHint("Opens the workout where this record was set.")
@@ -265,54 +205,53 @@ struct PersonalRecordsSectionView: View {
     private func unachievedRecordRow(for category: PersonalRecordCategory) -> some View {
         HStack(alignment: .center, spacing: RunLabSpacing.md) {
             Image(systemName: symbolName(for: category))
-                .font(.body)
-                .foregroundStyle(.secondary)
-                .frame(width: 34, height: 34)
-                .background(
-                    Color.secondary.opacity(0.12),
-                    in: RoundedRectangle(cornerRadius: 9, style: .continuous)
-                )
+                .font(.subheadline)
+                .foregroundStyle(.tertiary)
+                .frame(width: 24, alignment: .center)
                 .accessibilityHidden(true)
 
-            VStack(alignment: .leading, spacing: 2) {
-                Text(category.displayName)
-                    .font(.subheadline.weight(.medium))
-                    .foregroundStyle(.primary)
-                Text(requirementText(for: category))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
+            Text(shortName(for: category))
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
 
             Spacer(minLength: RunLabSpacing.xs)
 
             Text("—")
                 .font(.headline.monospacedDigit())
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.tertiary)
         }
-        .padding(RunLabSpacing.md)
+        .padding(.vertical, RunLabSpacing.md)
         .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-        .runLabSurface()
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(category.displayName): not yet recorded. \(requirementText(for: category))")
+        .accessibilityLabel("\(category.displayName): not yet recorded.")
     }
 
-    private var telemetryIntegrityNote: some View {
-        HStack(alignment: .top, spacing: RunLabSpacing.sm) {
-            Image(systemName: "info.circle")
-                .font(.footnote)
-                .foregroundStyle(.secondary)
-                .padding(.top, 2)
-                .accessibilityHidden(true)
-
-            Text("Sub-run distance PRs are extracted only from continuous timestamped treadmill telemetry; manual console totals are never sliced into sub-segments.")
-                .font(.footnote)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
+    private func derivedPace(for record: PersonalRecord) -> String? {
+        guard record.value > 0, record.value.isFinite else { return nil }
+        switch record.category {
+        case .fastestMile:
+            return RunLabFormatting.formatPace(metersPerSecond: RunLabFormatting.metersPerMile / record.value, units: units)
+        case .fastest5K, .fastestFlatEquivalent5K:
+            return RunLabFormatting.formatPace(metersPerSecond: 5000.0 / record.value, units: units)
+        case .fastest10K:
+            return RunLabFormatting.formatPace(metersPerSecond: 10000.0 / record.value, units: units)
+        case .highestSpeed10Min:
+            return RunLabFormatting.formatPace(metersPerSecond: record.value, units: units)
+        case .longestDistance, .greatestElevationGain:
+            return nil
         }
-        .padding(RunLabSpacing.md)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .runLabSurface(elevated: true, cornerRadius: RunLabRadius.compact)
+    }
+
+    private func shortName(for category: PersonalRecordCategory) -> String {
+        switch category {
+        case .fastestMile: "Mile"
+        case .fastest5K: "5K"
+        case .fastest10K: "10K"
+        case .fastestFlatEquivalent5K: "Flat-Equiv. 5K"
+        case .highestSpeed10Min: "10-Min Best"
+        case .longestDistance: "Longest Run"
+        case .greatestElevationGain: "Biggest Climb"
+        }
     }
 
     private func symbolName(for category: PersonalRecordCategory) -> String {
@@ -340,25 +279,6 @@ struct PersonalRecordsSectionView: View {
             RunLabTheme.tint
         case .greatestElevationGain:
             RunLabTheme.incline
-        }
-    }
-
-    private func requirementText(for category: PersonalRecordCategory) -> String {
-        switch category {
-        case .fastestMile:
-            "Requires 1.0 mi continuous timestamped distance"
-        case .fastest5K:
-            "Requires 5.0 km continuous timestamped distance"
-        case .fastest10K:
-            "Requires 10.0 km continuous timestamped distance"
-        case .fastestFlatEquivalent5K:
-            "Requires 5.0 km continuous speed and incline telemetry"
-        case .highestSpeed10Min:
-            "Requires 10 min continuous timestamped speed"
-        case .longestDistance:
-            "Requires a recorded distance"
-        case .greatestElevationGain:
-            "Requires incline telemetry"
         }
     }
 }
