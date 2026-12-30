@@ -234,6 +234,9 @@ public actor HealthKitService: HealthKitServiceProtocol {
         let vo2Unit = HKUnit.literUnit(with: .milli)
             .unitDivided(by: HKUnit.gramUnit(with: .kilo).unitMultiplied(by: .minute()))
         var syncedMap = UserDefaults.standard.dictionary(forKey: Self.syncedVO2DefaultsKey) as? [String: Double] ?? [:]
+        let legacyDefaultsKey = "runlab.indoorVO2LegacyKeys"
+        let previousKeys = UserDefaults.standard.dictionary(forKey: legacyDefaultsKey) as? [String: String] ?? [:]
+        var legacyKeys = previousKeys
         let versionKey = "runlab.indoorVO2SyncVersion"
         let previousVersion = UserDefaults.standard.integer(forKey: versionKey)
         guard previousVersion < Int.max else { return }
@@ -248,7 +251,7 @@ public actor HealthKitService: HealthKitServiceProtocol {
                   item.vo2MaxMLKgMin.isFinite, (20...90).contains(item.vo2MaxMLKgMin),
                   seen.insert(item.sessionID).inserted else { continue }
             let rounded = (item.vo2MaxMLKgMin * 10).rounded() / 10
-            let key = item.sessionID.uuidString
+            let key = item.syncKey(savedValues: syncedMap, legacyKeys: &legacyKeys)
             if let existing = syncedMap[key], abs(existing - rounded) < 0.05 {
                 continue
             }
@@ -268,6 +271,9 @@ public actor HealthKitService: HealthKitServiceProtocol {
             pendingUpdates.append((key, rounded))
         }
 
+        if legacyKeys != previousKeys {
+            UserDefaults.standard.set(legacyKeys, forKey: legacyDefaultsKey)
+        }
         guard !toSave.isEmpty else { return }
         UserDefaults.standard.set(version, forKey: versionKey)
         do {

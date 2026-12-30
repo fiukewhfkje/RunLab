@@ -94,6 +94,27 @@ struct HealthSyncCoordinatorTests {
         #expect(app.runningStats.totalRuns == 0)
     }
 
+    @Test func indoorVO2KeepsOneSyncIdentifierAcrossUpgradeAndReimport() {
+        let workout = UUID()
+        let original = UUID()
+        let now = Date()
+        func sample(_ localID: UUID) -> IndoorVO2HealthSample {
+            IndoorVO2HealthSample(sessionID: workout, localSessionID: localID, startDate: now,
+                                  endDate: now, vo2MaxMLKgMin: 42.4)
+        }
+        var aliases: [String: String] = [:]
+        let legacy = [original.uuidString: 42.3]
+        let current = [workout.uuidString: 42.4]
+        let first = sample(original)
+        let reimport = sample(UUID())
+        #expect(first.syncKey(savedValues: [:], legacyKeys: &aliases) == workout.uuidString)
+        #expect(first.syncKey(savedValues: legacy, legacyKeys: &aliases) == original.uuidString)
+        #expect(reimport.syncKey(savedValues: legacy, legacyKeys: &aliases) == original.uuidString)
+        let both = current.merging(legacy) { value, _ in value }
+        #expect(first.syncKey(savedValues: both, legacyKeys: &aliases) == workout.uuidString)
+        #expect(reimport.syncKey(savedValues: current, legacyKeys: &aliases) == workout.uuidString)
+    }
+
     @MainActor
     @Test func writesOnlyEnabledRealRunsAndRetriesOnForeground() async throws {
         let now = Date()
@@ -123,6 +144,7 @@ struct HealthSyncCoordinatorTests {
 
         await app.updateSyncIndoorVO2ToHealth(true)
         #expect(app.effectiveVO2Max(for: pending.id).isAvailable)
+        #expect(await health.writes.first?.first?.localSessionID == session.id)
         #expect(await health.writes.first?.map(\.sessionID) == [workout.id])
         await app.syncIfStale()
         #expect(await health.writes.count == 2)

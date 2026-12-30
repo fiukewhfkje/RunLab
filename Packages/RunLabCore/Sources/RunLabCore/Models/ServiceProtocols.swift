@@ -40,15 +40,29 @@ public struct HealthSyncDelta: Sendable, Equatable {
 
 public struct IndoorVO2HealthSample: Sendable, Equatable {
     public let sessionID: UUID
+    public let localSessionID: UUID
     public let startDate: Date
     public let endDate: Date
     public let vo2MaxMLKgMin: Double
 
-    public init(sessionID: UUID, startDate: Date, endDate: Date, vo2MaxMLKgMin: Double) {
+    public init(sessionID: UUID, localSessionID: UUID, startDate: Date, endDate: Date, vo2MaxMLKgMin: Double) {
+        self.localSessionID = localSessionID
         self.sessionID = sessionID
         self.startDate = startDate
         self.endDate = max(startDate, endDate)
         self.vo2MaxMLKgMin = vo2MaxMLKgMin
+    }
+}
+
+extension IndoorVO2HealthSample {
+    public func syncKey(savedValues: [String: Double], legacyKeys: inout [String: String]) -> String {
+        let workoutKey = sessionID.uuidString
+        let localKey = localSessionID.uuidString
+        if savedValues[workoutKey] != nil { return workoutKey }
+        if let previous = legacyKeys[workoutKey] { return previous }
+        guard savedValues[localKey] != nil else { return workoutKey }
+        legacyKeys[workoutKey] = localKey
+        return localKey
     }
 }
 

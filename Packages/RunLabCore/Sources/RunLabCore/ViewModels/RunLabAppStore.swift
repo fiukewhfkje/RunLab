@@ -657,6 +657,7 @@ public final class RunLabAppStore {
             }
             return IndoorVO2HealthSample(
                 sessionID: session.healthKitWorkout?.id ?? session.id,
+                localSessionID: session.id,
                 startDate: session.startDate,
                 endDate: session.endDate,
                 vo2MaxMLKgMin: estimate.vo2MaxMLKgMin
