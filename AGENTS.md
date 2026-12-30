@@ -8,6 +8,18 @@ Ashton wants to make the important decisions and learn the biomedical engineerin
 - Pause at meaningful decisions even when the answer seems obvious. Explain why the decision matters, give a recommendation and its assumptions, and describe any credible alternative. Ask one focused question and give him room to disagree or ask why before implementing the choice. Continue independent work in the meantime.
 - Respect decisions he has already made or explicitly delegated. Revisit them when new evidence changes the tradeoff. Keep a short record of consequential choices and their rationale in the relevant project docs.
 
+## Choose features for a useful BME portfolio project
+
+Before recommending or building a major runner-facing feature, answer three questions in plain language with Ashton.
+
+1. What does the runner learn that they cannot easily tell from the existing Watch or treadmill summary?
+2. Why does that matter in a specific running situation?
+3. What decision could they make differently as a result?
+
+If the answers are weak, defer the feature. A technically interesting idea can remain a separate experiment if it tests a clear question. Keep unvalidated estimates out of training advice.
+
+Among useful features, favor one that Ashton can test with his existing equipment, explain and improve based on evidence. Define how to check it and when the app should withhold an answer. Prioritize documenting his decisions, tests and revisions over feature count, audience size or commercial polish.
+
 ## Teach as the work develops
 
 - Occasionally slow down at a useful moment, especially when introducing a model, interpreting a surprising result or deciding whether a metric is trustworthy. Explain the key idea in plain language using the current workout or a small labeled example. Connect it to the decision at hand.
