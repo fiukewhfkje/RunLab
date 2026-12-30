@@ -124,14 +124,10 @@ struct TrendsAndComparisonSectionView: View {
     private func metricSwitchPill(showClimb: Binding<Bool>) -> some View {
         HStack(spacing: 2) {
             pillButton(title: "Distance", selected: !showClimb.wrappedValue, accent: RunLabTheme.speed) {
-                withAnimation(.snappy(duration: 0.2)) {
-                    showClimb.wrappedValue = false
-                }
+                showClimb.wrappedValue = false
             }
             pillButton(title: "Climb", selected: showClimb.wrappedValue, accent: RunLabTheme.incline) {
-                withAnimation(.snappy(duration: 0.2)) {
-                    showClimb.wrappedValue = true
-                }
+                showClimb.wrappedValue = true
             }
         }
         .padding(3)
@@ -142,15 +138,21 @@ struct TrendsAndComparisonSectionView: View {
 
     private func pillButton(title: String, selected: Bool, accent: Color, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Text(title)
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(selected ? accent : .secondary)
-                .padding(.horizontal, 10)
-                .padding(.vertical, 6)
-                .background(selected ? RunLabTheme.surfaceElevated : Color.clear, in: Capsule())
-                .frame(minHeight: 44)
-                .contentShape(Rectangle())
-                .padding(.vertical, -8)
+            HStack(spacing: 5) {
+                Circle()
+                    .fill(accent)
+                    .frame(width: 6, height: 6)
+                    .opacity(selected ? 1 : 0.45)
+                Text(title)
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(selected ? .primary : .secondary)
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 6)
+            .background(selected ? RunLabTheme.surfaceElevated : Color.clear, in: Capsule())
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+            .padding(.vertical, -8)
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(selected ? .isSelected : [])
@@ -307,6 +309,7 @@ private struct VolumeTrendCardContent: View {
         VolumeBarChart(
             bars: currentBars,
             scale: scale,
+            climb: climb,
             unit: unit,
             yScale: yScale,
             selectedID: $selectedBarID
@@ -420,7 +423,12 @@ private struct VolumeTrendCardContent: View {
         var result: [VolumeBar] = []
         var cursor = first
         var safety = 0
-        let maxSlots = scale == .month ? 1095 : (scale == .threeMonths ? 260 : 120)
+        let maxSlots = scale == .month ? 365 : (scale == .threeMonths ? 260 : 120)
+        if scale == .month,
+           let capStart = cal.date(byAdding: .day, value: -(maxSlots - 1), to: currentStart),
+           cursor < capStart {
+            cursor = capStart
+        }
         while cursor <= currentStart && safety < maxSlots {
             safety += 1
             let entry = sums[cursor]
@@ -483,6 +491,7 @@ private struct VolumeYAxisScale {
 private struct VolumeBarChart: View {
     let bars: [VolumeBar]
     let scale: VolumeScale
+    let climb: Bool
     let unit: String
     let yScale: VolumeYAxisScale
     @Binding var selectedID: String?
@@ -496,6 +505,12 @@ private struct VolumeBarChart: View {
 
     private var isScrollable: Bool {
         bars.count > scale.visibleSlots
+    }
+
+    private var spansMultipleYears: Bool {
+        guard let first = bars.first?.date, let last = bars.last?.date else { return false }
+        let cal = Calendar.current
+        return cal.component(.year, from: first) != cal.component(.year, from: last)
     }
 
     private var xAxisTicks: [Double] {
@@ -526,9 +541,14 @@ private struct VolumeBarChart: View {
     private func xAxisLabel(for date: Date) -> String {
         switch scale {
         case .month, .threeMonths:
-            date.formatted(.dateTime.month(.abbreviated).day())
+            return date.formatted(.dateTime.month(.abbreviated).day())
         case .year:
-            date.formatted(.dateTime.month(.abbreviated))
+            let cal = Calendar.current
+            if spansMultipleYears && cal.component(.month, from: date) == 1 {
+                let yr = cal.component(.year, from: date) % 100
+                return "Jan '\(String(format: "%02d", yr))"
+            }
+            return date.formatted(.dateTime.month(.abbreviated))
         }
     }
 
@@ -612,6 +632,7 @@ private struct VolumeBarChart: View {
             }
         }
         .frame(height: 184)
+        .transaction { $0.animation = nil }
         .sensoryFeedback(.selection, trigger: selectedID) { _, new in new != nil }
         .accessibilityLabel("Indoor volume, \(scale.periodTitle)")
 

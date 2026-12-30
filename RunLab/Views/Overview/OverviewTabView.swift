@@ -431,27 +431,40 @@ struct OverviewTabView: View {
 
     @ViewBuilder
     private func vo2MaxBentoCard(indoor: ResolvedVO2Max?, outdoor: OutdoorVO2MaxSample?) -> some View {
-        if let indoor {
-            let estimate = indoor.estimate
-            let valueText = String(format: "%.1f", estimate.vo2MaxMLKgMin)
-            let indoorSubtitle: String = {
-                if let date = indoor.date {
-                    return "Indoor · \(date.formatted(.dateTime.month(.abbreviated).day()))"
+        let latestReading: (value: Double, date: Date?, isIndoor: Bool)? = {
+            switch (indoor, outdoor) {
+            case let (inReading?, outReading?):
+                if let inDate = inReading.date {
+                    if inDate >= outReading.date {
+                        return (inReading.estimate.vo2MaxMLKgMin, inDate, true)
+                    } else {
+                        return (outReading.vo2MaxMLKgMin, outReading.date, false)
+                    }
                 }
-                return "Indoor"
-            }()
-            let outdoorSubtitle: String? = outdoor.map {
-                "Outdoor \(String(format: "%.1f", $0.vo2MaxMLKgMin))"
+                return (inReading.estimate.vo2MaxMLKgMin, nil, true)
+            case let (inReading?, nil):
+                return (inReading.estimate.vo2MaxMLKgMin, inReading.date, true)
+            case let (nil, outReading?):
+                return (outReading.vo2MaxMLKgMin, outReading.date, false)
+            case (nil, nil):
+                return nil
             }
+        }()
+
+        if let latestReading {
+            let valueText = String(format: "%.1f", latestReading.value)
+            let accent = latestReading.isIndoor ? RunLabTheme.vo2 : RunLabTheme.provenanceWatch
+            let dateText = latestReading.date?.formatted(.dateTime.month(.abbreviated).day())
+            let sourceName = latestReading.isIndoor ? "Indoor" : "Outdoor"
             let accessibilityParts = [
                 "Latest VO2 Max \(valueText)",
-                indoorSubtitle,
-                outdoorSubtitle
+                sourceName,
+                dateText
             ].compactMap { $0 }
 
             bentoCardButton(
                 icon: "waveform.path.ecg",
-                iconColor: RunLabTheme.vo2,
+                iconColor: accent,
                 title: "Latest VO₂ Max",
                 action: { onOpenLab(.trends, .vo2Max) },
                 accessibilityLabel: accessibilityParts.joined(separator: ", "),
@@ -460,53 +473,19 @@ struct OverviewTabView: View {
                 Text(valueText)
                     .font(.system(size: bentoNumberSize, weight: .bold, design: .rounded))
                     .monospacedDigit()
-                    .foregroundStyle(RunLabTheme.vo2)
+                    .foregroundStyle(accent)
                     .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
                     .minimumScaleFactor(0.75)
 
-                Text(indoorSubtitle)
-                    .font(.caption.weight(.medium))
-                    .fontDesign(.rounded)
-                    .monospacedDigit()
-                    .foregroundStyle(.secondary)
-                    .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
-                    .minimumScaleFactor(0.85)
-
-                if let outdoorSubtitle {
-                    Text(outdoorSubtitle)
-                        .font(.caption)
+                if let dateText {
+                    Text(dateText)
+                        .font(.caption.weight(.medium))
                         .fontDesign(.rounded)
                         .monospacedDigit()
                         .foregroundStyle(.secondary)
                         .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
                         .minimumScaleFactor(0.85)
                 }
-            }
-        } else if let outdoor {
-            let valueText = String(format: "%.1f", outdoor.vo2MaxMLKgMin)
-            let dateText = outdoor.date.formatted(.dateTime.month(.abbreviated).day())
-
-            bentoCardButton(
-                icon: "waveform.path.ecg",
-                iconColor: RunLabTheme.provenanceWatch,
-                title: "Latest VO₂ Max",
-                action: { onOpenLab(.trends, .vo2Max) },
-                accessibilityLabel: "Latest VO2 Max \(valueText), Outdoor, \(dateText)",
-                accessibilityHint: "Opens Trends in Lab."
-            ) {
-                Text(valueText)
-                    .font(.system(size: bentoNumberSize, weight: .bold, design: .rounded))
-                    .monospacedDigit()
-                    .foregroundStyle(RunLabTheme.provenanceWatch)
-                    .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
-                    .minimumScaleFactor(0.75)
-
-                Text("Outdoor · \(dateText)")
-                    .font(.caption.weight(.medium))
-                    .fontDesign(.rounded)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
-                    .minimumScaleFactor(0.85)
             }
         } else {
             bentoCardButton(

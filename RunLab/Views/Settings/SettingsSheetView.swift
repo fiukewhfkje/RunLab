@@ -172,8 +172,16 @@ struct SettingsSheetView: View {
                 storageSection
                 if let onPreviewOnboarding {
                     Section("Developer") {
-                        Button("Preview Onboarding", action: onPreviewOnboarding)
-                            .disabled(isSaving || !edits.isEmpty || saveError != nil)
+                        Button(action: onPreviewOnboarding) {
+                            Label {
+                                Text("Preview Onboarding")
+                                    .foregroundStyle(.primary)
+                            } icon: {
+                                Image(systemName: "rectangle.on.rectangle")
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                        .disabled(isSaving || !edits.isEmpty || saveError != nil)
                     }
                 }
             }
