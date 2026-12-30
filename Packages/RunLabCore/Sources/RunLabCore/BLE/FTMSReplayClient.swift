@@ -29,7 +29,7 @@ public actor FTMSReplayClient: TreadmillBLEClientProtocol {
         channel.continuation.yield(event)
     }
 
-    public func startScanning(includeAllDevices: Bool = false) {
+    public func startScanning() {
         emit(.stateChanged(.scanning))
         emit(.discovered([.init(id: deviceID, name: label, rssi: -45, advertisesFTMS: true)]))
     }

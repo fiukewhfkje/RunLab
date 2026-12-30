@@ -167,7 +167,7 @@ private final class ControlledBLEClient: TreadmillBLEClientProtocol, @unchecked 
 
     func emit(_ event: BLEClientEvent) { continuation.yield(event) }
     func events() -> AsyncStream<BLEClientEvent> { stream }
-    func startScanning(includeAllDevices: Bool) async { continuation.yield(.stateChanged(.scanning)) }
+    func startScanning() async { continuation.yield(.stateChanged(.scanning)) }
     func stopScanning() async { continuation.yield(.stateChanged(.idle)) }
     func connect(to deviceID: UUID) async { continuation.yield(.stateChanged(.connected(deviceName: "Stress T6"))) }
     func disconnect() async { continuation.yield(.stateChanged(.disconnected(reason: nil))) }

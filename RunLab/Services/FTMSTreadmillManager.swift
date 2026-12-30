@@ -11,7 +11,7 @@ final class FTMSTreadmillManager: NSObject, TreadmillBLEClientProtocol,
     private let service = CBUUID(string: FTMSConstants.serviceUUID)
     private let feature = CBUUID(string: FTMSConstants.featureUUID)
     private let telemetry = CBUUID(string: FTMSConstants.treadmillDataUUID)
-    private var scanAll: Bool?
+    private var scanRequested = false
     private var peripherals: [UUID: CBPeripheral] = [:]
     private var discoveries: [UUID: DiscoveredTreadmill] = [:]
     private var selected: CBPeripheral?
@@ -36,9 +36,9 @@ final class FTMSTreadmillManager: NSObject, TreadmillBLEClientProtocol,
         channel.continuation.yield(event)
     }
 
-    func startScanning(includeAllDevices: Bool = false) {
+    func startScanning() {
         guard selected == nil else { return }
-        scanAll = includeAllDevices
+        scanRequested = true
         peripherals.removeAll()
         discoveries.removeAll()
         emit(.discovered([]))
@@ -46,7 +46,7 @@ final class FTMSTreadmillManager: NSObject, TreadmillBLEClientProtocol,
     }
 
     func stopScanning() {
-        scanAll = nil
+        scanRequested = false
         if central.isScanning { central.stopScan() }
         if selected == nil && central.state == .poweredOn { emit(.stateChanged(.idle)) }
     }
@@ -54,9 +54,9 @@ final class FTMSTreadmillManager: NSObject, TreadmillBLEClientProtocol,
     func centralManagerDidUpdateState(_ central: CBCentralManager) {
         switch central.state {
         case .poweredOn:
-            if let scanAll {
+            if scanRequested {
                 if central.isScanning { central.stopScan() }
-                central.scanForPeripherals(withServices: scanAll ? nil : [service])
+                central.scanForPeripherals(withServices: nil)
                 emit(.stateChanged(.scanning))
             } else if selected == nil {
                 emit(.stateChanged(.idle))
@@ -74,7 +74,7 @@ final class FTMSTreadmillManager: NSObject, TreadmillBLEClientProtocol,
 
     func centralManager(_ central: CBCentralManager, didDiscover peripheral: CBPeripheral,
                         advertisementData: [String: Any], rssi RSSI: NSNumber) {
-        guard let scanAll else { return }
+        guard scanRequested else { return }
         let id = peripheral.identifier
         let advertised = advertisementData[CBAdvertisementDataServiceUUIDsKey] as? [CBUUID] ?? []
         let isFTMS = advertised.contains(service)
@@ -83,13 +83,9 @@ final class FTMSTreadmillManager: NSObject, TreadmillBLEClientProtocol,
         let peripheralName = peripheral.name?.trimmingCharacters(in: .whitespacesAndNewlines)
         let realName = [localName, peripheralName].compactMap { $0 }.first { !$0.isEmpty }
 
-        if scanAll && !isFTMS && realName == nil && discoveries[id] == nil {
-            return
-        }
-
         peripherals[id] = peripheral
         let existing = discoveries[id]
-        let name = realName ?? existing?.name ?? (isFTMS ? "FTMS Treadmill" : "Bluetooth Device")
+        let name = realName ?? existing?.deviceName
         let rssiValue = RSSI.intValue == 127 ? -100 : RSSI.intValue
         discoveries[id] = .init(
             id: id,
@@ -97,12 +93,7 @@ final class FTMSTreadmillManager: NSObject, TreadmillBLEClientProtocol,
             rssi: rssiValue,
             advertisesFTMS: isFTMS || (existing?.advertisesFTMS ?? false)
         )
-        emit(.discovered(discoveries.values.sorted { lhs, rhs in
-            if lhs.advertisesFTMS != rhs.advertisesFTMS {
-                return lhs.advertisesFTMS
-            }
-            return lhs.rssi > rhs.rssi
-        }))
+        emit(.discovered(discoveries.values.sorted(by: DiscoveredTreadmill.scanOrder)))
     }
 
     func connect(to deviceID: UUID) {

@@ -52,7 +52,7 @@ private final class IdleBLEClient: TreadmillBLEClientProtocol, @unchecked Sendab
     }
 
     func events() -> AsyncStream<BLEClientEvent> { stream }
-    func startScanning(includeAllDevices: Bool) async { continuation.yield(.stateChanged(.scanning)) }
+    func startScanning() async { continuation.yield(.stateChanged(.scanning)) }
     func stopScanning() async { continuation.yield(.stateChanged(.idle)) }
     func connect(to deviceID: UUID) async { continuation.yield(.stateChanged(.connected(deviceName: "BowFlex T6"))) }
     func disconnect() async { continuation.yield(.stateChanged(.disconnected(reason: nil))) }
@@ -167,6 +167,22 @@ struct ViewModelTests {
         // Delete real session cleanly
         try await appStore.deleteSession(id: importedID)
         #expect(appStore.realSessions.isEmpty)
+    }
+
+    @Test("Scan prioritizes likely treadmills and FTMS, with stable ties and readable unnamed devices")
+    func treadmillScanOrder() {
+        let t6 = DiscoveredTreadmill(id: UUID(), name: "BowFlex T6", rssi: -88, advertisesFTMS: false)
+        let ftms = DiscoveredTreadmill(id: UUID(), name: nil, rssi: -70, advertisesFTMS: true)
+        let nearby = DiscoveredTreadmill(id: UUID(), name: "Speaker", rssi: -20, advertisesFTMS: false)
+        var other = nearby
+        other.id = UUID()
+        let unnamed = DiscoveredTreadmill(id: UUID(), name: "  ", rssi: -10, advertisesFTMS: false)
+        let devices = [unnamed, nearby, ftms, other, t6]
+        let ranked = devices.sorted(by: DiscoveredTreadmill.scanOrder)
+        #expect(Array(ranked.prefix(2)) == [t6, ftms])
+        #expect(ranked.last == unnamed)
+        #expect(unnamed.name.contains(unnamed.id.uuidString.prefix(4)))
+        #expect(devices.reversed().sorted(by: DiscoveredTreadmill.scanOrder) == ranked)
     }
 
     @MainActor

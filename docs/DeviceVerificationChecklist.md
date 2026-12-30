@@ -25,7 +25,7 @@ Have your unlocked iPhone 15, paired Apple Watch SE, Mac and BowFlex T6 ready. S
 
 ## 7:00–8:00 · 60-second BowFlex T6 BLE probe
 
-- [ ] **0–20 s** — Confirm the frame says **T6**. Close competing fitness apps. In **Capture**, allow Bluetooth, tap **Scan**, then **Connect** to the T6. If absent, stop the scan, enable **Include non-FTMS advertisements** and rescan.
+- [ ] **0–20 s** — Confirm the frame says **T6**. Close competing fitness apps. In **Capture**, allow Bluetooth, tap **Scan**, then **Connect** to the T6. Check that the scan also lists devices without FTMS advertisements. Likely treadmill names should sort first. A name alone cannot confirm support for treadmill data.
 - [ ] **20–40 s** — Open **Capture → BLE Probe**. Leave replay off. Check for Fitness Machine Service `0x1826`. Note what `0x2ACC` advertises for distance, incline and elapsed time. A missing feature read is unknown.
 - [ ] **40–60 s** — Check **Live Raw Frame Log** for fresh `0x2ACD` notifications. If idle frames are absent, recheck during the active test with a helper. Compare actual speed, grade and distance fields with the console. Capabilities alone don’t prove delivery.
 - [ ] For unexpected values, missing fields or parser warnings, tap **Export Raw BLE Log** before clearing or disconnecting. Save privately and note the console state and units. If the control is absent, record the build and warning text. If no usable telemetry arrives, use **Manual Log** and mark BLE unverified.

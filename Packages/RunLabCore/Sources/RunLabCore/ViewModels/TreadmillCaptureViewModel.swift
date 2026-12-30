@@ -14,7 +14,6 @@ public final class TreadmillCaptureViewModel {
     public private(set) var isSignalStale: Bool = false
     public private(set) var isReplayMode: Bool = false
     public var selectedReplayScenario: FTMSReplayScenario = .rollingHills
-    public var includeAllBluetoothDevices: Bool = false
 
     public private(set) var latestSpeedMetersPerSecond: Double?
     public private(set) var latestInclinePercent: Double?
@@ -57,7 +56,7 @@ public final class TreadmillCaptureViewModel {
     public func startScanning() async {
         if isReplayMode { await stopReplay() }
         resetTelemetryCounters()
-        await liveClient.startScanning(includeAllDevices: includeAllBluetoothDevices)
+        await liveClient.startScanning()
     }
 
     public func stopScanning() async {
@@ -176,7 +175,7 @@ public final class TreadmillCaptureViewModel {
             }
         }
 
-        await replay.startScanning(includeAllDevices: false)
+        await replay.startScanning()
         await replay.connect(to: replay.deviceID)
     }
 

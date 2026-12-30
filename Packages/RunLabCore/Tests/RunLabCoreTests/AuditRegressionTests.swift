@@ -5,7 +5,7 @@ import Testing
 private final class AuditBLE: TreadmillBLEClientProtocol {
     let channel = AsyncStream<BLEClientEvent>.makeStream()
     func events() -> AsyncStream<BLEClientEvent> { channel.stream }
-    func startScanning(includeAllDevices: Bool) async {}
+    func startScanning() async {}
     func stopScanning() async {}
     func connect(to deviceID: UUID) async {}
     func disconnect() async {}

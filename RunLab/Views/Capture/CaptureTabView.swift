@@ -271,31 +271,17 @@ struct CaptureTabView: View {
                 }
             }
 
-            if !captureVM.isReplayMode && !state.hasActivePeripheral && canScan {
-                if !captureVM.discoveredDevices.isEmpty {
-                    Divider()
-                    VStack(spacing: 0) {
-                        ForEach(Array(captureVM.discoveredDevices.enumerated()), id: \.element.id) { index, device in
-                            discoveredDeviceRow(device)
-                            if index < captureVM.discoveredDevices.count - 1 {
-                                Divider()
-                            }
+            if !captureVM.isReplayMode && !state.hasActivePeripheral && canScan
+                && !captureVM.discoveredDevices.isEmpty {
+                Divider()
+                VStack(spacing: 0) {
+                    ForEach(Array(captureVM.discoveredDevices.enumerated()), id: \.element.id) { index, device in
+                        discoveredDeviceRow(device)
+                        if index < captureVM.discoveredDevices.count - 1 {
+                            Divider()
                         }
                     }
                 }
-
-                Divider()
-
-                Toggle("Show all devices", isOn: $captureVM.includeAllBluetoothDevices)
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-                    .tint(.green)
-                    .frame(minHeight: 44)
-                    .onChange(of: captureVM.includeAllBluetoothDevices) {
-                        if state == .scanning {
-                            Task { await captureVM.startScanning() }
-                        }
-                    }
             }
         }
         .padding(RunLabSpacing.lg)
@@ -359,7 +345,7 @@ struct CaptureTabView: View {
                         .foregroundStyle(.secondary)
                 }
                 .accessibilityElement(children: .ignore)
-                .accessibilityLabel("Signal \(signal.label)\(device.advertisesFTMS ? ", FTMS treadmill" : "")")
+                .accessibilityLabel("Signal \(signal.label)\(device.advertisesFTMS ? ", FTMS" : "")")
             }
             .frame(maxWidth: .infinity, alignment: .leading)
 

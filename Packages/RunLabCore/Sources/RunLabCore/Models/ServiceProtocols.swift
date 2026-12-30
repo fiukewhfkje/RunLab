@@ -81,15 +81,38 @@ public enum BLEConnectionState: Sendable, Equatable {
 
 public struct DiscoveredTreadmill: Sendable, Equatable, Identifiable {
     public var id: UUID
-    public var name: String
+    public let deviceName: String?
     public var rssi: Int
     public var advertisesFTMS: Bool
 
-    public init(id: UUID, name: String, rssi: Int, advertisesFTMS: Bool) {
+    public var name: String {
+        deviceName ?? "Unnamed device · \(id.uuidString.prefix(4))"
+    }
+
+    public init(id: UUID, name: String?, rssi: Int, advertisesFTMS: Bool) {
         self.id = id
-        self.name = name
+        let trimmed = name?.trimmingCharacters(in: .whitespacesAndNewlines)
+        self.deviceName = trimmed?.isEmpty == false ? trimmed : nil
         self.rssi = rssi
         self.advertisesFTMS = advertisesFTMS
+    }
+
+    private var priority: Int {
+        let key = deviceName?.lowercased().filter { $0.isLetter || $0.isNumber } ?? ""
+        if key.contains("bowflext6") || key.contains("treadmill") || key.contains("walkingpad") {
+            return 0
+        }
+        if advertisesFTMS { return 1 }
+        return deviceName == nil ? 3 : 2
+    }
+
+    public static func scanOrder(_ lhs: Self, _ rhs: Self) -> Bool {
+        let left = lhs.priority
+        let right = rhs.priority
+        if left != right { return left < right }
+        if lhs.rssi != rhs.rssi { return lhs.rssi > rhs.rssi }
+        if lhs.name != rhs.name { return lhs.name < rhs.name }
+        return lhs.id.uuidString < rhs.id.uuidString
     }
 }
 
@@ -130,7 +153,7 @@ public enum BLEClientEvent: Sendable, Equatable {
 
 public protocol TreadmillBLEClientProtocol: Sendable {
     func events() -> AsyncStream<BLEClientEvent>
-    func startScanning(includeAllDevices: Bool) async
+    func startScanning() async
     func stopScanning() async
     func connect(to deviceID: UUID) async
     func disconnect() async

@@ -26,7 +26,7 @@ struct IntegrationPipelineTests {
             }
         }
 
-        await replay.startScanning(includeAllDevices: false)
+        await replay.startScanning()
         try await Task.sleep(for: .milliseconds(30))
         let device = try #require(await collector.discovered.first)
         await replay.connect(to: device.id)
