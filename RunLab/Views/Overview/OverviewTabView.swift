@@ -376,13 +376,24 @@ struct OverviewTabView: View {
     // MARK: - Trends Bento Row
 
     private var resolvedVO2Max: ResolvedVO2Max? {
+        let latestIndoorSession = appStore.activeSessions.first {
+            appStore.effectiveVO2Max(for: $0.id).value != nil
+        }
         if let longitudinal = appStore.longitudinalVO2Max.value {
-            return ResolvedVO2Max(estimate: longitudinal, isSingleRunFallback: false)
+            return ResolvedVO2Max(
+                estimate: longitudinal,
+                date: latestIndoorSession?.startDate,
+                isSingleRunFallback: false
+            )
         }
         guard appStore.activeProfile.resolvedMaxHeartRate() != nil else { return nil }
         for session in appStore.activeSessions.prefix(10) {
             if let single = appStore.effectiveVO2Max(for: session.id).value {
-                return ResolvedVO2Max(estimate: single, isSingleRunFallback: true)
+                return ResolvedVO2Max(
+                    estimate: single,
+                    date: session.startDate,
+                    isSingleRunFallback: true
+                )
             }
         }
         return nil
@@ -423,27 +434,25 @@ struct OverviewTabView: View {
         if let indoor {
             let estimate = indoor.estimate
             let valueText = String(format: "%.1f", estimate.vo2MaxMLKgMin)
-            let range = String(format: "%.0f–%.0f", estimate.lowerBoundMLKgMin, estimate.upperBoundMLKgMin)
-            let subtitle: String = {
-                if let outdoor {
-                    return "Outdoor \(String(format: "%.1f", outdoor.vo2MaxMLKgMin))"
+            let indoorSubtitle: String = {
+                if let date = indoor.date {
+                    return "Indoor · \(date.formatted(.dateTime.month(.abbreviated).day()))"
                 }
-                return range
+                return "Indoor"
             }()
-            let accessibilityParts: [String] = {
-                var parts = ["Indoor VO2 Max \(valueText)"]
-                if let outdoor {
-                    parts.append("Outdoor \(String(format: "%.1f", outdoor.vo2MaxMLKgMin))")
-                } else {
-                    parts.append("Range \(range)")
-                }
-                return parts
-            }()
+            let outdoorSubtitle: String? = outdoor.map {
+                "Outdoor \(String(format: "%.1f", $0.vo2MaxMLKgMin))"
+            }
+            let accessibilityParts = [
+                "Latest VO2 Max \(valueText)",
+                indoorSubtitle,
+                outdoorSubtitle
+            ].compactMap { $0 }
 
             bentoCardButton(
                 icon: "waveform.path.ecg",
                 iconColor: RunLabTheme.vo2,
-                title: "VO₂ Max",
+                title: "Latest VO₂ Max",
                 action: { onOpenLab(.trends, .vo2Max) },
                 accessibilityLabel: accessibilityParts.joined(separator: ", "),
                 accessibilityHint: "Opens Trends in Lab."
@@ -455,23 +464,34 @@ struct OverviewTabView: View {
                     .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
                     .minimumScaleFactor(0.75)
 
-                Text(subtitle)
+                Text(indoorSubtitle)
                     .font(.caption.weight(.medium))
                     .fontDesign(.rounded)
                     .monospacedDigit()
                     .foregroundStyle(.secondary)
                     .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
                     .minimumScaleFactor(0.85)
+
+                if let outdoorSubtitle {
+                    Text(outdoorSubtitle)
+                        .font(.caption)
+                        .fontDesign(.rounded)
+                        .monospacedDigit()
+                        .foregroundStyle(.secondary)
+                        .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
+                        .minimumScaleFactor(0.85)
+                }
             }
         } else if let outdoor {
             let valueText = String(format: "%.1f", outdoor.vo2MaxMLKgMin)
+            let dateText = outdoor.date.formatted(.dateTime.month(.abbreviated).day())
 
             bentoCardButton(
                 icon: "waveform.path.ecg",
                 iconColor: RunLabTheme.provenanceWatch,
-                title: "VO₂ Max",
+                title: "Latest VO₂ Max",
                 action: { onOpenLab(.trends, .vo2Max) },
-                accessibilityLabel: "VO2 Max \(valueText), Outdoor",
+                accessibilityLabel: "Latest VO2 Max \(valueText), Outdoor, \(dateText)",
                 accessibilityHint: "Opens Trends in Lab."
             ) {
                 Text(valueText)
@@ -481,18 +501,20 @@ struct OverviewTabView: View {
                     .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
                     .minimumScaleFactor(0.75)
 
-                Text("Outdoor")
+                Text("Outdoor · \(dateText)")
                     .font(.caption.weight(.medium))
+                    .fontDesign(.rounded)
                     .foregroundStyle(.secondary)
                     .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
+                    .minimumScaleFactor(0.85)
             }
         } else {
             bentoCardButton(
                 icon: "waveform.path.ecg",
                 iconColor: RunLabTheme.vo2,
-                title: "VO₂ Max",
+                title: "Latest VO₂ Max",
                 action: onOpenSettings,
-                accessibilityLabel: "VO2 Max. Set age in Settings.",
+                accessibilityLabel: "Latest VO2 Max. Set age in Settings.",
                 accessibilityHint: "Opens Settings to set age."
             ) {
                 Text("Set Age")
@@ -511,7 +533,24 @@ struct OverviewTabView: View {
 
     private func volumeBentoCard(fullWidth: Bool) -> some View {
         let stats = appStore.runningStats
-        let runLabel = stats.totalRuns == 1 ? "1 run" : "\(stats.totalRuns) runs"
+        let now = Date()
+        var runs7d = 0
+        var runs30d = 0
+        var climb30d = 0.0
+        for session in appStore.activeSessions {
+            let age = now.timeIntervalSince(session.startDate)
+            guard age >= 0 else { continue }
+            if age < 7 * 86400 { runs7d += 1 }
+            if age < 30 * 86400 {
+                runs30d += 1
+                climb30d += appStore.analysis(for: session.id)?.flatEquivalent.value?.equivalentElevationGainMeters ?? 0
+            }
+        }
+
+        func formatRunCount(_ count: Int) -> String {
+            let n = max(count, 1)
+            return n == 1 ? "1 run" : "\(n) runs"
+        }
 
         let title: String
         let value: String
@@ -519,40 +558,63 @@ struct OverviewTabView: View {
         let secondarySubtitle: String?
 
         if stats.last7DaysDistanceMeters > 0 {
-            let monthDistance = RunLabFormatting.formatDistance(meters: stats.last30DaysDistanceMeters, units: units)
+            let runText = formatRunCount(runs7d)
             title = "7-Day Indoor"
             value = RunLabFormatting.formatDistance(meters: stats.last7DaysDistanceMeters, units: units)
-            if fullWidth && !dynamicTypeSize.isAccessibilitySize {
-                primarySubtitle = "30d · \(monthDistance) · \(runLabel)"
-                secondarySubtitle = nil
+            if stats.last30DaysDistanceMeters > stats.last7DaysDistanceMeters + 1 {
+                let monthDistance = RunLabFormatting.formatDistance(meters: stats.last30DaysDistanceMeters, units: units)
+                if fullWidth && !dynamicTypeSize.isAccessibilitySize {
+                    primarySubtitle = "\(runText) · 30d \(monthDistance)"
+                    secondarySubtitle = nil
+                } else {
+                    primarySubtitle = runText
+                    secondarySubtitle = "30d · \(monthDistance)"
+                }
             } else {
-                primarySubtitle = "30d · \(monthDistance)"
-                secondarySubtitle = runLabel
+                primarySubtitle = runText
+                secondarySubtitle = nil
             }
         } else if stats.last30DaysDistanceMeters > 0 {
+            let runText = formatRunCount(runs30d)
             title = "30-Day Indoor"
             value = RunLabFormatting.formatDistance(meters: stats.last30DaysDistanceMeters, units: units)
-            if fullWidth && !dynamicTypeSize.isAccessibilitySize {
-                primarySubtitle = "0 this week · \(runLabel)"
-                secondarySubtitle = nil
+            if stats.totalDistanceMeters > stats.last30DaysDistanceMeters + 1 {
+                let totalDistance = RunLabFormatting.formatDistance(meters: stats.totalDistanceMeters, units: units)
+                if fullWidth && !dynamicTypeSize.isAccessibilitySize {
+                    primarySubtitle = "\(runText) · Total \(totalDistance)"
+                    secondarySubtitle = nil
+                } else {
+                    primarySubtitle = runText
+                    secondarySubtitle = "Total · \(totalDistance)"
+                }
+            } else if climb30d > 0 {
+                let climbText = "+\(RunLabFormatting.formatElevation(meters: climb30d, units: units))"
+                if fullWidth && !dynamicTypeSize.isAccessibilitySize {
+                    primarySubtitle = "\(runText) · \(climbText)"
+                    secondarySubtitle = nil
+                } else {
+                    primarySubtitle = runText
+                    secondarySubtitle = climbText
+                }
             } else {
-                primarySubtitle = "0 this week"
-                secondarySubtitle = runLabel
+                primarySubtitle = runText
+                secondarySubtitle = nil
             }
         } else {
+            let runText = formatRunCount(stats.totalRuns)
             title = "Total Indoor"
             value = RunLabFormatting.formatDistance(meters: stats.totalDistanceMeters, units: units)
             if stats.totalEquivalentElevationGainMeters > 0 {
                 let climb = "+\(RunLabFormatting.formatElevation(meters: stats.totalEquivalentElevationGainMeters, units: units))"
                 if fullWidth && !dynamicTypeSize.isAccessibilitySize {
-                    primarySubtitle = "\(runLabel) · \(climb)"
+                    primarySubtitle = "\(runText) · \(climb)"
                     secondarySubtitle = nil
                 } else {
-                    primarySubtitle = runLabel
+                    primarySubtitle = runText
                     secondarySubtitle = climb
                 }
             } else {
-                primarySubtitle = runLabel
+                primarySubtitle = runText
                 secondarySubtitle = nil
             }
         }
@@ -1001,6 +1063,7 @@ struct OverviewTabView: View {
 
 private struct ResolvedVO2Max {
     let estimate: VO2MaxEstimate
+    let date: Date?
     let isSingleRunFallback: Bool
 }
 

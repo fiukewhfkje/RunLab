@@ -11,11 +11,26 @@ struct TrendsAndComparisonSectionView: View {
     private var units: UnitPreference { appStore.preferences.units }
 
     var body: some View {
-        let stats = appStore.runningStats
-        let buckets = stats.weeklyBuckets
-        let hasDistance = buckets.contains { $0.distanceMeters > 0 }
-        let hasClimb = buckets.contains { $0.elevationGainMeters > 0 }
+        let now = Date()
         let sessions = appStore.activeSessions.reversed()
+        let volumeSamples: [VolumeSessionSample] = sessions.compactMap { session in
+            guard session.startDate <= now else { return nil }
+            let analysis = appStore.analysis(for: session.id)
+            let distance = session.primaryDistanceMeters?.value
+                ?? analysis?.flatEquivalent.value?.actualDistanceMeters
+                ?? 0
+            let elevation = analysis?.flatEquivalent.value?.equivalentElevationGainMeters ?? 0
+            guard distance.isFinite, elevation.isFinite, distance > 0 || elevation > 0 else { return nil }
+            return VolumeSessionSample(
+                id: session.id,
+                date: session.startDate,
+                distanceMeters: max(0, distance),
+                elevationGainMeters: max(0, elevation)
+            )
+        }
+        let hasDistance = volumeSamples.contains { $0.distanceMeters > 0 }
+        let hasClimb = volumeSamples.contains { $0.elevationGainMeters > 0 }
+
         let indoor = sessions.compactMap { session -> TrendPoint? in
             guard let estimate = appStore.effectiveVO2Max(for: session.id).value
             else { return nil }
@@ -53,27 +68,37 @@ struct TrendsAndComparisonSectionView: View {
 
             if hasDistance || hasClimb {
                 let climb = hasClimb && (showClimb || !hasDistance)
-                section(climb ? "Indoor Climb" : "Indoor Distance") {
-                    if hasDistance && hasClimb {
-                        Picker("Weekly metric", selection: $showClimb) {
-                            Text("Distance").tag(false)
-                            Text("Climb").tag(true)
+                VStack(alignment: .leading, spacing: RunLabSpacing.md) {
+                    HStack(alignment: .center, spacing: RunLabSpacing.sm) {
+                        Text(climb ? "Indoor Climb" : "Indoor Distance")
+                            .runLabSectionHeading()
+                        Spacer(minLength: RunLabSpacing.xs)
+                        if hasDistance && hasClimb {
+                            metricSwitchPill(showClimb: $showClimb)
                         }
-                        .pickerStyle(.segmented)
                     }
-                    WeeklyTrendCardContent(
-                        buckets: buckets,
-                        climb: climb,
-                        stats: stats,
-                        units: units
-                    )
+
+                    VStack(alignment: .leading, spacing: RunLabSpacing.md) {
+                        VolumeTrendCardContent(
+                            samples: volumeSamples,
+                            climb: climb,
+                            units: units
+                        )
+                    }
+                    .font(.subheadline.monospacedDigit())
+                    .padding(RunLabSpacing.lg)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .runLabSurface()
                 }
                 .id(LabTrendAnchor.indoorDistance)
             }
 
             if !hasDistance && !hasClimb && indoor.isEmpty && outdoor.isEmpty {
-                ContentUnavailableView("No Trends Yet", systemImage: "chart.xyaxis.line",
-                                       description: Text("Add an indoor run with distance or heart rate data."))
+                ContentUnavailableView(
+                    "No Trends Yet",
+                    systemImage: "chart.xyaxis.line",
+                    description: Text("Add an indoor run with distance or heart rate data.")
+                )
             }
         }
         .onChange(of: forceDistanceToken) { _, newValue in
@@ -95,135 +120,167 @@ struct TrendsAndComparisonSectionView: View {
             .runLabSurface()
         }
     }
+
+    private func metricSwitchPill(showClimb: Binding<Bool>) -> some View {
+        HStack(spacing: 2) {
+            pillButton(title: "Distance", selected: !showClimb.wrappedValue, accent: RunLabTheme.speed) {
+                withAnimation(.snappy(duration: 0.2)) {
+                    showClimb.wrappedValue = false
+                }
+            }
+            pillButton(title: "Climb", selected: showClimb.wrappedValue, accent: RunLabTheme.incline) {
+                withAnimation(.snappy(duration: 0.2)) {
+                    showClimb.wrappedValue = true
+                }
+            }
+        }
+        .padding(3)
+        .background(RunLabTheme.surfaceInset, in: Capsule())
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Volume metric")
+    }
+
+    private func pillButton(title: String, selected: Bool, accent: Color, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title)
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(selected ? accent : .secondary)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 6)
+                .background(selected ? RunLabTheme.surfaceElevated : Color.clear, in: Capsule())
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
+                .padding(.vertical, -8)
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
 }
 
-// MARK: - Weekly Distance / Climb
+// MARK: - Scalable Indoor Volume (1M Daily · 3M Weekly · 1Y Monthly)
 
-private struct WeeklyTrendCardContent: View {
-    let buckets: [WeeklyVolumeBucket]
+private struct VolumeSessionSample {
+    let id: UUID
+    let date: Date
+    let distanceMeters: Double
+    let elevationGainMeters: Double
+}
+
+private enum VolumeScale: String, CaseIterable, Identifiable {
+    case month = "1M"
+    case threeMonths = "3M"
+    case year = "1Y"
+
+    var id: String { rawValue }
+
+    var visibleSlots: Int {
+        switch self {
+        case .month: 30
+        case .threeMonths: 13
+        case .year: 12
+        }
+    }
+
+    var halfBarWidth: Double {
+        switch self {
+        case .month: 0.30
+        case .threeMonths: 0.26
+        case .year: 0.26
+        }
+    }
+
+    var barCornerRadius: CGFloat {
+        switch self {
+        case .month: 3
+        case .threeMonths: 5
+        case .year: 5
+        }
+    }
+
+    var periodTitle: String {
+        switch self {
+        case .month: "Last 30 days"
+        case .threeMonths: "Last 3 months"
+        case .year: "Last 12 months"
+        }
+    }
+}
+
+private struct VolumeBar: Identifiable {
+    let id: String
+    let date: Date
+    let value: Double
+    let runCount: Int
+    let singleSessionID: UUID?
+    let color: Color
+}
+
+private struct VolumeTrendCardContent: View {
+    let samples: [VolumeSessionSample]
     let climb: Bool
-    let stats: RunningStatsSummary
     let units: UnitPreference
 
-    @State private var selectedWeek: Date?
+    @State private var scale: VolumeScale = .month
+    @State private var didInitializeScale = false
+    @State private var selectedBarID: String?
 
     private var unit: String {
         climb ? units.elevationUnitShort : units.distanceUnitShort
     }
 
-    private var continuousWeeks: [TrendBarChart.Bar] {
-        guard let earliestBucket = buckets.first?.weekStart,
-              let latestBucket = buckets.last?.weekStart else { return [] }
-        let byWeek = Dictionary(uniqueKeysWithValues: buckets.map { ($0.weekStart, $0) })
-        var calendar = Calendar(identifier: .iso8601)
-        calendar.firstWeekday = 2
-        let currentWeekStart = calendar.date(
-            from: calendar.dateComponents([.yearForWeekOfYear, .weekOfYear], from: .now)
-        ) ?? latestBucket
-        let last = max(latestBucket, currentWeekStart)
-        let minStart = calendar.date(byAdding: .weekOfYear, value: -5, to: last) ?? last
-        let first = min(earliestBucket, minStart)
-        var result: [TrendBarChart.Bar] = []
-        var cursor = first
-        let color = climb ? RunLabTheme.incline : RunLabTheme.speed
-        var safety = 0
-        while cursor <= last && safety < 520 {
-            safety += 1
-            let bucket = byWeek[cursor]
-            let val: Double
-            if let bucket {
-                val = climb
-                    ? RunLabFormatting.elevationValue(meters: bucket.elevationGainMeters, units: units)
-                    : RunLabFormatting.distanceValue(meters: bucket.distanceMeters, units: units)
-            } else {
-                val = 0
-            }
-            result.append(.init(id: cursor.description, date: cursor, value: val, color: color))
-            guard let next = calendar.date(byAdding: .weekOfYear, value: 1, to: cursor) else { break }
-            cursor = next
-        }
-        return result
+    private var activeColor: Color {
+        climb ? RunLabTheme.incline : RunLabTheme.speed
     }
 
-    @ViewBuilder
-    private var weeklySummary: some View {
-        if climb {
-            LabReadout("Total climb", value: RunLabFormatting.formatElevation(
-                meters: stats.totalEquivalentElevationGainMeters, units: units))
-        } else if stats.last7DaysDistanceMeters > 0 {
-            let first = LabReadout(
-                "Last 7 days",
-                value: RunLabFormatting.formatDistance(meters: stats.last7DaysDistanceMeters, units: units)
-            )
-            let showTotalInstead = abs(stats.last30DaysDistanceMeters - stats.last7DaysDistanceMeters) < 1
-                && stats.totalDistanceMeters > stats.last30DaysDistanceMeters + 1
-            let second = LabReadout(
-                showTotalInstead ? "Total" : "Last 30 days",
-                value: RunLabFormatting.formatDistance(
-                    meters: showTotalInstead ? stats.totalDistanceMeters : stats.last30DaysDistanceMeters,
-                    units: units
-                )
-            )
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: RunLabSpacing.xl) {
-                    first
-                    second
-                }
-                VStack(alignment: .leading, spacing: RunLabSpacing.md) {
-                    first
-                    second
-                }
-            }
-        } else if stats.last30DaysDistanceMeters > 0 {
-            let thirtyDay = LabReadout(
-                "Last 30 days",
-                value: RunLabFormatting.formatDistance(meters: stats.last30DaysDistanceMeters, units: units)
-            )
-            if abs(stats.totalDistanceMeters - stats.last30DaysDistanceMeters) >= 1 {
-                let total = LabReadout(
-                    "Total",
-                    value: RunLabFormatting.formatDistance(meters: stats.totalDistanceMeters, units: units)
-                )
-                ViewThatFits(in: .horizontal) {
-                    HStack(spacing: RunLabSpacing.xl) {
-                        thirtyDay
-                        total
-                    }
-                    VStack(alignment: .leading, spacing: RunLabSpacing.md) {
-                        thirtyDay
-                        total
-                    }
-                }
-            } else {
-                thirtyDay
-            }
-        } else {
-            LabReadout(
-                "Total",
-                value: RunLabFormatting.formatDistance(meters: stats.totalDistanceMeters, units: units)
-            )
-        }
+    private var bars: [VolumeBar] {
+        buildBars(for: scale)
+    }
+
+    private var visibleWindowSummary: (value: Double, runCount: Int) {
+        let slice = bars.suffix(scale.visibleSlots)
+        let total = slice.reduce(0.0) { $0 + $1.value }
+        let runs = slice.reduce(0) { $0 + $1.runCount }
+        return (total, runs)
+    }
+
+    private var allTimeSummary: (value: Double, runCount: Int) {
+        let total = bars.reduce(0.0) { $0 + $1.value }
+        let runs = bars.reduce(0) { $0 + $1.runCount }
+        return (total, runs)
     }
 
     var body: some View {
-        let bars = continuousWeeks
-        let selectedBar = selectedWeek.flatMap { date in bars.first { $0.date == date } }
+        let currentBars = bars
+        let selectedBar = selectedBarID.flatMap { id in currentBars.first { $0.id == id } }
+        let yScale = VolumeYAxisScale.make(
+            maxValue: currentBars.map(\.value).max() ?? 0,
+            integerOnly: climb
+        )
 
         ZStack(alignment: .topLeading) {
-            weeklySummary
+            idleSummary
                 .opacity(selectedBar == nil ? 1 : 0)
                 .accessibilityHidden(selectedBar != nil)
 
             if let bar = selectedBar {
                 HStack(alignment: .center, spacing: RunLabSpacing.sm) {
-                    let valueText = climb
-                        ? String(format: "+%.0f %@", bar.value, unit)
-                        : String(format: "%.2f %@", bar.value, unit)
-                    LabReadout("Week of \(bar.date.formatted(date: .abbreviated, time: .omitted))", value: valueText)
+                    LabReadout(selectedTitle(for: bar), value: formattedValue(bar.value))
                         .foregroundStyle(bar.color)
                     Spacer(minLength: 0)
+                    if let sessionID = bar.singleSessionID {
+                        NavigationLink(value: sessionID) {
+                            HStack(spacing: 3) {
+                                Text("View")
+                                Image(systemName: "chevron.right")
+                            }
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(RunLabTheme.tint)
+                            .frame(minWidth: 44, minHeight: 44)
+                            .contentShape(Rectangle())
+                        }
+                    }
                     Button {
-                        selectedWeek = nil
+                        selectedBarID = nil
                     } label: {
                         Image(systemName: "xmark.circle.fill")
                             .font(.subheadline)
@@ -237,22 +294,395 @@ private struct WeeklyTrendCardContent: View {
             }
         }
         .frame(maxWidth: .infinity, minHeight: 56, alignment: .topLeading)
-        .onChange(of: climb) { selectedWeek = nil }
 
-        TrendBarChart(
-            bars: bars,
+        Picker("Timeframe", selection: $scale) {
+            ForEach(VolumeScale.allCases) { item in
+                Text(item.rawValue).tag(item)
+            }
+        }
+        .pickerStyle(.segmented)
+        .onChange(of: scale) { selectedBarID = nil }
+        .onChange(of: climb) { selectedBarID = nil }
+
+        VolumeBarChart(
+            bars: currentBars,
+            scale: scale,
             unit: unit,
-            selectedID: Binding(
-                get: { selectedWeek?.description },
-                set: { newID in
-                    selectedWeek = bars.first { $0.id == newID }?.date
-                }
-            )
+            yScale: yScale,
+            selectedID: $selectedBarID
         )
+        .onAppear {
+            guard !didInitializeScale else { return }
+            didInitializeScale = true
+            if let earliest = samples.first?.date {
+                let ageDays = Date.now.timeIntervalSince(earliest) / 86400
+                scale = ageDays <= 30 ? .month : .threeMonths
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var idleSummary: some View {
+        let period = visibleWindowSummary
+        let total = allTimeSummary
+        let useAllTime = period.value <= 0 && total.value > 0
+        let label = useAllTime ? "Total" : scale.periodTitle
+        let displayValue = useAllTime ? total.value : period.value
+        let displayRuns = useAllTime ? total.runCount : period.runCount
+        let runSuffix = displayRuns == 1 ? "1 run" : "\(displayRuns) runs"
+
+        HStack(alignment: .lastTextBaseline, spacing: RunLabSpacing.sm) {
+            LabReadout(label, value: formattedValue(displayValue))
+            if displayRuns > 0 {
+                Text("· \(runSuffix)")
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(.secondary)
+            }
+            Spacer(minLength: 0)
+        }
+    }
+
+    private func formattedValue(_ value: Double) -> String {
+        if climb {
+            return String(format: "+%.0f %@", value, unit)
+        }
+        return String(format: "%.2f %@", value, unit)
+    }
+
+    private func selectedTitle(for bar: VolumeBar) -> String {
+        let base: String
+        switch scale {
+        case .month:
+            base = bar.date.formatted(.dateTime.month(.abbreviated).day().year())
+        case .threeMonths:
+            base = "Week of \(bar.date.formatted(.dateTime.month(.abbreviated).day()))"
+        case .year:
+            base = bar.date.formatted(.dateTime.month(.abbreviated).year())
+        }
+        if bar.runCount > 1 {
+            return "\(base) · \(bar.runCount) runs"
+        }
+        return base
+    }
+
+    private func buildBars(for scale: VolumeScale) -> [VolumeBar] {
+        let now = Date()
+        let color = activeColor
+        let relevant = samples.filter { climb ? $0.elevationGainMeters > 0 : $0.distanceMeters > 0 }
+
+        var cal: Calendar
+        let stepComponent: Calendar.Component
+        let bucketStart: (Date) -> Date
+
+        switch scale {
+        case .month:
+            cal = Calendar.current
+            stepComponent = .day
+            bucketStart = { cal.startOfDay(for: $0) }
+        case .threeMonths:
+            var iso = Calendar(identifier: .iso8601)
+            iso.firstWeekday = 2
+            cal = iso
+            stepComponent = .weekOfYear
+            bucketStart = { date in
+                cal.date(from: cal.dateComponents([.yearForWeekOfYear, .weekOfYear], from: date)) ?? date
+            }
+        case .year:
+            cal = Calendar.current
+            stepComponent = .month
+            bucketStart = { date in
+                let comps = cal.dateComponents([.year, .month], from: date)
+                return cal.date(from: comps) ?? date
+            }
+        }
+
+        let currentStart = bucketStart(now)
+        let minStart = cal.date(byAdding: stepComponent, value: -(scale.visibleSlots - 1), to: currentStart) ?? currentStart
+        let earliestSampleStart = samples.first.map { bucketStart($0.date) } ?? currentStart
+        let first = min(earliestSampleStart, minStart)
+
+        var sums: [Date: (value: Double, count: Int, singleID: UUID?)] = [:]
+        for sample in relevant {
+            let key = bucketStart(sample.date)
+            let val = climb
+                ? RunLabFormatting.elevationValue(meters: sample.elevationGainMeters, units: units)
+                : RunLabFormatting.distanceValue(meters: sample.distanceMeters, units: units)
+            if var existing = sums[key] {
+                existing.value += val
+                existing.count += 1
+                existing.singleID = nil
+                sums[key] = existing
+            } else {
+                sums[key] = (val, 1, sample.id)
+            }
+        }
+
+        var result: [VolumeBar] = []
+        var cursor = first
+        var safety = 0
+        let maxSlots = scale == .month ? 1095 : (scale == .threeMonths ? 260 : 120)
+        while cursor <= currentStart && safety < maxSlots {
+            safety += 1
+            let entry = sums[cursor]
+            result.append(VolumeBar(
+                id: "\(scale.rawValue)-\(Int(cursor.timeIntervalSince1970))",
+                date: cursor,
+                value: entry?.value ?? 0,
+                runCount: entry?.count ?? 0,
+                singleSessionID: entry?.singleID,
+                color: color
+            ))
+            guard let next = cal.date(byAdding: stepComponent, value: 1, to: cursor) else { break }
+            cursor = next
+        }
+        return result
     }
 }
 
-// MARK: - VO₂ Max (Connected Dots, Dot-Snapping Hover, Scrollable 3M / 1Y)
+private struct VolumeYAxisScale {
+    let upperBound: Double
+    let ticks: [Double]
+    let integerOnly: Bool
+
+    static func make(maxValue: Double, integerOnly: Bool) -> VolumeYAxisScale {
+        let floorMax: Double = integerOnly ? 30 : 0.3
+        let padded = max(maxValue * 1.08, floorMax)
+        let rawStep = padded / 3.0
+
+        let magnitude = pow(10.0, floor(log10(rawStep)))
+        let normalized = rawStep / magnitude
+        let niceCandidates: [Double] = [1.0, 1.5, 2.0, 2.5, 3.0, 4.0, 5.0, 6.0, 8.0, 10.0]
+        let niceMultiplier = niceCandidates.first { normalized <= $0 } ?? 10.0
+
+        var step = niceMultiplier * magnitude
+        if integerOnly {
+            step = max(10, (step / 5.0).rounded(.up) * 5.0)
+        } else if step < 0.25 {
+            step = 0.25
+        }
+
+        let ticks = [0, step, step * 2, step * 3]
+        return VolumeYAxisScale(upperBound: step * 3, ticks: ticks, integerOnly: integerOnly)
+    }
+
+    func label(for value: Double) -> String {
+        if value <= 0.0001 { return "0" }
+        if value >= 1000 {
+            let k = value / 1000
+            return abs(k - k.rounded()) < 0.05
+                ? String(format: "%.0fk", k)
+                : String(format: "%.1fk", k)
+        }
+        if integerOnly || abs(value - value.rounded()) < 0.01 {
+            return String(format: "%.0f", value)
+        }
+        return String(format: "%.1f", value)
+    }
+}
+
+private struct VolumeBarChart: View {
+    let bars: [VolumeBar]
+    let scale: VolumeScale
+    let unit: String
+    let yScale: VolumeYAxisScale
+    @Binding var selectedID: String?
+
+    @State private var rawSelectedSlot: Double?
+    @State private var lastDragScrubAt: Date = .distantPast
+
+    private var visibleCount: Double {
+        Double(scale.visibleSlots)
+    }
+
+    private var isScrollable: Bool {
+        bars.count > scale.visibleSlots
+    }
+
+    private var xAxisTicks: [Double] {
+        guard !bars.isEmpty else { return [] }
+        let last = bars.count - 1
+        let step: Int
+        let anchorIndex: Int
+        switch scale {
+        case .month:
+            step = 7
+            anchorIndex = max(0, last - 1)
+        case .threeMonths:
+            step = 4
+            anchorIndex = max(0, last - 1)
+        case .year:
+            step = 2
+            anchorIndex = last
+        }
+        var indices: [Int] = []
+        var idx = anchorIndex
+        while idx >= 0 {
+            indices.append(idx)
+            idx -= step
+        }
+        return indices.reversed().map(Double.init)
+    }
+
+    private func xAxisLabel(for date: Date) -> String {
+        switch scale {
+        case .month, .threeMonths:
+            date.formatted(.dateTime.month(.abbreviated).day())
+        case .year:
+            date.formatted(.dateTime.month(.abbreviated))
+        }
+    }
+
+    private func accessibilityDescription(_ bar: VolumeBar) -> String {
+        let dateText = xAxisLabel(for: bar.date)
+        let valueText = yScale.integerOnly
+            ? String(format: "%.0f %@", bar.value, unit)
+            : String(format: "%.2f %@", bar.value, unit)
+        return "\(dateText) · \(valueText)"
+    }
+
+    var body: some View {
+        let lastSlot = Double(max(bars.count - 1, 0))
+        let halfWidth = scale.halfBarWidth
+
+        let chart = Chart {
+            ForEach(bars.indices, id: \.self) { index in
+                let bar = bars[index]
+                let slot = Double(index)
+                if bar.value > 0 {
+                    let isSelected = selectedID == bar.id
+                    let dimmed = selectedID != nil && !isSelected
+                    RectangleMark(
+                        xStart: .value("Start", slot - halfWidth),
+                        xEnd: .value("End", slot + halfWidth),
+                        yStart: .value(unit, 0.0),
+                        yEnd: .value(unit, bar.value)
+                    )
+                    .foregroundStyle(LinearGradient(
+                        colors: [
+                            bar.color.opacity(dimmed ? 0.30 : 1.0),
+                            bar.color.opacity(dimmed ? 0.14 : 0.62)
+                        ],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    ))
+                    .cornerRadius(scale.barCornerRadius)
+                    .accessibilityLabel(accessibilityDescription(bar))
+                } else {
+                    PointMark(
+                        x: .value("Slot", slot),
+                        y: .value(unit, 0.0)
+                    )
+                    .foregroundStyle(Color.primary.opacity(0.16))
+                    .symbolSize(scale == .month ? 4 : 6)
+                    .accessibilityHidden(true)
+                }
+            }
+        }
+        .chartXScale(domain: -0.6...(lastSlot + 0.6))
+        .chartYScale(domain: 0...yScale.upperBound)
+        .chartXAxis {
+            AxisMarks(values: xAxisTicks) { tick in
+                AxisValueLabel {
+                    if let value = tick.as(Double.self) {
+                        let idx = Int(value.rounded())
+                        if bars.indices.contains(idx) {
+                            Text(xAxisLabel(for: bars[idx].date))
+                                .font(.caption2)
+                                .fontDesign(.rounded)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                }
+            }
+        }
+        .chartYAxis {
+            AxisMarks(values: yScale.ticks) { tick in
+                AxisGridLine()
+                    .foregroundStyle(Color.primary.opacity(0.07))
+                AxisValueLabel {
+                    if let val = tick.as(Double.self) {
+                        Text(yScale.label(for: val))
+                            .font(.caption2)
+                            .fontDesign(.rounded)
+                            .monospacedDigit()
+                            .foregroundStyle(.secondary)
+                            .frame(width: 34, alignment: .trailing)
+                    }
+                }
+            }
+        }
+        .frame(height: 184)
+        .sensoryFeedback(.selection, trigger: selectedID) { _, new in new != nil }
+        .accessibilityLabel("Indoor volume, \(scale.periodTitle)")
+
+        if isScrollable {
+            chart
+                .chartScrollableAxes(.horizontal)
+                .chartXVisibleDomain(length: visibleCount)
+                .chartScrollPosition(initialX: max(-0.6, lastSlot + 0.6 - visibleCount))
+                .chartXSelection(value: $rawSelectedSlot)
+                .onChange(of: rawSelectedSlot) { _, newSlot in
+                    guard let newSlot else { return }
+                    lastDragScrubAt = .now
+                    selectBar(atSlot: newSlot, toggleSame: false)
+                }
+                .onChange(of: selectedID) { _, newID in
+                    if newID == nil && rawSelectedSlot != nil {
+                        rawSelectedSlot = nil
+                    }
+                }
+                .chartGesture { proxy in
+                    SpatialTapGesture().onEnded { tap in
+                        let allowToggle = Date.now.timeIntervalSince(lastDragScrubAt) >= 0.25
+                        selectBar(at: tap.location.x, proxy: proxy, toggleSame: allowToggle)
+                    }
+                }
+                .id(scale)
+        } else {
+            chart
+                .chartGesture { proxy in
+                    SpatialTapGesture()
+                        .onEnded { tap in
+                            selectBar(at: tap.location.x, proxy: proxy, toggleSame: true)
+                        }
+                        .exclusively(
+                            before: LongPressGesture(minimumDuration: 0.20)
+                                .sequenced(before: DragGesture(minimumDistance: 0))
+                                .onChanged { value in
+                                    guard case let .second(true, drag?) = value else { return }
+                                    selectBar(at: drag.location.x, proxy: proxy, toggleSame: false)
+                                }
+                        )
+                }
+                .id(scale)
+        }
+    }
+
+    private func selectBar(at x: CGFloat, proxy: ChartProxy, toggleSame: Bool) {
+        guard let xVal = proxy.value(atX: x, as: Double.self) else { return }
+        selectBar(atSlot: xVal, toggleSame: toggleSame)
+    }
+
+    private func selectBar(atSlot xVal: Double, toggleSame: Bool) {
+        let radius = scale == .month ? 1.5 : 0.75
+        let bestIndex = bars.indices
+            .filter { bars[$0].value > 0 && abs(Double($0) - xVal) <= radius }
+            .min { abs(Double($0) - xVal) < abs(Double($1) - xVal) }
+
+        guard let idx = bestIndex else {
+            selectedID = nil
+            return
+        }
+        let tappedID = bars[idx].id
+        if toggleSame && selectedID == tappedID {
+            selectedID = nil
+        } else if selectedID != tappedID {
+            selectedID = tappedID
+        }
+    }
+}
+
+// MARK: - VO₂ Max (Connected Dots, Dot-Snapping Tap & Hold, Scrollable 3M / 1Y)
 
 private enum TrendHistoryRange: String, CaseIterable, Identifiable {
     case threeMonths = "3M"
@@ -437,7 +867,7 @@ private struct VO2TrendCardContent: View {
     }
 }
 
-// MARK: - Shared Readout & Chart Components
+// MARK: - Shared Readout & VO₂ Chart
 
 struct LabReadout: View {
     let label: String
@@ -466,13 +896,15 @@ private struct TrendPoint: Identifiable {
     let color: Color
 }
 
-/// Connected linear VO₂ Max timeline with dot-snapping hover and Apple Health horizontal scroll.
+/// Connected linear VO₂ Max timeline with instant tap, dot-snapping hold scrub, and Apple Health horizontal scroll.
 private struct VO2HistoryChart: View {
     let points: [TrendPoint]
     let range: TrendHistoryRange
     @Binding var selectedPointID: UUID?
     let activePoint: TrendPoint?
+
     @State private var rawSelectedDate: Date?
+    @State private var lastDragScrubAt: Date = .distantPast
 
     private var yDomain: ClosedRange<Double> {
         let values = points.map(\.value)
@@ -635,7 +1067,15 @@ private struct VO2HistoryChart: View {
                 }
             }
         }
-        .trendAxes()
+        .chartYAxis {
+            AxisMarks(values: .automatic(desiredCount: 4)) {
+                AxisGridLine().foregroundStyle(Color.primary.opacity(0.06))
+                AxisValueLabel()
+                    .font(.caption2)
+                    .foregroundStyle(Color.secondary)
+            }
+        }
+        .frame(height: 184)
         .sensoryFeedback(.selection, trigger: selectedPointID) { _, new in new != nil }
         .accessibilityLabel("VO₂ Max history, \(points.count) readings")
 
@@ -648,6 +1088,7 @@ private struct VO2HistoryChart: View {
                 .chartXSelection(value: $rawSelectedDate)
                 .onChange(of: rawSelectedDate) { _, newDate in
                     guard let newDate else { return }
+                    lastDragScrubAt = .now
                     selectNearestDot(for: newDate, toggleSame: false)
                 }
                 .onChange(of: selectedPointID) { _, newID in
@@ -657,6 +1098,12 @@ private struct VO2HistoryChart: View {
                 }
                 .onChange(of: range) { _, _ in
                     rawSelectedDate = nil
+                }
+                .chartGesture { proxy in
+                    SpatialTapGesture().onEnded { tap in
+                        let allowToggle = Date.now.timeIntervalSince(lastDragScrubAt) >= 0.25
+                        selectNearestDot(at: tap.location.x, proxy: proxy, toggleSame: allowToggle)
+                    }
                 }
                 .id(range)
         } else {
@@ -708,190 +1155,5 @@ private struct VO2HistoryChart: View {
         } else if selectedPointID != nearest.id {
             selectedPointID = nearest.id
         }
-    }
-}
-
-private struct TrendBarChart: View {
-    struct Bar: Identifiable {
-        let id: String
-        let date: Date
-        let value: Double
-        let color: Color
-    }
-
-    let bars: [Bar]
-    let unit: String
-    @Binding var selectedID: String?
-    @State private var rawSelectedSlot: Double?
-
-    private var domain: ClosedRange<Double> {
-        let high = max(0, bars.map(\.value).max() ?? 0)
-        return 0...max(1, high * 1.15)
-    }
-
-    private let visibleCount: Double = 12.0
-
-    private var isScrollable: Bool {
-        Double(bars.count) > visibleCount
-    }
-
-    private var slotCount: Int {
-        bars.count
-    }
-
-    private var xAxisTicks: [Double] {
-        guard !bars.isEmpty else { return [] }
-        if bars.count == 1 { return [0] }
-        if isScrollable {
-            let strideStep = max(1, Int(ceil(visibleCount / 3.0)))
-            var ticks = stride(from: 0, to: bars.count, by: strideStep).map(Double.init)
-            let last = Double(bars.count - 1)
-            if let prev = ticks.last, last - prev >= 2 {
-                ticks.append(last)
-            } else if ticks.last != last {
-                ticks[ticks.count - 1] = last
-            }
-            return ticks
-        }
-        let targetCount = bars.count >= 8 ? 4 : min(3, bars.count)
-        if targetCount <= 1 { return [0] }
-        let lastIndex = bars.count - 1
-        var indices: [Int] = []
-        for step in 0..<targetCount {
-            let idx = Int((Double(step * lastIndex) / Double(targetCount - 1)).rounded())
-            if indices.last != idx {
-                indices.append(idx)
-            }
-        }
-        if indices.last != lastIndex {
-            indices.append(lastIndex)
-        }
-        return indices.map(Double.init)
-    }
-
-    private func description(_ bar: Bar) -> String {
-        let date = bar.date.formatted(date: .abbreviated, time: .omitted)
-        let value = String(format: "%.2f", bar.value)
-        return "Week of \(date) · \(value) \(unit)"
-    }
-
-    var body: some View {
-        let lastSlot = Double(max(slotCount - 1, 0))
-        let halfWidth = 0.34
-
-        let chart = Chart {
-            ForEach(bars.indices, id: \.self) { index in
-                let bar = bars[index]
-                if bar.value > 0 {
-                    let slot = Double(index)
-                    let isSelected = selectedID == bar.id
-                    let dimmed = selectedID != nil && !isSelected
-                    RectangleMark(
-                        xStart: .value("Start", slot - halfWidth),
-                        xEnd: .value("End", slot + halfWidth),
-                        yStart: .value(unit, 0.0),
-                        yEnd: .value(unit, bar.value)
-                    )
-                    .foregroundStyle(LinearGradient(
-                        colors: [
-                            bar.color.opacity(dimmed ? 0.3 : 1.0),
-                            bar.color.opacity(dimmed ? 0.15 : 0.55)
-                        ],
-                        startPoint: .top,
-                        endPoint: .bottom
-                    ))
-                    .cornerRadius(6)
-                    .accessibilityLabel(description(bar))
-                }
-            }
-        }
-        .chartXScale(domain: -0.5...(lastSlot + 0.5))
-        .chartYScale(domain: domain)
-        .chartXAxis {
-            AxisMarks(values: xAxisTicks) { tick in
-                AxisValueLabel {
-                    if let value = tick.as(Double.self) {
-                        let idx = Int(value.rounded())
-                        if bars.indices.contains(idx) {
-                            Text(bars[idx].date, format: .dateTime.month(.abbreviated).day())
-                                .font(.caption2)
-                                .fontDesign(.rounded)
-                                .foregroundStyle(.secondary)
-                        }
-                    }
-                }
-            }
-        }
-        .trendAxes()
-        .sensoryFeedback(.selection, trigger: selectedID)
-        .accessibilityLabel("Weekly totals, \(bars.count) weeks")
-
-        if isScrollable {
-            chart
-                .chartScrollableAxes(.horizontal)
-                .chartXVisibleDomain(length: visibleCount)
-                .chartScrollPosition(initialX: max(-0.5, lastSlot + 0.5 - visibleCount))
-                .chartXSelection(value: $rawSelectedSlot)
-                .onChange(of: rawSelectedSlot) { _, newSlot in
-                    guard let newSlot else { return }
-                    selectBar(atSlot: newSlot, toggleSame: false)
-                }
-                .onChange(of: selectedID) { _, newID in
-                    if newID == nil && rawSelectedSlot != nil {
-                        rawSelectedSlot = nil
-                    }
-                }
-        } else {
-            chart
-                .chartGesture { proxy in
-                    SpatialTapGesture()
-                        .onEnded { tap in
-                            selectBar(at: tap.location.x, proxy: proxy, toggleSame: true)
-                        }
-                        .exclusively(
-                            before: LongPressGesture(minimumDuration: 0.20)
-                                .sequenced(before: DragGesture(minimumDistance: 0))
-                                .onChanged { value in
-                                    guard case let .second(true, drag?) = value else { return }
-                                    selectBar(at: drag.location.x, proxy: proxy, toggleSame: false)
-                                }
-                        )
-                }
-        }
-    }
-
-    private func selectBar(at x: CGFloat, proxy: ChartProxy, toggleSame: Bool) {
-        guard let xVal = proxy.value(atX: x, as: Double.self) else { return }
-        selectBar(atSlot: xVal, toggleSame: toggleSame)
-    }
-
-    private func selectBar(atSlot xVal: Double, toggleSame: Bool) {
-        let idx = Int(xVal.rounded())
-        guard bars.indices.contains(idx),
-              abs(Double(idx) - xVal) <= (toggleSame ? 0.55 : 0.75),
-              bars[idx].value > 0 else {
-            selectedID = nil
-            return
-        }
-        let tappedID = bars[idx].id
-        if toggleSame && selectedID == tappedID {
-            selectedID = nil
-        } else if selectedID != tappedID {
-            selectedID = tappedID
-        }
-    }
-}
-
-private extension View {
-    func trendAxes() -> some View {
-        chartYAxis {
-            AxisMarks(values: .automatic(desiredCount: 4)) {
-                AxisGridLine().foregroundStyle(Color.primary.opacity(0.06))
-                AxisValueLabel()
-                    .font(.caption2)
-                    .foregroundStyle(Color.secondary)
-            }
-        }
-        .frame(height: 184)
     }
 }
