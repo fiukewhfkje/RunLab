@@ -1,35 +1,164 @@
-# Measurement and validation plan
+# Measurement, Modeling, and Validation Methods
 
-## First experiment
+RunLab separates every figure by provenance: **Measured** (Apple Watch / HealthKit or live FTMS treadmill telemetry), **Manual Input** (user-entered console totals), **Derived** (deterministic calculations from measured inputs), and **Experimental Estimate** (statistical/physiological models with explicit uncertainty and withheld-output gates). No experimental estimates or synthetic demo records are ever written to Apple HealthKit.
 
-How does Watch distance disagreement with the treadmill vary across easy and faster steady runs? Use existing comfortable workouts. Record calibration status, machine, pace, grade, pauses, fan, arm movement and rail use. Compare matched moving intervals only. If only totals exist, compare entire runs with matching boundaries. Do not assign a total to individual segments.
+## 1. Core Measurements and Device Agreement
 
-Start with three repeats at each of two familiar paces on different days where practical. Plot each run, report signed and absolute differences and show the spread within each pace. Define signed disagreement as 100 × (Watch distance − console distance) / console distance for positive console distance. A 4.8 km Watch run against 5.0 km on the console gives −4%. This small personal pilot describes repeatability and agreement only. Belt speed under load may differ from console settings. Neither source is a calibrated reference. Do not count thousands of samples from one run as independent trials.
+### Watch vs. Treadmill Disagreement
 
-Report a reproducible design decision, a failure case, the change made and a repeat test. A short methods report with a plot and limitations demonstrates more biomedical engineering judgment than a long feature list. Keep personal data private.
+To characterize indoor treadmill agreement across easy and faster steady runs, compare matched moving intervals only (or whole runs with identical start/stop boundaries when only totals exist). Record calibration status, machine, pace, grade, pauses, fan, arm movement, and rail use. Define signed disagreement as:
 
-## Outputs and exclusions
+$$\text{Disagreement (\%)} = 100 \times \frac{d_{\text{watch}} - d_{\text{treadmill}}}{d_{\text{treadmill}}}$$
 
-- **Reported** — Watch HR, Watch distance and steps, treadmill speed, grade and distance. Preserve device provenance. Manual console entries stay labeled manual. None are laboratory measurements.
-- **Derived** — Cadence = steps / active minutes. Mean step length = matched treadmill metres / steps. Require positive denominators, a single defensible step source and the same interval. Suppress when coalesced counts straddle boundaries. A step is one footfall. A full gait cycle has two steps.
-- **Heart-rate drift proxy** — For an uninterrupted, user-confirmed constant speed and grade section after warm-up, compare equal halves. Use median HR within each 30-second bin, then the mean of valid bin medians per half. Report 100 × (late HR / early HR − 1). For 150 and 156 bpm this is +4%. Start with at least 20 minutes, 90% populated bins in each half and no empty consecutive bins. These are provisional software choices. Test sensitivity to bin width and exclusions. Reject changes in workload or uncertain coverage. HR alone cannot establish a fall in stroke volume. [Heat affects drift](https://pubmed.ncbi.nlm.nih.gov/32102057/), as can hydration and fatigue.
-- **Efficiency proxy** — Matched metres per minute divided by average beats per minute yields metres per beat. Compare within one person at similar grade and effort. This is neither stroke volume nor metabolic running economy. Start trends with HR at a fixed workload. Separate outdoor records by terrain and conditions. Never treat an Apple outdoor estimate as laboratory truth.
+for positive treadmill distance ($d_{\text{treadmill}} > 0$). For example, a 4.8 km Watch record against a 5.0 km console total gives −4.0%. Because belt speed under load can differ from console settings and Watch distance relies on arm-swing modeling, **neither device is a calibrated laboratory reference**. Treat repeated runs on different days as the unit of repeatability analysis; do not treat thousands of telemetry samples from one run as independent trials.
 
-## Why defer VO₂max
+### Derived Metrics
 
-The [ACSM running equation and its evaluation](https://pmc.ncbi.nlm.nih.gov/articles/PMC10747607/) estimate gross oxygen demand at a workload. For steady running above roughly 134 m/min, use 3.5 + 0.2v + 0.9vg in mL/kg/min, with v in m/min and g as fractional grade. At 10 km/h and 1% grade, v = 166.67 and g = 0.01, giving about 38.3 mL/kg/min. This is predicted oxygen cost at that speed. It does not identify maximal capacity. Omit for missing incline, downhill, walking, transitions or nonsteady efforts. Never silently substitute zero grade.
+- **Cadence** = steps / active minutes (one footfall = one step; one full gait cycle = two steps).
+- **Mean step length** = matched treadmill metres / steps. Requires positive denominators, a single defensible step source, and aligned interval boundaries; suppress when coalesced counts straddle boundaries.
+- **Heart-rate drift proxy** = $100 \times (\overline{\text{HR}}_{\text{late}} / \overline{\text{HR}}_{\text{early}} - 1)$ across equal halves of an uninterrupted, constant-speed/grade segment after warm-up, taking median HR within 30-second bins and averaging valid bin medians per half (provisional gates: ≥ 20 min steady segment, ≥ 90% populated bins per half, no consecutive empty bins). Heat, hydration, and fatigue all influence drift; HR alone cannot establish stroke-volume decline ([PMID 32102057](https://pubmed.ncbi.nlm.nih.gov/32102057/)).
+- **Efficiency proxy** = matched metres per minute / mean beats per minute (m/beat). Track within one runner at comparable grade and effort. This is neither stroke volume nor metabolic running economy.
 
-Two possible research baselines have distinct assumptions.
+## 2. Flat-Equivalent Treadmill Time (Minetti Cost Model)
 
-1. [Multi-stage submaximal extrapolation](https://pubmed.ncbi.nlm.nih.gov/22262016/) relates steady HR to estimated stage costs and extrapolates to maximal HR. Errors in assumed maximal HR, linearity, running economy and wrist sensing compound. One evaluation found roughly 3% average overestimation but underestimation in 30% of observations. Small group bias can hide large individual errors.
-2. [Single-stage treadmill jogging regression](https://pubmed.ncbi.nlm.nih.gov/8492693/) used 129 relatively fit participants aged 18–29 with specific speed and HR criteria. Applying it to arbitrary teen workouts exceeds that evidence.
+To compare hilly treadmill runs against flat running without introducing VO₂max estimation error, RunLab computes flat-equivalent duration from the polynomial energy cost of running on gradients from [Minetti et al. (2002)](https://pubmed.ncbi.nlm.nih.gov/12183501/):
 
-Do not prompt maximal exercise, collect maximal effort data from classmates or publish a personal VO₂max score from these models. Keep experimental outputs out of HealthKit.
+$$C_r(i) = 155.4\,i^5 - 30.4\,i^4 - 43.3\,i^3 + 46.3\,i^2 + 19.5\,i + 3.6 \quad [\text{J}\cdot\text{kg}^{-1}\cdot\text{m}^{-1}]$$
 
-## Independent evaluation
+where $i$ is fractional grade ($\text{incline\%} / 100$), clamped to RunLab's practical indoor treadmill domain $[-0.15, +0.30]$ (within Minetti's wider empirically measured slope range $[-0.45, +0.45]$). Flat-level cost is $C_r(0) = 3.6\;\text{J}\cdot\text{kg}^{-1}\cdot\text{m}^{-1}$, giving a dimensionless cost ratio $r(i) = \max(0.70, C_r(i) / 3.6)$. For each valid contiguous moving segment with duration $\Delta t$ (s) and known grade $i$, the estimated flat-equivalent time for the same distance is $\Delta t_{\text{flat}} = \Delta t / r(i)$, summed across the run:
 
-[PhysioNet Málaga v1.0.0](https://physionet.org/content/treadmill-exercise-cardioresp/1.0.0/) lists 992 graded treadmill tests in 857 participants aged 10–63, with ECG HR, breath-by-breath gas exchange, body mass and speed. The [data agreement](https://physionet.org/content/treadmill-exercise-cardioresp/view-dua/1.0.0/) requires research-only use, current GCP training, no sharing of access and public code for associated publications. Confirm eligibility and license before use. No data downloaded or bundled.
+$$t_{\text{flat}} = \sum \frac{\Delta t}{r(i)}, \qquad v_{\text{flat}} = \frac{d_{\text{actual}}}{t_{\text{flat}}}$$
 
-The published columns omit incline. Verify protocol grade independently or skip grade-dependent validation. Ramps may lack steady stages. Check units, stage duration, age representation and exclusions first. If unsuitable, report that result. ECG and laboratory instruments cannot validate optical Watch HR or treadmill packet timing.
+**Gating and limits:** Incline must be explicitly measured for at least 80% of moving time (or entered as a manual console average); RunLab **never silently substitutes 0% grade** when incline is missing. Minetti's equation was derived from steady slopes across trained runners and does not model treadmill belt compliance, handrail support, or rapid transient grade changes. Equivalent elevation gain sums positive vertical climb $\sum \max(0, \Delta d \cdot \sin(\arctan(i)))$ and is labeled Derived.
 
-Predefine a reference such as highest valid 30-second mean relative oxygen uptake, labeled VO₂peak unless maximal criteria are verified. Only use eligible submaximal data available at prediction time. Never feed observed peak HR into a model intended to run without it. Group all tests from each person together when splitting development and held-out sets. Freeze methods before evaluation. Report participant counts, exclusion rate, mean absolute error, signed bias and agreement limits with participant-level uncertainty. Inspect error by age and fitness where supported. Correlation alone cannot establish agreement. A teen subgroup with sparse data stays exploratory. Budget several weeks separately for access and analysis, with no guarantee of a usable model.
+## 3. Decoupled Indoor Race-Time Prediction (Riegel)
+
+Apple Fitness excludes indoor treadmill runs from Cardio Fitness, and Strava excludes indoor treadmill runs from Performance Predictions. RunLab estimates indoor race times (1 Mile, 5K, 10K, Half Marathon) using the empirical [Riegel (1981)](https://en.wikipedia.org/wiki/Peter_Riegel) power law:
+
+$$T_2 = T_1 \left(\frac{D_2}{D_1}\right)^{k}, \qquad k = 1.06\;\text{(1 Mi, 5K, 10K)}, \quad k = 1.08\;\text{(Half Marathon)}$$
+
+using conservative submaximal effort scaling (requiring sustained effort ≥ 12 min, ≥ 2 km, and ≥ 65% of assumed $\text{HR}_{\max}$, with speed adjustment capped at 10%) and widening optimistic/conservative uncertainty bands as extrapolation distance grows. The steeper half-marathon exponent reflects recreational-runner endurance decay reported by [Vickers & Vertosick (2016)](https://pubmed.ncbi.nlm.nih.gov/27570626/).
+
+**Architectural decoupling:** Race predictions **never consume estimated VO₂max**. Anchors come directly from the runner's best eligible measured/flat-equivalent indoor distance-time effort, preventing the ±5–12 mL/kg/min individual error of submaximal VO₂max extrapolation from contaminating race predictions. These predictions remain labeled **Experimental Estimate** and omit environmental/outdoor factors (wind, hills, pacing, drafting, and heat).
+
+## 4. Submaximal VO₂max Validation (Trinity College Dublin Dataset)
+
+### Dataset & Schema Inspection
+
+RunLab's VO₂max and lactate threshold models are benchmarked reproducibly using [`research/evaluate_dublin.py`](../research/evaluate_dublin.py) against the **Trinity College Dublin Human Performance Laboratory Graded Incremental Test Dataset** ([`doi:10.5281/zenodo.10841412`](https://doi.org/10.5281/zenodo.10841412), CC BY 4.0; Donne, Fleming, Campbell, Ward, Crampton, & Mahony, 2024; `data_v2.zip`, MD5 `f64cb1bf4d66129daed6c1954ea6ca9f`). Aggregate metrics are stored in [`research/dublin_benchmark_summary.json`](../research/dublin_benchmark_summary.json); raw archives stay strictly inside gitignored `research/cache/`.
+
+- **Total archive:** 835 graded incremental tests (`Cycling`: 285, `Running`: 284, `Rowing`: 212, `Kayak`: 54).
+- **Running protocol (Section 2.2 of dataset metadata):** Continuous graded incremental test to volitional exhaustion on a motorized Powerjog treadmill at **0% gradient**, 3-minute stages starting submaximally and increasing ≥ 1 km/h (most common step: +1.0 km/h, 1,722 transitions; +2.0 km/h, 232; +1.5 km/h, 58). Heart rate recorded continuously via Cosmed radio-telemetry. `VO2peak` reported as highest 10-consecutive-breath mean in the final minute.
+- **Workbook structure across all 284 running tests (`Sheet1`, `Sheet2`, `Sheet3`):**
+  - `Sheet1`: 16 standardized anthropometric/hematological metadata labels (`Name:`, `Gender:`, `Event:`, `Test:`, `Test Date:`, `DOB:`, `Height`, `Weight`, `BMI`, `Sum of skinfolds`, `Fat`, `LBM`, `Hb`, `Hct`, `RBC`, `WBC`). Normalized genders: 188 M, 96 F.
+  - `Sheet2`: 5 columns — `A` (`Actual Power` in 266 files / `Velocity` in 18 files — treadmill speed in **km/h**, 8.0–24.0 km/h active; row 1 is a 0 km/h resting stage), `B` (`HR`, 44–211 bpm), `C` (`VO2`, 2.5–85.8 mL/kg/min), `D` (`Bla`, capillary fingertip blood lactate in **mmol/L**, 0.4–20.0 mmol/L, median 1.3 mmol/L, sampled at minute 2 of each stage), `E` (`SR/Cadence`, 0 populated cells in running tests). Stage row counts range from 6 to 11 (mode: 9 rows = 1 rest + 8 active stages). Zero tests had non-monotonic active speeds.
+  - `Sheet3`: Derived lab summary indices including `VO2max`, `Hrmax`, and segmental-regression lactate threshold (`Load`/`Velocity @ Tlac`, `HR @ Tlac`, `%HRmax @ Tlac` median 93.2%, `Bla @ Tlac` median 2.4 mmol/L).
+- **Repeated subjects:** `Data_Summary.xlsx` leaves `name` blank; using de-identified `(DOB, stripped gender)` identifies **179** unique keys across 284 running tests (**46** repeated keys, up to 8 tests per key; `(DOB, gender, height)` yields 183 unique keys).
+
+### ACSM Energy Equation & Model Definitions
+
+For steady running above 8.04 km/h (≈ 134 m/min), the [ACSM running equation](https://pmc.ncbi.nlm.nih.gov/articles/PMC10747607/) estimates gross oxygen demand (mL/kg/min) with $v$ in m/min and $g$ as fractional grade:
+
+$$\dot{V}\text{O}_2 = 3.5 + 0.2v + 0.9vg$$
+
+At 0% incline (Dublin running protocol), $\dot{V}\text{O}_2 = 3.5 + \text{speed}_{\text{km/h}} \times 10/3$.
+
+All three evaluated models use speed, HR, and age only (no gas exchange, no observed peak HR):
+
+- **Model A (Primary — Multi-Stage ACSM + Tanaka HRmax):** Ordinary least-squares (OLS) regression of estimated stage $\dot{V}\text{O}_2$ on steady-stage HR, extrapolated to $\text{HR}_{\max} = 208 - 0.7 \times \text{age}$ ([Tanaka et al., 2001](https://pubmed.ncbi.nlm.nih.gov/11153730/)). Adapted from [PMID 22262016](https://pubmed.ncbi.nlm.nih.gov/22262016/).
+- **Model B (Comparison — Multi-Stage ACSM + Fox HRmax):** Identical OLS extrapolation to $\text{HR}_{\max} = 220 - \text{age}$.
+- **Model C (Comparison — Single-Stage ACSM + Swain et al., 1994):** Evaluates the highest eligible submaximal stage ($\le 0.85 \times \text{HR}_{\max,\text{Tanaka}}$) via $\%\dot{V}\text{O}_{2\max} = (\%\text{HR}_{\max} - 37.182) / 0.6463$, then $\dot{V}\text{O}_{2\max} = \text{stage\_VO}_2 / (\%\dot{V}\text{O}_{2\max} / 100)$.
+
+### Primary Adult Cohort & Exclusions (Model A)
+
+Eligibility gates: `speed > 8.04 km/h`, `HR ≥ 110 bpm`, `HR ≤ 0.85 × HRmax`, strictly increasing speeds, ≥ 3 eligible stages, HR span ≥ 20 bpm, positive OLS slope, adult age ≥ 18, and retrospective reference QC (`max stage VO2 ≤ 1.1 × ref` and `|Sheet3 VO2max − ref| ≤ 0.1`).
+
+- Total running tests: **284**
+- Excluded before eligibility gates: 7 invalid ref / < 3 valid stages, 1 missing/out-of-range age, 17 minors (`age < 18`), 1 corrupt reference (summary `6.50` vs. max stage `66.50` mL/kg/min) → **258 QC-valid adult tests**
+- Excluded by submaximal eligibility gates: 85 `< 3` eligible stages below 85% HRmax, 32 HR span `< 20` bpm, 0 non-monotonic, 0 non-positive slope
+- **Primary eligible cohort: `n = 141` adult tests** (mean age **29.2 yr**, range **18.5–44.0 yr**; mean reference $\dot{V}\text{O}_{2\text{peak}}$ **65.68 mL/kg/min**)
+
+### Model Comparison (Identical `n = 141` Eligible Adult Cohort)
+
+| Model | $n$ | Bias (mL/kg/min) | MAE | MAPE (%) | Median AE | RMSE | 95% Bland-Altman LoA | Within ±5 | Overest. | Pearson $r$ |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| **A: Multi-stage ACSM + Tanaka** (Primary) | 141 | **+1.47** | **5.33** | **8.20%** | **4.01** | **7.00** | **[−11.99, +14.92]** | **78/141 (55.3%)** | **63.1%** | 0.620 |
+| B: Multi-stage ACSM + Fox (common cohort) | 141 | +2.87 | 5.89 | 9.12% | 4.88 | 7.46 | [−10.67, +16.42] | 71/141 (50.4%) | 70.9% | 0.627 |
+| B: Multi-stage ACSM + Fox (own cohort) | 170 | +2.71 | 5.98 | 9.35% | 4.95 | 7.70 | [−11.47, +16.88] | 85/170 (50.0%) | 68.2% | 0.625 |
+| C: Single-stage ACSM + Swain (Tanaka) | 141 | +10.06 | 10.76 | 16.97% | 10.43 | 12.33 | [−3.96, +24.07] | 26/141 (18.4%) | 90.8% | 0.613 |
+
+**Why Tanaka beats Fox here (compensating error):** Across 266 adult running tests with measured $\text{HR}_{\max}$ (ages 18.3–45.7 yr, mean 29.9 yr), Fox actually has smaller $\text{HR}_{\max}$ bias (`+0.62 bpm`, MAE `6.29`, SD `7.62`) than Tanaka (`−2.40 bpm`, MAE `6.03`, SD `7.01`). However, because the ACSM running equation overestimates gross oxygen cost in well-trained runners with superior running economy, Tanaka's slightly lower predicted $\text{HR}_{\max}$ partially cancels that economy offset. Model C (single-stage Swain) compounds single-stage economy error directly into the denominator and massively overestimates (+10.06 mL/kg/min, 90.8% overestimated).
+
+### Subject-Grouped Validation (Model A)
+
+Grouping repeated tests by de-identified `(DOB, gender)` (and identically by `(DOB, gender, height)`) yields **100 unique proxy subjects** (23 with repeated tests, max 6 tests per subject in the eligible set):
+
+- Subject-level bias: **+1.26 mL/kg/min**, MAE: **5.10 mL/kg/min**, MAPE: **7.93%**, RMSE: **6.66**, SD: **6.57**, 95% LoA: **[−11.62, +14.15]**, within ±5: **59/100 (59.0%)**, $r = 0.611$.
+- Mean within-subject error SD across the 23 repeated subjects: **3.23 mL/kg/min**. Test-level and subject-level results agree closely.
+
+### Sensitivity Ablations (Model A, One-Factor-at-a-Time)
+
+| Parameter | Setting | $n$ | Bias | MAE | MAPE (%) | RMSE | 95% LoA | Within ±5 | $r$ |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| HR span (bpm) | 10 | 173 | +1.52 | 5.51 | 8.54% | 7.24 | [−12.38, +15.43] | 55.5% | 0.620 |
+| HR span (bpm) | **20** | **141** | **+1.47** | **5.33** | **8.20%** | **7.00** | **[−11.99, +14.92]** | **55.3%** | **0.620** |
+| HR span (bpm) | 25 | 114 | +1.81 | 5.33 | 8.25% | 7.01 | [−11.52, +15.15] | 56.1% | 0.608 |
+| Min stages | **3** | **141** | **+1.47** | **5.33** | **8.20%** | **7.00** | **[−11.99, +14.92]** | **55.3%** | **0.620** |
+| Min stages | 4 | 87 | +2.89 | 5.34 | 8.39% | 6.98 | [−9.64, +15.42] | 55.2% | 0.619 |
+| HR ceiling | 0.80 | 65 | +3.86 | 6.32 | 9.78% | 7.90 | [−9.76, +17.47] | 44.6% | 0.642 |
+| HR ceiling | **0.85** | **141** | **+1.47** | **5.33** | **8.20%** | **7.00** | **[−11.99, +14.92]** | **55.3%** | **0.620** |
+| HR ceiling | 0.90 | 213 | +0.18 | 5.58 | 8.68% | 7.01 | [−13.59, +13.95] | 51.6% | 0.649 |
+
+### Age-Band and Fitness-Tertile Stratification (Model A)
+
+| Stratum | $n$ | Mean Ref | Bias | MAE | MAPE (%) | 95% LoA | Within ±5 | Overest. | $r$ |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| Age 18–29 | 85 | 66.65 | +1.66 | 5.62 | 8.35% | [−12.45, +15.76] | 52.9% | 67.1% | 0.557 |
+| Age 30–44 | 56 | 64.22 | +1.18 | 4.90 | 7.97% | [−11.33, +13.68] | 58.9% | 57.1% | 0.709 |
+| Age 45+ | **0** | — | — | — | — | — | — | — | — |
+| `< 18` *(excluded; exploratory)* | 10 (of 17) | 66.08 | −0.08 | **8.82** | **13.45%** | **[−21.59, +21.43]** | **30.0%** | 50.0% | **−0.651** |
+| Fitness T1 (`< 61.5`) | 47 | 57.52 | **+3.68** | 5.07 | 8.99% | [−7.20, +14.55] | 55.3% | 76.6% | 0.244 |
+| Fitness T2 (`61.5 to < 68.4`) | 47 | 64.81 | +2.06 | 4.41 | 6.85% | [−8.45, +12.58] | 68.1% | 66.0% | 0.271 |
+| Fitness T3 (`≥ 68.4`) | 47 | 74.73 | **−1.34** | 6.52 | 8.77% | [−17.79, +15.10] | 42.6% | 46.8% | 0.056 |
+
+The `< 18` subgroup (17 running tests total; 10 passing submaximal gates if the adult gate is removed) shows dramatically worse agreement (MAE `8.82 mL/kg/min`, 95% LoA `±21.5`, negative $r = -0.651$), directly justifying RunLab's mandatory **Teen Exploratory** flag whenever `age < 18`. Across fitness tertiles, Model A exhibits classic bias inversion: overestimating lower-fitness adults (`+3.68`) and slightly underestimating elite runners (`−1.34`).
+
+## 5. Experimental Lactate Threshold Evaluation
+
+Because Dublin `Sheet2` column `D` (`Bla`) contains stage-by-stage capillary blood lactate (mmol/L), two **zero-lactate HR-only estimators** (inputs: treadmill speed + HR only) were tested across all **281** running tests with ≥ 5 strictly increasing active stages (3 excluded; adult-only `n = 263` gave nearly identical results, see JSON):
+
+- **Lab references:**
+  - **OBLA 4.0 mmol/L** (`n = 275`): linearly interpolated first upward crossing of 4.0 mmol/L.
+  - **Modified Dmax** (`n = 281`, [Bishop et al., 1998](https://pubmed.ncbi.nlm.nih.gov/9710868/)): 3rd-order polynomial fit of `Bla(speed)`, chord from the stage preceding the first ≥ 0.4 mmol/L rise to the final stage.
+  - **Lab `Tlac`** (`n = 277` valid after QC): Trinity College Dublin's own `Sheet3` segmental regression breakpoint ([Raleigh et al., 2018](https://pubmed.ncbi.nlm.nih.gov/29541332/); 1 speed outlier `159.0 km/h` and 2 HR outliers outside 80–220 bpm excluded).
+- **HR-only estimators:**
+  - **HR-Speed Deflection Point (HRDP, interior knots):** continuous piecewise 2-segment OLS hinge regression $\text{HR}(s) = a + b_1 s + (b_2 - b_1)\max(0, s - c)$ over interior observed stage speeds, requiring $b_1 > 0$ and downward deflection $b_2 < b_1$. Detected in **256/281 (91.1%)** tests (25 showed no downward deflection).
+  - **85% Tanaka HRmax speed proxy:** linearly interpolated speed at `0.85 × (208 − 0.7 × age)`. Detected in **279/281 (99.3%)** tests.
+
+| Estimator vs. Reference | $n$ | Speed Bias (km/h) | Speed MAE (km/h) | Speed 95% LoA | Speed $r$ | HR Bias (bpm) | HR MAE (bpm) |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| HRDP (knots) vs. OBLA 4.0 | 251 | −2.23 | 2.28 | [−5.25, +0.79] | 0.824 | −12.3 | 13.5 |
+| HRDP (knots) vs. Modified Dmax | 256 | −1.56 | 1.76 | [−4.61, +1.49] | 0.820 | −8.7 | 10.7 |
+| HRDP (knots) vs. Lab `Tlac` | 254 | −1.23 | 1.58 | [−4.31, +1.86] | 0.815 | −6.3 | 9.4 |
+| 85% Tanaka vs. OBLA 4.0 | 273 | −3.47 | 3.47 | [−5.66, −1.29] | 0.877 | −23.4 | 24.1 |
+| 85% Tanaka vs. Modified Dmax | 279 | −2.79 | 2.79 | [−4.94, −0.63] | 0.882 | −19.7 | 20.0 |
+| 85% Tanaka vs. Lab `Tlac` | 275 | −2.48 | 2.49 | [−4.67, −0.29] | 0.879 | −17.4 | 17.4 |
+
+A 101-point continuous grid search sensitivity check for HRDP produced virtually identical accuracy (e.g., vs. OBLA 4.0: bias `−2.21 km/h`, MAE `2.25 km/h`, `r = 0.812`).
+
+**Scientific verdict — EXPERIMENTAL ONLY:** Although both HR-only estimators correlate strongly with lactate threshold speed across athletes of differing fitness ($r = 0.80\text{–}0.88$), that correlation reflects shared aerobic pace scaling rather than accurate individual threshold detection. HRDP systematically underestimates OBLA 4.0 by **~2.2 km/h (~12 bpm)**, modified Dmax by **~1.6 km/h (~9 bpm)**, and lab `Tlac` by **~1.2 km/h (~6 bpm)**, and fails to detect a downward deflection in **~9%** of tests. Because trained runners in this cohort reach `Tlac` at a median **93.2%** of observed $\text{HR}_{\max}$, the naive 85% Tanaka proxy underestimates OBLA 4.0 by **~3.5 km/h (~23 bpm)**. RunLab displays HRDP strictly as an **Experimental Estimate** and never uses it for training zones or coaching advice.
+
+## 6. Numerical Parity & Limitations
+
+- **Cross-language numerical parity:** [`Packages/RunLabCore/Tests/RunLabCoreTests/Fixtures/dublin_math_parity_vectors.json`](../Packages/RunLabCore/Tests/RunLabCoreTests/Fixtures/dublin_math_parity_vectors.json) supplies 10 strictly synthetic VO₂ stage-list vectors and 3 strictly synthetic HR-speed deflection vectors with Python-computed reference outputs so `RunLabCoreTests` verifies `< 1e-6` agreement between Swift and Python.
+- **Key limitations:**
+  1. **Sensor mismatch:** Dublin used Cosmed radio-telemetry HR and calibrated laboratory treadmills. Consumer optical wrist HR (Apple Watch SE) and home treadmill belt speed under load introduce additional error not captured here.
+  2. **Zero-incline reference only:** All Dublin running tests ran at 0% incline. The ACSM grade term (`0.9vg`) and Minetti flat-equivalent model are not externally validated against gas exchange inside this benchmark.
+  3. **Cohort generalizability:** Dublin participants are predominantly well-trained young adults (primary cohort mean $\dot{V}\text{O}_{2\text{peak}} = 65.7$ mL/kg/min, age 18.5–44.0 yr). Zero adults aged 45+ are represented, and the `< 18` subgroup is sparse ($n = 10$ eligible) with poor agreement.
+  4. **Individual error spread:** Even for Model A, 95% Bland-Altman LoA span **26.9 mL/kg/min** (`[−11.99, +14.92]`) and **44.7%** of estimates miss by more than ±5 mL/kg/min. Small group bias (`+1.47`) can conceal large individual errors; treat single-run estimates with caution.
+  5. **Retrospective QC:** One corrupt Dublin reference record (`6.5` vs. `66.5`) was excluded retrospectively; production software cannot inspect lab references.
+  6. **No maximal exercise prompts:** RunLab never asks runners (especially minors) to perform maximal tests and keeps all experimental estimates out of HealthKit.
+
+## 7. Optional Future Validation
+
+[PhysioNet Málaga v1.0.0](https://physionet.org/content/treadmill-exercise-cardioresp/1.0.0/) (992 graded treadmill tests in 857 participants aged 10–63) remains a potential broader-age follow-up if credentialed access, incline verification, and DUA requirements (GCP training, research-only use) are completed. No PhysioNet data have been downloaded or bundled.

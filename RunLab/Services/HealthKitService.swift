@@ -1,0 +1,520 @@
+#if canImport(HealthKit)
+import Foundation
+import HealthKit
+import RunLabCore
+
+/// Strictly read-only Apple HealthKit client for RunLab.
+/// Requests zero write permissions (`toShare: nil`) and never logs health values.
+public actor HealthKitService: HealthKitServiceProtocol {
+    private let healthStore: HKHealthStore
+    private var observerQuery: HKObserverQuery?
+
+    public init(healthStore: HKHealthStore = HKHealthStore()) {
+        self.healthStore = healthStore
+    }
+
+    public nonisolated var isHealthDataAvailable: Bool {
+        HKHealthStore.isHealthDataAvailable()
+    }
+
+    private static var readObjectTypes: Set<HKObjectType> {
+        var types: Set<HKObjectType> = [HKWorkoutType.workoutType()]
+
+        let quantityIdentifiers: [HKQuantityTypeIdentifier] = [
+            .heartRate,
+            .distanceWalkingRunning,
+            .stepCount,
+            .runningSpeed,
+            .runningStrideLength,
+            .runningGroundContactTime,
+            .runningVerticalOscillation,
+            .vo2Max
+        ]
+        for identifier in quantityIdentifiers {
+            types.insert(HKQuantityType(identifier))
+        }
+
+        types.insert(HKCharacteristicType(.dateOfBirth))
+        return types
+    }
+
+    public func requestReadAuthorization() async throws -> HealthAuthorizationState {
+        guard isHealthDataAvailable else {
+            return .notAvailableOnDevice
+        }
+
+        do {
+            try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, any Error>) in
+                healthStore.requestAuthorization(toShare: nil, read: Self.readObjectTypes) { _, error in
+                    if let error {
+                        continuation.resume(throwing: error)
+                    } else {
+                        continuation.resume()
+                    }
+                }
+            }
+            return .requested
+        } catch {
+            return .failed
+        }
+    }
+
+    public func fetchWorkoutDelta(anchorData: Data?) async throws -> HealthSyncDelta {
+        guard isHealthDataAvailable else {
+            return HealthSyncDelta()
+        }
+
+        let initialAnchor = Self.unarchiveAnchor(from: anchorData)
+        let runningPredicate = HKQuery.predicateForWorkouts(with: .running)
+        let anchorBatch = try await executeAnchoredWorkoutQuery(
+            predicate: runningPredicate,
+            anchor: initialAnchor
+        )
+
+        let syncedAt = Date()
+        var workoutRecords: [HealthKitWorkoutRecord] = []
+        workoutRecords.reserveCapacity(anchorBatch.addedWorkouts.count)
+
+        for workout in anchorBatch.addedWorkouts {
+            let classification = Self.classifyIndoor(workout)
+            if classification == .confirmedOutdoor {
+                continue
+            }
+            let record = await buildWorkoutRecord(
+                from: workout,
+                classification: classification,
+                syncedAt: syncedAt
+            )
+            workoutRecords.append(record)
+        }
+
+        let vo2Samples: [OutdoorVO2MaxSample]
+        do {
+            vo2Samples = try await fetchOutdoorVO2Max(limit: 20)
+        } catch {
+            vo2Samples = []
+        }
+
+        let detectedAgeYears = readAgeYearsSafely(referenceDate: syncedAt)
+        let archivedAnchor = anchorBatch.newAnchor.flatMap(Self.archiveAnchor)
+
+        return HealthSyncDelta(
+            addedOrUpdatedWorkouts: workoutRecords,
+            deletedWorkoutIDs: anchorBatch.deletedWorkoutIDs,
+            outdoorVO2MaxSamples: vo2Samples,
+            detectedAgeYears: detectedAgeYears,
+            newAnchorData: archivedAnchor,
+            syncedAt: syncedAt
+        )
+    }
+
+    public func refreshSamples(forWorkoutIDs workoutIDs: [UUID]) async throws -> [HealthKitWorkoutRecord] {
+        guard isHealthDataAvailable, !workoutIDs.isEmpty else {
+            return []
+        }
+
+        let predicate = HKQuery.predicateForObjects(with: Set(workoutIDs))
+        let workouts = try await executeWorkoutSampleQuery(predicate: predicate)
+        let syncedAt = Date()
+
+        var records: [HealthKitWorkoutRecord] = []
+        records.reserveCapacity(workouts.count)
+
+        for workout in workouts where workout.workoutActivityType == .running {
+            let classification = Self.classifyIndoor(workout)
+            if classification == .confirmedOutdoor {
+                continue
+            }
+            let record = await buildWorkoutRecord(
+                from: workout,
+                classification: classification,
+                syncedAt: syncedAt
+            )
+            records.append(record)
+        }
+
+        return records
+    }
+
+    public func fetchOutdoorVO2Max(limit: Int) async throws -> [OutdoorVO2MaxSample] {
+        guard isHealthDataAvailable, limit > 0 else {
+            return []
+        }
+
+        let vo2Type = HKQuantityType(.vo2Max)
+        let vo2Unit = HKUnit.literUnit(with: .milli)
+            .unitDivided(by: HKUnit.gramUnit(with: .kilo).unitMultiplied(by: .minute()))
+        let sortDescriptor = NSSortDescriptor(key: HKSampleSortIdentifierEndDate, ascending: false)
+
+        let rawSamples = try await executeQuantitySampleQuery(
+            quantityType: vo2Type,
+            predicate: nil,
+            limit: limit,
+            sortDescriptors: [sortDescriptor]
+        )
+
+        return rawSamples.compactMap { sample in
+            let value = sample.quantity.doubleValue(for: vo2Unit)
+            guard value.isFinite, value > 0 else { return nil }
+            return OutdoorVO2MaxSample(
+                id: sample.uuid,
+                date: sample.endDate,
+                vo2MaxMLKgMin: value,
+                sourceName: sample.sourceRevision.source.name
+            )
+        }
+    }
+
+    public func startObservingWorkouts(onChange: @escaping @Sendable () -> Void) async {
+        guard isHealthDataAvailable else { return }
+        stopActiveObserverQuery()
+
+        let workoutType = HKWorkoutType.workoutType()
+        let predicate = HKQuery.predicateForWorkouts(with: .running)
+        let query = HKObserverQuery(
+            sampleType: workoutType,
+            predicate: predicate
+        ) { _, completionHandler, error in
+            if error == nil {
+                onChange()
+            }
+            completionHandler()
+        }
+
+        observerQuery = query
+        healthStore.execute(query)
+    }
+
+    public func stopObservingWorkouts() async {
+        stopActiveObserverQuery()
+    }
+
+    private func stopActiveObserverQuery() {
+        guard let existingQuery = observerQuery else { return }
+        observerQuery = nil
+        healthStore.stop(existingQuery)
+    }
+
+    // MARK: - Workout Hydration
+
+    private func buildWorkoutRecord(
+        from workout: HKWorkout,
+        classification: IndoorClassification,
+        syncedAt: Date
+    ) async -> HealthKitWorkoutRecord {
+        let source = Self.sourceMetadata(
+            from: workout.sourceRevision,
+            device: workout.device
+        )
+        let pauseIntervals = Self.extractPauseIntervals(from: workout)
+        let workoutWindow = TimeIntervalWindow(start: workout.startDate, end: workout.endDate)
+        let associatedPredicate = HKQuery.predicateForObjects(from: workout)
+
+        let hrUnit = HKUnit.count().unitDivided(by: .minute())
+        let speedUnit = HKUnit.meter().unitDivided(by: .second())
+        let gctUnit = HKUnit.secondUnit(with: .milli)
+
+        let rawHR = (try? await fetchHeartRateSamples(predicate: associatedPredicate, unit: hrUnit)) ?? []
+        let dedupedHR = SourceDeduplicator.deduplicateHeartRateSamples(rawHR)
+
+        let rawDistance = (try? await fetchIntervalSamples(
+            typeIdentifier: .distanceWalkingRunning,
+            predicate: associatedPredicate,
+            unit: .meter()
+        )) ?? []
+        let distanceSelection = SourceDeduplicator.selectSingleSourceSamples(
+            rawDistance,
+            preferredSource: source,
+            workoutWindow: workoutWindow
+        )
+
+        var rawSteps = (try? await fetchIntervalSamples(
+            typeIdentifier: .stepCount,
+            predicate: associatedPredicate,
+            unit: .count()
+        )) ?? []
+        if rawSteps.isEmpty {
+            let fallbackPredicate = HKQuery.predicateForSamples(
+                withStart: workout.startDate,
+                end: workout.endDate,
+                options: []
+            )
+            rawSteps = (try? await fetchIntervalSamples(
+                typeIdentifier: .stepCount,
+                predicate: fallbackPredicate,
+                unit: .count()
+            )) ?? []
+        }
+        let stepSelection = SourceDeduplicator.selectSingleSourceSamples(
+            rawSteps,
+            preferredSource: source,
+            workoutWindow: workoutWindow
+        )
+
+        let rawStride = (try? await fetchIntervalSamples(
+            typeIdentifier: .runningStrideLength,
+            predicate: associatedPredicate,
+            unit: .meter()
+        )) ?? []
+        let strideSelection = SourceDeduplicator.selectSingleSourceSamples(
+            rawStride,
+            preferredSource: source,
+            workoutWindow: workoutWindow
+        )
+
+        let rawSpeed = (try? await fetchIntervalSamples(
+            typeIdentifier: .runningSpeed,
+            predicate: associatedPredicate,
+            unit: speedUnit
+        )) ?? []
+        let speedSelection = SourceDeduplicator.selectSingleSourceSamples(
+            rawSpeed,
+            preferredSource: source,
+            workoutWindow: workoutWindow
+        )
+
+        let rawGCT = (try? await fetchIntervalSamples(
+            typeIdentifier: .runningGroundContactTime,
+            predicate: associatedPredicate,
+            unit: gctUnit
+        )) ?? []
+        let gctSelection = SourceDeduplicator.selectSingleSourceSamples(
+            rawGCT,
+            preferredSource: source,
+            workoutWindow: workoutWindow
+        )
+
+        let distanceType = HKQuantityType(.distanceWalkingRunning)
+        let statsDistance = workout.statistics(for: distanceType)?.sumQuantity()?.doubleValue(for: .meter())
+        let watchTotalDistanceMeters: Double?
+        if let statsDistance, statsDistance.isFinite, statsDistance > 0 {
+            watchTotalDistanceMeters = statsDistance
+        } else {
+            watchTotalDistanceMeters = nil
+        }
+
+        return HealthKitWorkoutRecord(
+            id: workout.uuid,
+            startDate: workout.startDate,
+            endDate: workout.endDate,
+            activeDurationSeconds: workout.duration,
+            indoorClassification: classification,
+            source: source,
+            pauseIntervals: pauseIntervals,
+            watchTotalDistanceMeters: watchTotalDistanceMeters,
+            watchDistanceSamples: distanceSelection.selectedSamples,
+            heartRateSamples: dedupedHR,
+            stepCountSamples: stepSelection.selectedSamples,
+            watchStrideLengthSamples: strideSelection.selectedSamples,
+            watchRunningSpeedSamples: speedSelection.selectedSamples,
+            watchGroundContactTimeSamples: gctSelection.selectedSamples,
+            lastSyncedAt: syncedAt
+        )
+    }
+
+    private func fetchHeartRateSamples(
+        predicate: NSPredicate,
+        unit: HKUnit
+    ) async throws -> [HeartRateSample] {
+        let samples = try await executeQuantitySampleQuery(
+            quantityType: HKQuantityType(.heartRate),
+            predicate: predicate,
+            limit: HKObjectQueryNoLimit,
+            sortDescriptors: [NSSortDescriptor(key: HKSampleSortIdentifierStartDate, ascending: true)]
+        )
+        return samples.map { sample in
+            HeartRateSample(
+                timestamp: sample.startDate,
+                bpm: sample.quantity.doubleValue(for: unit),
+                source: Self.sourceMetadata(from: sample.sourceRevision, device: sample.device)
+            )
+        }
+    }
+
+    private func fetchIntervalSamples(
+        typeIdentifier: HKQuantityTypeIdentifier,
+        predicate: NSPredicate,
+        unit: HKUnit
+    ) async throws -> [QuantityIntervalSample] {
+        let samples = try await executeQuantitySampleQuery(
+            quantityType: HKQuantityType(typeIdentifier),
+            predicate: predicate,
+            limit: HKObjectQueryNoLimit,
+            sortDescriptors: [NSSortDescriptor(key: HKSampleSortIdentifierStartDate, ascending: true)]
+        )
+        return samples.map { sample in
+            QuantityIntervalSample(
+                start: sample.startDate,
+                end: sample.endDate,
+                value: sample.quantity.doubleValue(for: unit),
+                source: Self.sourceMetadata(from: sample.sourceRevision, device: sample.device)
+            )
+        }
+    }
+
+    // MARK: - Query Continuations
+
+    private struct AnchoredWorkoutBatch: Sendable {
+        let addedWorkouts: [HKWorkout]
+        let deletedWorkoutIDs: [UUID]
+        let newAnchor: HKQueryAnchor?
+    }
+
+    private func executeAnchoredWorkoutQuery(
+        predicate: NSPredicate?,
+        anchor: HKQueryAnchor?
+    ) async throws -> AnchoredWorkoutBatch {
+        try await withCheckedThrowingContinuation { continuation in
+            let query = HKAnchoredObjectQuery(
+                type: HKWorkoutType.workoutType(),
+                predicate: predicate,
+                anchor: anchor,
+                limit: HKObjectQueryNoLimit
+            ) { _, addedSamples, deletedObjects, newAnchor, error in
+                if let error {
+                    continuation.resume(throwing: error)
+                    return
+                }
+                let addedWorkouts = (addedSamples ?? []).compactMap { $0 as? HKWorkout }
+                let deletedIDs = (deletedObjects ?? []).map(\.uuid)
+                continuation.resume(
+                    returning: AnchoredWorkoutBatch(
+                        addedWorkouts: addedWorkouts,
+                        deletedWorkoutIDs: deletedIDs,
+                        newAnchor: newAnchor
+                    )
+                )
+            }
+            healthStore.execute(query)
+        }
+    }
+
+    private func executeWorkoutSampleQuery(predicate: NSPredicate?) async throws -> [HKWorkout] {
+        try await withCheckedThrowingContinuation { continuation in
+            let query = HKSampleQuery(
+                sampleType: HKWorkoutType.workoutType(),
+                predicate: predicate,
+                limit: HKObjectQueryNoLimit,
+                sortDescriptors: [NSSortDescriptor(key: HKSampleSortIdentifierStartDate, ascending: false)]
+            ) { _, samples, error in
+                if let error {
+                    continuation.resume(throwing: error)
+                    return
+                }
+                continuation.resume(returning: (samples ?? []).compactMap { $0 as? HKWorkout })
+            }
+            healthStore.execute(query)
+        }
+    }
+
+    private func executeQuantitySampleQuery(
+        quantityType: HKQuantityType,
+        predicate: NSPredicate?,
+        limit: Int,
+        sortDescriptors: [NSSortDescriptor]?
+    ) async throws -> [HKQuantitySample] {
+        try await withCheckedThrowingContinuation { continuation in
+            let query = HKSampleQuery(
+                sampleType: quantityType,
+                predicate: predicate,
+                limit: limit,
+                sortDescriptors: sortDescriptors
+            ) { _, samples, error in
+                if let error {
+                    continuation.resume(throwing: error)
+                    return
+                }
+                continuation.resume(returning: (samples ?? []).compactMap { $0 as? HKQuantitySample })
+            }
+            healthStore.execute(query)
+        }
+    }
+
+    // MARK: - Metadata & Anchor Helpers
+
+    private func readAgeYearsSafely(referenceDate: Date) -> Int? {
+        do {
+            let components = try healthStore.dateOfBirthComponents()
+            guard components.year != nil,
+                  let birthDate = Calendar.current.date(from: components) else {
+                return nil
+            }
+            let age = Calendar.current.dateComponents([.year], from: birthDate, to: referenceDate).year
+            guard let age, age >= 0, age <= 120 else { return nil }
+            return age
+        } catch {
+            return nil
+        }
+    }
+
+    private static func classifyIndoor(_ workout: HKWorkout) -> IndoorClassification {
+        guard let isIndoor = workout.metadata?[HKMetadataKeyIndoorWorkout] as? Bool else {
+            return .ambiguousNeedsReview
+        }
+        return isIndoor ? .confirmedIndoor : .confirmedOutdoor
+    }
+
+    private static func extractPauseIntervals(from workout: HKWorkout) -> [TimeIntervalWindow] {
+        guard let events = workout.workoutEvents, !events.isEmpty else {
+            return []
+        }
+
+        let sortedEvents = events.sorted { $0.dateInterval.start < $1.dateInterval.start }
+        var pauses: [TimeIntervalWindow] = []
+        var activePauseStart: Date?
+
+        for event in sortedEvents {
+            switch event.type {
+            case .pause:
+                if activePauseStart == nil {
+                    activePauseStart = event.dateInterval.start
+                }
+            case .resume:
+                if let pauseStart = activePauseStart {
+                    let pauseEnd = max(pauseStart, event.dateInterval.start)
+                    if pauseEnd > pauseStart {
+                        pauses.append(TimeIntervalWindow(start: pauseStart, end: pauseEnd))
+                    }
+                    activePauseStart = nil
+                }
+            default:
+                continue
+            }
+        }
+
+        if let trailingPauseStart = activePauseStart, workout.endDate > trailingPauseStart {
+            pauses.append(TimeIntervalWindow(start: trailingPauseStart, end: workout.endDate))
+        }
+
+        return pauses
+    }
+
+    private static func sourceMetadata(
+        from sourceRevision: HKSourceRevision,
+        device: HKDevice?
+    ) -> SampleSourceMetadata {
+        let model = device?.model
+        let productType = sourceRevision.productType ?? ""
+        let isWatch =
+            (model?.localizedCaseInsensitiveContains("watch") == true) ||
+            productType.localizedCaseInsensitiveContains("watch") ||
+            (device?.name?.localizedCaseInsensitiveContains("watch") == true)
+
+        return SampleSourceMetadata(
+            sourceName: sourceRevision.source.name,
+            bundleIdentifier: sourceRevision.source.bundleIdentifier,
+            deviceModel: model,
+            isWatch: isWatch
+        )
+    }
+
+    private static func archiveAnchor(_ anchor: HKQueryAnchor) -> Data? {
+        try? NSKeyedArchiver.archivedData(withRootObject: anchor, requiringSecureCoding: true)
+    }
+
+    private static func unarchiveAnchor(from data: Data?) -> HKQueryAnchor? {
+        guard let data else { return nil }
+        return try? NSKeyedUnarchiver.unarchivedObject(ofClass: HKQueryAnchor.self, from: data)
+    }
+}
+#endif

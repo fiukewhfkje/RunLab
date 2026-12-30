@@ -1,0 +1,621 @@
+{
+  "schema_version": "1.0.0",
+  "provenance": "STRICTLY synthetic/constructed mathematical verification vectors (zero raw participant data).",
+  "parity_tolerance": 1e-06,
+  "formulas": {
+    "acsm_running_vo2_ml_kg_min": "3.5 + 0.2 * (speed_kmh * 1000 / 60) + 0.9 * (speed_kmh * 1000 / 60) * (incline_percent / 100)",
+    "tanaka_hrmax_bpm": "208.0 - 0.7 * age_years",
+    "hrdp_hinge_model": "HR(s) = intercept + slope1 * s + (slope2 - slope1) * max(0, s - c), searching c over interior observed stage speeds, requiring slope1 > 0 and slope2 < slope1",
+    "hrdp_deflection_confidence": "clamp((sse_single - sse_piecewise) / sse_single, 0, 1)"
+  },
+  "vo2_vectors": [
+    {
+      "id": "vo2_adult_3stage_flat",
+      "description": "Adult (30y), 3 flat 0% stages, clean linear HR-speed relationship.",
+      "age_years": 30.0,
+      "assumed_max_hr_bpm": 187.0,
+      "hr_ceiling_fraction": 0.85,
+      "min_hr_span_bpm": 20.0,
+      "min_stages": 3,
+      "is_teen_exploratory": false,
+      "stages": [
+        {
+          "speed_kmh": 9.0,
+          "incline_percent": 0.0,
+          "mean_hr_bpm": 128.0,
+          "duration_seconds": 180.0,
+          "expected_stage_vo2_ml_kg_min": 33.5
+        },
+        {
+          "speed_kmh": 11.0,
+          "incline_percent": 0.0,
+          "mean_hr_bpm": 142.0,
+          "duration_seconds": 180.0,
+          "expected_stage_vo2_ml_kg_min": 40.1666666667
+        },
+        {
+          "speed_kmh": 13.0,
+          "incline_percent": 0.0,
+          "mean_hr_bpm": 156.0,
+          "duration_seconds": 180.0,
+          "expected_stage_vo2_ml_kg_min": 46.8333333333
+        }
+      ],
+      "eligible_stage_count": 3,
+      "expected_status": "available",
+      "expected_rejection_reason": null,
+      "heart_rate_span_bpm": 28.0,
+      "slope": 0.4761904762,
+      "intercept": -27.4523809524,
+      "r_squared": 1.0,
+      "vo2_estimate": 61.5952380952
+    },
+    {
+      "id": "vo2_adult_4stage_incline_1pct",
+      "description": "Adult (25y), 4 stages at 1% incline (tests ACSM grade term 0.9*v*g).",
+      "age_years": 25.0,
+      "assumed_max_hr_bpm": 190.5,
+      "hr_ceiling_fraction": 0.85,
+      "min_hr_span_bpm": 20.0,
+      "min_stages": 3,
+      "is_teen_exploratory": false,
+      "stages": [
+        {
+          "speed_kmh": 8.5,
+          "incline_percent": 1.0,
+          "mean_hr_bpm": 122.0,
+          "duration_seconds": 180.0,
+          "expected_stage_vo2_ml_kg_min": 33.1083333333
+        },
+        {
+          "speed_kmh": 10.0,
+          "incline_percent": 1.0,
+          "mean_hr_bpm": 134.0,
+          "duration_seconds": 180.0,
+          "expected_stage_vo2_ml_kg_min": 38.3333333333
+        },
+        {
+          "speed_kmh": 11.5,
+          "incline_percent": 1.0,
+          "mean_hr_bpm": 146.0,
+          "duration_seconds": 180.0,
+          "expected_stage_vo2_ml_kg_min": 43.5583333333
+        },
+        {
+          "speed_kmh": 13.0,
+          "incline_percent": 1.0,
+          "mean_hr_bpm": 158.0,
+          "duration_seconds": 180.0,
+          "expected_stage_vo2_ml_kg_min": 48.7833333333
+        }
+      ],
+      "eligible_stage_count": 4,
+      "expected_status": "available",
+      "expected_rejection_reason": null,
+      "heart_rate_span_bpm": 36.0,
+      "slope": 0.4354166667,
+      "intercept": -20.0125,
+      "r_squared": 1.0,
+      "vo2_estimate": 62.934375
+    },
+    {
+      "id": "vo2_adult_mixed_grades_5stage",
+      "description": "Adult (42y), 5 stages with varying grades (0%, 1%, 2%, 2.5%, 3%).",
+      "age_years": 42.0,
+      "assumed_max_hr_bpm": 178.6,
+      "hr_ceiling_fraction": 0.85,
+      "min_hr_span_bpm": 20.0,
+      "min_stages": 3,
+      "is_teen_exploratory": false,
+      "stages": [
+        {
+          "speed_kmh": 8.5,
+          "incline_percent": 0.0,
+          "mean_hr_bpm": 115.0,
+          "duration_seconds": 180.0,
+          "expected_stage_vo2_ml_kg_min": 31.8333333333
+        },
+        {
+          "speed_kmh": 9.5,
+          "incline_percent": 1.0,
+          "mean_hr_bpm": 124.0,
+          "duration_seconds": 180.0,
+          "expected_stage_vo2_ml_kg_min": 36.5916666667
+        },
+        {
+          "speed_kmh": 10.5,
+          "incline_percent": 2.0,
+          "mean_hr_bpm": 135.0,
+          "duration_seconds": 180.0,
+          "expected_stage_vo2_ml_kg_min": 41.65
+        },
+        {
+          "speed_kmh": 11.0,
+          "incline_percent": 2.5,
+          "mean_hr_bpm": 142.0,
+          "duration_seconds": 180.0,
+          "expected_stage_vo2_ml_kg_min": 44.2916666667
+        },
+        {
+          "speed_kmh": 11.5,
+          "incline_percent": 3.0,
+          "mean_hr_bpm": 149.0,
+          "duration_seconds": 180.0,
+          "expected_stage_vo2_ml_kg_min": 47.0083333333
+        }
+      ],
+      "eligible_stage_count": 5,
+      "expected_status": "available",
+      "expected_rejection_reason": null,
+      "heart_rate_span_bpm": 34.0,
+      "slope": 0.4446827525,
+      "intercept": -18.8678060769,
+      "r_squared": 0.9954477392,
+      "vo2_estimate": 60.5525335121
+    },
+    {
+      "id": "vo2_older_adult_ceiling_truncation",
+      "description": "Adult (55y), Tanaka HRmax=169.5, 85% ceiling=144.075 truncates 4th stage at 150 bpm.",
+      "age_years": 55.0,
+      "assumed_max_hr_bpm": 169.5,
+      "hr_ceiling_fraction": 0.85,
+      "min_hr_span_bpm": 20.0,
+      "min_stages": 3,
+      "is_teen_exploratory": false,
+      "stages": [
+        {
+          "speed_kmh": 8.5,
+          "incline_percent": 0.0,
+          "mean_hr_bpm": 112.0,
+          "duration_seconds": 180.0,
+          "expected_stage_vo2_ml_kg_min": 31.8333333333
+        },
+        {
+          "speed_kmh": 9.5,
+          "incline_percent": 0.0,
+          "mean_hr_bpm": 124.0,
+          "duration_seconds": 180.0,
+          "expected_stage_vo2_ml_kg_min": 35.1666666667
+        },
+        {
+          "speed_kmh": 10.5,
+          "incline_percent": 0.0,
+          "mean_hr_bpm": 137.0,
+          "duration_seconds": 180.0,
+          "expected_stage_vo2_ml_kg_min": 38.5
+        },
+        {
+          "speed_kmh": 12.0,
+          "incline_percent": 0.0,
+          "mean_hr_bpm": 150.0,
+          "duration_seconds": 180.0,
+          "expected_stage_vo2_ml_kg_min": 43.5
+        }
+      ],
+      "eligible_stage_count": 3,
+      "expected_status": "available",
+      "expected_rejection_reason": null,
+      "heart_rate_span_bpm": 25.0,
+      "slope": 0.2665245203,
+      "intercept": 2.0287846482,
+      "r_squared": 0.999466951,
+      "vo2_estimate": 47.2046908316
+    },
+    {
+      "id": "vo2_teen_16_exploratory",
+      "description": "Minor (16y), valid submax progression flagged as teen exploratory.",
+      "age_years": 16.0,
+      "assumed_max_hr_bpm": 196.8,
+      "hr_ceiling_fraction": 0.85,
+      "min_hr_span_bpm": 20.0,
+      "min_stages": 3,
+      "is_teen_exploratory": true,
+      "stages": [
+        {
+          "speed_kmh": 9.0,
+          "incline_percent": 0.0,
+          "mean_hr_bpm": 126.0,
+          "duration_seconds": 180.0,
+          "expected_stage_vo2_ml_kg_min": 33.5
+        },
+        {
+          "speed_kmh": 10.5,
+          "incline_percent": 0.0,
+          "mean_hr_bpm": 138.0,
+          "duration_seconds": 180.0,
+          "expected_stage_vo2_ml_kg_min": 38.5
+        },
+        {
+          "speed_kmh": 12.0,
+          "incline_percent": 0.0,
+          "mean_hr_bpm": 150.0,
+          "duration_seconds": 180.0,
+          "expected_stage_vo2_ml_kg_min": 43.5
+        },
+        {
+          "speed_kmh": 13.5,
+          "incline_percent": 0.0,
+          "mean_hr_bpm": 162.0,
+          "duration_seconds": 180.0,
+          "expected_stage_vo2_ml_kg_min": 48.5
+        }
+      ],
+      "eligible_stage_count": 4,
+      "expected_status": "available",
+      "expected_rejection_reason": null,
+      "heart_rate_span_bpm": 36.0,
+      "slope": 0.4166666667,
+      "intercept": -19.0,
+      "r_squared": 1.0,
+      "vo2_estimate": 63.0
+    },
+    {
+      "id": "vo2_adult_noisy_4stage",
+      "description": "Adult (35y), 4 stages with realistic mild HR jitter (r^2 < 1.0).",
+      "age_years": 35.0,
+      "assumed_max_hr_bpm": 183.5,
+      "hr_ceiling_fraction": 0.85,
+      "min_hr_span_bpm": 20.0,
+      "min_stages": 3,
+      "is_teen_exploratory": false,
+      "stages": [
+        {
+          "speed_kmh": 9.0,
+          "incline_percent": 0.5,
+          "mean_hr_bpm": 124.0,
+          "duration_seconds": 180.0,
+          "expected_stage_vo2_ml_kg_min": 34.175
+        },
+        {
+          "speed_kmh": 10.5,
+          "incline_percent": 0.5,
+          "mean_hr_bpm": 136.5,
+          "duration_seconds": 180.0,
+          "expected_stage_vo2_ml_kg_min": 39.2875
+        },
+        {
+          "speed_kmh": 12.0,
+          "incline_percent": 0.5,
+          "mean_hr_bpm": 144.0,
+          "duration_seconds": 180.0,
+          "expected_stage_vo2_ml_kg_min": 44.4
+        },
+        {
+          "speed_kmh": 13.5,
+          "incline_percent": 0.5,
+          "mean_hr_bpm": 154.5,
+          "duration_seconds": 180.0,
+          "expected_stage_vo2_ml_kg_min": 49.5125
+        }
+      ],
+      "eligible_stage_count": 4,
+      "expected_status": "available",
+      "expected_rejection_reason": null,
+      "heart_rate_span_bpm": 30.5,
+      "slope": 0.5120257967,
+      "intercept": -29.7118550835,
+      "r_squared": 0.9915022762,
+      "vo2_estimate": 64.2448786039
+    },
+    {
+      "id": "vo2_reject_insufficient_hr_span",
+      "description": "Adult (28y), 3 valid stages but HR span is 14 bpm (< 20 bpm minimum).",
+      "age_years": 28.0,
+      "assumed_max_hr_bpm": 188.4,
+      "hr_ceiling_fraction": 0.85,
+      "min_hr_span_bpm": 20.0,
+      "min_stages": 3,
+      "is_teen_exploratory": false,
+      "stages": [
+        {
+          "speed_kmh": 9.5,
+          "incline_percent": 0.0,
+          "mean_hr_bpm": 130.0,
+          "duration_seconds": 180.0,
+          "expected_stage_vo2_ml_kg_min": 35.1666666667
+        },
+        {
+          "speed_kmh": 10.5,
+          "incline_percent": 0.0,
+          "mean_hr_bpm": 137.0,
+          "duration_seconds": 180.0,
+          "expected_stage_vo2_ml_kg_min": 38.5
+        },
+        {
+          "speed_kmh": 11.5,
+          "incline_percent": 0.0,
+          "mean_hr_bpm": 144.0,
+          "duration_seconds": 180.0,
+          "expected_stage_vo2_ml_kg_min": 41.8333333333
+        }
+      ],
+      "eligible_stage_count": 3,
+      "expected_status": "insufficient_data",
+      "expected_rejection_reason": "hr_span_below_min",
+      "heart_rate_span_bpm": 14.0,
+      "slope": 0.4761904762,
+      "intercept": -26.7380952381,
+      "r_squared": 1.0,
+      "vo2_estimate": null
+    },
+    {
+      "id": "vo2_reject_insufficient_stages",
+      "description": "Adult (30y), only 2 stages below 85% ceiling (needs >= 3).",
+      "age_years": 30.0,
+      "assumed_max_hr_bpm": 187.0,
+      "hr_ceiling_fraction": 0.85,
+      "min_hr_span_bpm": 20.0,
+      "min_stages": 3,
+      "is_teen_exploratory": false,
+      "stages": [
+        {
+          "speed_kmh": 9.0,
+          "incline_percent": 0.0,
+          "mean_hr_bpm": 125.0,
+          "duration_seconds": 180.0,
+          "expected_stage_vo2_ml_kg_min": 33.5
+        },
+        {
+          "speed_kmh": 11.0,
+          "incline_percent": 0.0,
+          "mean_hr_bpm": 146.0,
+          "duration_seconds": 180.0,
+          "expected_stage_vo2_ml_kg_min": 40.1666666667
+        },
+        {
+          "speed_kmh": 13.0,
+          "incline_percent": 0.0,
+          "mean_hr_bpm": 165.0,
+          "duration_seconds": 180.0,
+          "expected_stage_vo2_ml_kg_min": 46.8333333333
+        }
+      ],
+      "eligible_stage_count": 2,
+      "expected_status": "insufficient_data",
+      "expected_rejection_reason": "insufficient_stages",
+      "heart_rate_span_bpm": 21.0,
+      "slope": null,
+      "intercept": null,
+      "r_squared": null,
+      "vo2_estimate": null
+    },
+    {
+      "id": "vo2_reject_negative_slope",
+      "description": "Adult (32y), decreasing HR with increasing workload yields negative slope.",
+      "age_years": 32.0,
+      "assumed_max_hr_bpm": 185.6,
+      "hr_ceiling_fraction": 0.85,
+      "min_hr_span_bpm": 20.0,
+      "min_stages": 3,
+      "is_teen_exploratory": false,
+      "stages": [
+        {
+          "speed_kmh": 9.0,
+          "incline_percent": 0.0,
+          "mean_hr_bpm": 150.0,
+          "duration_seconds": 180.0,
+          "expected_stage_vo2_ml_kg_min": 33.5
+        },
+        {
+          "speed_kmh": 10.5,
+          "incline_percent": 0.0,
+          "mean_hr_bpm": 138.0,
+          "duration_seconds": 180.0,
+          "expected_stage_vo2_ml_kg_min": 38.5
+        },
+        {
+          "speed_kmh": 12.0,
+          "incline_percent": 0.0,
+          "mean_hr_bpm": 125.0,
+          "duration_seconds": 180.0,
+          "expected_stage_vo2_ml_kg_min": 43.5
+        }
+      ],
+      "eligible_stage_count": 3,
+      "expected_status": "insufficient_data",
+      "expected_rejection_reason": "non_positive_slope",
+      "heart_rate_span_bpm": 25.0,
+      "slope": -0.3997867804,
+      "intercept": 93.5373134328,
+      "r_squared": 0.999466951,
+      "vo2_estimate": null
+    },
+    {
+      "id": "vo2_reject_walk_speed_filter",
+      "description": "Adult (29y), first stage is walking (7.5 km/h <= 8.04 km/h), leaving only 2 running stages.",
+      "age_years": 29.0,
+      "assumed_max_hr_bpm": 187.7,
+      "hr_ceiling_fraction": 0.85,
+      "min_hr_span_bpm": 20.0,
+      "min_stages": 3,
+      "is_teen_exploratory": false,
+      "stages": [
+        {
+          "speed_kmh": 7.5,
+          "incline_percent": 0.0,
+          "mean_hr_bpm": 118.0,
+          "duration_seconds": 180.0,
+          "expected_stage_vo2_ml_kg_min": 28.5
+        },
+        {
+          "speed_kmh": 9.5,
+          "incline_percent": 0.0,
+          "mean_hr_bpm": 132.0,
+          "duration_seconds": 180.0,
+          "expected_stage_vo2_ml_kg_min": 35.1666666667
+        },
+        {
+          "speed_kmh": 11.5,
+          "incline_percent": 0.0,
+          "mean_hr_bpm": 146.0,
+          "duration_seconds": 180.0,
+          "expected_stage_vo2_ml_kg_min": 41.8333333333
+        }
+      ],
+      "eligible_stage_count": 2,
+      "expected_status": "insufficient_data",
+      "expected_rejection_reason": "insufficient_stages",
+      "heart_rate_span_bpm": 14.0,
+      "slope": null,
+      "intercept": null,
+      "r_squared": null,
+      "vo2_estimate": null
+    }
+  ],
+  "lactate_deflection_vectors": [
+    {
+      "id": "lt_exact_hinge_deflection_8stage",
+      "description": "Exact noiseless downward hinge at 15.0 km/h (slope1=6.0, slope2=2.5 bpm/(km/h)).",
+      "method": "continuous_piecewise_2segment_ols_interior_knots",
+      "stages": [
+        {
+          "speed_kmh": 11.0,
+          "speed_mps": 3.0555555556,
+          "mean_hr_bpm": 140.0
+        },
+        {
+          "speed_kmh": 12.0,
+          "speed_mps": 3.3333333333,
+          "mean_hr_bpm": 146.0
+        },
+        {
+          "speed_kmh": 13.0,
+          "speed_mps": 3.6111111111,
+          "mean_hr_bpm": 152.0
+        },
+        {
+          "speed_kmh": 14.0,
+          "speed_mps": 3.8888888889,
+          "mean_hr_bpm": 158.0
+        },
+        {
+          "speed_kmh": 15.0,
+          "speed_mps": 4.1666666667,
+          "mean_hr_bpm": 164.0
+        },
+        {
+          "speed_kmh": 16.0,
+          "speed_mps": 4.4444444444,
+          "mean_hr_bpm": 166.5
+        },
+        {
+          "speed_kmh": 17.0,
+          "speed_mps": 4.7222222222,
+          "mean_hr_bpm": 169.0
+        },
+        {
+          "speed_kmh": 18.0,
+          "speed_mps": 5.0,
+          "mean_hr_bpm": 171.5
+        }
+      ],
+      "expected_status": "available",
+      "expected_rejection_reason": null,
+      "lt_speed_kmh": 15.0,
+      "lt_speed_mps": 4.1666666667,
+      "lt_hr_bpm": 164.0,
+      "slope1_bpm_per_kmh": 6.0,
+      "slope2_bpm_per_kmh": 2.5,
+      "sse_single": 32.0833333333,
+      "sse_piecewise": 0.0,
+      "deflection_confidence": 1.0
+    },
+    {
+      "id": "lt_noisy_hinge_deflection_7stage",
+      "description": "Realistic 7-stage incremental curve with mild HR noise and downward deflection near 14.0 km/h.",
+      "method": "continuous_piecewise_2segment_ols_interior_knots",
+      "stages": [
+        {
+          "speed_kmh": 10.0,
+          "speed_mps": 2.7777777778,
+          "mean_hr_bpm": 132.5
+        },
+        {
+          "speed_kmh": 11.0,
+          "speed_mps": 3.0555555556,
+          "mean_hr_bpm": 139.0
+        },
+        {
+          "speed_kmh": 12.0,
+          "speed_mps": 3.3333333333,
+          "mean_hr_bpm": 147.0
+        },
+        {
+          "speed_kmh": 13.0,
+          "speed_mps": 3.6111111111,
+          "mean_hr_bpm": 154.0
+        },
+        {
+          "speed_kmh": 14.0,
+          "speed_mps": 3.8888888889,
+          "mean_hr_bpm": 161.5
+        },
+        {
+          "speed_kmh": 15.0,
+          "speed_mps": 4.1666666667,
+          "mean_hr_bpm": 165.0
+        },
+        {
+          "speed_kmh": 16.0,
+          "speed_mps": 4.4444444444,
+          "mean_hr_bpm": 167.5
+        }
+      ],
+      "expected_status": "available",
+      "expected_rejection_reason": null,
+      "lt_speed_kmh": 14.0,
+      "lt_speed_mps": 3.8888888889,
+      "lt_hr_bpm": 161.5178571429,
+      "slope1_bpm_per_kmh": 7.3392857143,
+      "slope2_bpm_per_kmh": 3.0892857143,
+      "sse_single": 26.4196428571,
+      "sse_piecewise": 0.6160714286,
+      "deflection_confidence": 0.9766813113
+    },
+    {
+      "id": "lt_reject_no_downward_deflection",
+      "description": "Strictly linear/upward-curving 6-stage HR response; no downward deflection exists.",
+      "method": "continuous_piecewise_2segment_ols_interior_knots",
+      "stages": [
+        {
+          "speed_kmh": 10.0,
+          "speed_mps": 2.7777777778,
+          "mean_hr_bpm": 130.0
+        },
+        {
+          "speed_kmh": 11.0,
+          "speed_mps": 3.0555555556,
+          "mean_hr_bpm": 136.0
+        },
+        {
+          "speed_kmh": 12.0,
+          "speed_mps": 3.3333333333,
+          "mean_hr_bpm": 142.0
+        },
+        {
+          "speed_kmh": 13.0,
+          "speed_mps": 3.6111111111,
+          "mean_hr_bpm": 149.0
+        },
+        {
+          "speed_kmh": 14.0,
+          "speed_mps": 3.8888888889,
+          "mean_hr_bpm": 157.0
+        },
+        {
+          "speed_kmh": 15.0,
+          "speed_mps": 4.1666666667,
+          "mean_hr_bpm": 166.0
+        }
+      ],
+      "expected_status": "insufficient_data",
+      "expected_rejection_reason": "no_downward_deflection",
+      "lt_speed_kmh": null,
+      "lt_speed_mps": null,
+      "lt_hr_bpm": null,
+      "slope1_bpm_per_kmh": null,
+      "slope2_bpm_per_kmh": null,
+      "deflection_confidence": null
+    }
+  ]
+}

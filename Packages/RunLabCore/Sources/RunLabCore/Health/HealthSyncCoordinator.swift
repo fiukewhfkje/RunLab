@@ -1,0 +1,443 @@
+import Foundation
+
+public struct HealthReconciliationNotice: Sendable, Equatable, Identifiable {
+    public enum Kind: String, Sendable, Equatable {
+        case workoutAdded
+        case workoutUpdated
+        case workoutDeletedSessionRemoved
+        case workoutDeletedTreadmillPreserved
+        case ambiguousIndoorNeedsReview
+        case outdoorWorkoutSkipped
+    }
+
+    public let id: UUID
+    public let kind: Kind
+    public let sessionID: UUID?
+    public let workoutID: UUID?
+    public let message: String
+
+    public init(
+        id: UUID = UUID(),
+        kind: Kind,
+        sessionID: UUID? = nil,
+        workoutID: UUID? = nil,
+        message: String
+    ) {
+        self.id = id
+        self.kind = kind
+        self.sessionID = sessionID
+        self.workoutID = workoutID
+        self.message = message
+    }
+}
+
+public struct HealthReconciliationResult: Sendable, Equatable {
+    public let sessions: [MatchedRunSession]
+    public let addedSessionIDs: [UUID]
+    public let updatedSessionIDs: [UUID]
+    public let deletedSessionIDs: [UUID]
+    public let unlinkedSessionIDs: [UUID]
+    public let ambiguousWorkoutIDs: [UUID]
+    public let workoutIDsNeedingSampleRefresh: [UUID]
+    public let notices: [HealthReconciliationNotice]
+    public let newAnchorData: Data?
+
+    public init(
+        sessions: [MatchedRunSession],
+        addedSessionIDs: [UUID] = [],
+        updatedSessionIDs: [UUID] = [],
+        deletedSessionIDs: [UUID] = [],
+        unlinkedSessionIDs: [UUID] = [],
+        ambiguousWorkoutIDs: [UUID] = [],
+        workoutIDsNeedingSampleRefresh: [UUID] = [],
+        notices: [HealthReconciliationNotice] = [],
+        newAnchorData: Data? = nil
+    ) {
+        self.sessions = sessions
+        self.addedSessionIDs = addedSessionIDs
+        self.updatedSessionIDs = updatedSessionIDs
+        self.deletedSessionIDs = deletedSessionIDs
+        self.unlinkedSessionIDs = unlinkedSessionIDs
+        self.ambiguousWorkoutIDs = ambiguousWorkoutIDs
+        self.workoutIDsNeedingSampleRefresh = workoutIDsNeedingSampleRefresh
+        self.notices = notices
+        self.newAnchorData = newAnchorData
+    }
+}
+
+public struct HealthSyncExecutionSummary: Sendable, Equatable {
+    public let reconciliation: HealthReconciliationResult
+    public let refreshedWorkoutCount: Int
+    public let mergedVO2MaxCount: Int
+    public let detectedAgeYears: Int?
+    public let syncedAt: Date
+
+    public init(
+        reconciliation: HealthReconciliationResult,
+        refreshedWorkoutCount: Int,
+        mergedVO2MaxCount: Int,
+        detectedAgeYears: Int?,
+        syncedAt: Date
+    ) {
+        self.reconciliation = reconciliation
+        self.refreshedWorkoutCount = refreshedWorkoutCount
+        self.mergedVO2MaxCount = mergedVO2MaxCount
+        self.detectedAgeYears = detectedAgeYears
+        self.syncedAt = syncedAt
+    }
+}
+
+public enum HealthSyncCoordinator: Sendable {
+    public static let delayedSampleLookbackSeconds: TimeInterval = 72 * 3600
+    public static let minimumHeartRateCoverageRatio: Double = 0.50
+    public static let heartRateCoverageHalfWindowSeconds: TimeInterval = 15
+
+    /// Computes the fraction of active workout duration covered by at least one valid HR sample
+    /// within ±`heartRateCoverageHalfWindowSeconds`.
+    public static func heartRateCoverageRatio(for workout: HealthKitWorkoutRecord) -> Double {
+        let dedupedHR = SourceDeduplicator.deduplicateHeartRateSamples(workout.heartRateSamples)
+        guard !dedupedHR.isEmpty else { return 0 }
+
+        let activeWindows = SourceDeduplicator.subtractWindows(
+            from: [workout.window],
+            removing: workout.pauseIntervals
+        )
+        let denominator = activeWindows.isEmpty
+            ? max(workout.activeDurationSeconds, workout.window.duration)
+            : activeWindows.reduce(0.0) { $0 + $1.duration }
+
+        guard denominator > 0 else { return 1 }
+
+        let targetWindows = activeWindows.isEmpty ? [workout.window] : activeWindows
+        let rawCoverage = dedupedHR.map { sample in
+            TimeIntervalWindow(
+                start: sample.timestamp.addingTimeInterval(-heartRateCoverageHalfWindowSeconds),
+                end: sample.timestamp.addingTimeInterval(heartRateCoverageHalfWindowSeconds)
+            )
+        }
+        let mergedCoverage = SourceDeduplicator.mergedWindows(rawCoverage)
+
+        var coveredSeconds: TimeInterval = 0
+        for target in targetWindows {
+            for span in mergedCoverage {
+                coveredSeconds += target.overlapDuration(with: span)
+            }
+        }
+
+        return min(1.0, max(0.0, coveredSeconds / denominator))
+    }
+
+    /// Returns true if a workout finished within the last 72h, has no HR samples, or has low HR coverage.
+    public static func needsSampleRefresh(
+        _ workout: HealthKitWorkoutRecord,
+        now: Date = Date()
+    ) -> Bool {
+        if now.timeIntervalSince(workout.endDate) <= delayedSampleLookbackSeconds {
+            return true
+        }
+        if workout.heartRateSamples.isEmpty {
+            return true
+        }
+        if heartRateCoverageRatio(for: workout) < minimumHeartRateCoverageRatio {
+            return true
+        }
+        return false
+    }
+
+    /// Pure reconciliation of an incoming `HealthSyncDelta` against existing local sessions.
+    ///
+    /// Guarantees:
+    /// - Demo sessions (`isDemo == true`) are never merged with, updated by, or deleted by real HealthKit deltas.
+    /// - Duplicate HealthKit UUIDs update the workout in place while preserving linked treadmill data, match metadata, title, and notes.
+    /// - Deleting a Watch-only session removes it; deleting a matched workout preserves the treadmill session and clears match metadata.
+    /// - Ambiguous indoor workouts remain visible and flagged for user review.
+    public static func reconcile(
+        existingSessions: [MatchedRunSession],
+        delta: HealthSyncDelta,
+        now: Date = Date()
+    ) -> HealthReconciliationResult {
+        var sessions = existingSessions
+        var addedSessionIDs: [UUID] = []
+        var updatedSessionIDs: [UUID] = []
+        var deletedSessionIDs: [UUID] = []
+        var unlinkedSessionIDs: [UUID] = []
+        var notices: [HealthReconciliationNotice] = []
+
+        var realSessionIndexByWorkoutID: [UUID: Int] = [:]
+        for (index, session) in sessions.enumerated() where !session.isDemo {
+            if let workoutID = session.healthKitWorkout?.id {
+                realSessionIndexByWorkoutID[workoutID] = index
+            }
+        }
+
+        // 1. Upsert incoming workouts (never touching demo sessions).
+        for incomingWorkout in delta.addedOrUpdatedWorkouts {
+            if incomingWorkout.indoorClassification == .confirmedOutdoor {
+                notices.append(
+                    HealthReconciliationNotice(
+                        kind: .outdoorWorkoutSkipped,
+                        workoutID: incomingWorkout.id,
+                        message: "Skipped outdoor running workout."
+                    )
+                )
+                continue
+            }
+
+            if let existingIndex = realSessionIndexByWorkoutID[incomingWorkout.id] {
+                var updated = sessions[existingIndex]
+                updated.healthKitWorkout = incomingWorkout
+                updated.updatedAt = now
+                sessions[existingIndex] = updated
+
+                if !updatedSessionIDs.contains(updated.id) {
+                    updatedSessionIDs.append(updated.id)
+                }
+                notices.append(
+                    HealthReconciliationNotice(
+                        kind: .workoutUpdated,
+                        sessionID: updated.id,
+                        workoutID: incomingWorkout.id,
+                        message: "Updated Apple Health workout data while preserving session details."
+                    )
+                )
+                if incomingWorkout.indoorClassification == .ambiguousNeedsReview {
+                    notices.append(
+                        HealthReconciliationNotice(
+                            kind: .ambiguousIndoorNeedsReview,
+                            sessionID: updated.id,
+                            workoutID: incomingWorkout.id,
+                            message: "Workout is missing indoor/outdoor metadata in HealthKit. Review and classify."
+                        )
+                    )
+                }
+            } else {
+                let defaultTitle = incomingWorkout.indoorClassification == .ambiguousNeedsReview
+                    ? "Run (Needs Indoor Review)"
+                    : "Indoor Run"
+                let newSession = MatchedRunSession(
+                    title: defaultTitle,
+                    healthKitWorkout: incomingWorkout,
+                    treadmillSession: nil,
+                    matchMetadata: nil,
+                    isDemo: false,
+                    createdAt: now,
+                    updatedAt: now
+                )
+                let newIndex = sessions.count
+                sessions.append(newSession)
+                realSessionIndexByWorkoutID[incomingWorkout.id] = newIndex
+                addedSessionIDs.append(newSession.id)
+
+                notices.append(
+                    HealthReconciliationNotice(
+                        kind: .workoutAdded,
+                        sessionID: newSession.id,
+                        workoutID: incomingWorkout.id,
+                        message: "Imported new running workout from Apple Health."
+                    )
+                )
+                if incomingWorkout.indoorClassification == .ambiguousNeedsReview {
+                    notices.append(
+                        HealthReconciliationNotice(
+                            kind: .ambiguousIndoorNeedsReview,
+                            sessionID: newSession.id,
+                            workoutID: incomingWorkout.id,
+                            message: "Workout is missing indoor/outdoor metadata in HealthKit. Review and classify."
+                        )
+                    )
+                }
+            }
+        }
+
+        // 2. Reconcile deletions (preserve treadmill/manual sessions; remove Watch-only sessions; never touch demo).
+        let deletedIDSet = Set(delta.deletedWorkoutIDs)
+        if !deletedIDSet.isEmpty {
+            var retainedSessions: [MatchedRunSession] = []
+            retainedSessions.reserveCapacity(sessions.count)
+
+            for var session in sessions {
+                guard !session.isDemo,
+                      let workoutID = session.healthKitWorkout?.id,
+                      deletedIDSet.contains(workoutID) else {
+                    retainedSessions.append(session)
+                    continue
+                }
+
+                if session.treadmillSession != nil {
+                    session.healthKitWorkout = nil
+                    session.matchMetadata = nil
+                    session.updatedAt = now
+                    retainedSessions.append(session)
+
+                    if !unlinkedSessionIDs.contains(session.id) {
+                        unlinkedSessionIDs.append(session.id)
+                    }
+                    if !updatedSessionIDs.contains(session.id) {
+                        updatedSessionIDs.append(session.id)
+                    }
+                    notices.append(
+                        HealthReconciliationNotice(
+                            kind: .workoutDeletedTreadmillPreserved,
+                            sessionID: session.id,
+                            workoutID: workoutID,
+                            message: "Apple Health workout was deleted; preserved treadmill session \"\(session.title)\" and cleared the match link."
+                        )
+                    )
+                } else {
+                    deletedSessionIDs.append(session.id)
+                    notices.append(
+                        HealthReconciliationNotice(
+                            kind: .workoutDeletedSessionRemoved,
+                            sessionID: session.id,
+                            workoutID: workoutID,
+                            message: "Removed Watch-only session \"\(session.title)\" because its Apple Health workout was deleted."
+                        )
+                    )
+                }
+            }
+
+            sessions = retainedSessions
+        }
+
+        // 3. Collect ambiguous workouts and delayed-sample refresh candidates across all real sessions.
+        var ambiguousWorkoutIDs: [UUID] = []
+        var workoutIDsNeedingSampleRefresh: [UUID] = []
+        var seenRefreshIDs: Set<UUID> = []
+
+        for session in sessions where !session.isDemo {
+            guard let workout = session.healthKitWorkout else { continue }
+            if workout.indoorClassification == .ambiguousNeedsReview {
+                ambiguousWorkoutIDs.append(workout.id)
+            }
+            if needsSampleRefresh(workout, now: now), seenRefreshIDs.insert(workout.id).inserted {
+                workoutIDsNeedingSampleRefresh.append(workout.id)
+            }
+        }
+
+        return HealthReconciliationResult(
+            sessions: sessions,
+            addedSessionIDs: addedSessionIDs,
+            updatedSessionIDs: updatedSessionIDs,
+            deletedSessionIDs: deletedSessionIDs,
+            unlinkedSessionIDs: unlinkedSessionIDs,
+            ambiguousWorkoutIDs: ambiguousWorkoutIDs,
+            workoutIDsNeedingSampleRefresh: workoutIDsNeedingSampleRefresh,
+            notices: notices,
+            newAnchorData: delta.newAnchorData
+        )
+    }
+
+    /// Executes an anchored HealthKit sync, optionally refreshes delayed samples for known/recent
+    /// workouts, persists all local session updates, and commits the new anchor only after local writes succeed.
+    public static func performSync(
+        healthService: any HealthKitServiceProtocol,
+        store: any SessionStoreProtocol,
+        forceFullRefresh: Bool = false,
+        now: Date = Date()
+    ) async throws -> HealthSyncExecutionSummary {
+        let anchor = forceFullRefresh ? nil : try await store.loadHealthKitAnchor()
+        let delta = try await healthService.fetchWorkoutDelta(anchorData: anchor)
+        let existingSessions = try await store.loadAllSessions()
+
+        var reconciliation = reconcile(existingSessions: existingSessions, delta: delta, now: now)
+        var addedIDs = reconciliation.addedSessionIDs
+        var updatedIDs = reconciliation.updatedSessionIDs
+        let deletedIDs = reconciliation.deletedSessionIDs
+        let unlinkedIDs = reconciliation.unlinkedSessionIDs
+        var notices = reconciliation.notices
+
+        var refreshedWorkoutCount = 0
+        let refreshTargetIDs = reconciliation.workoutIDsNeedingSampleRefresh
+        if !refreshTargetIDs.isEmpty {
+            let refreshedWorkouts: [HealthKitWorkoutRecord]
+            do {
+                refreshedWorkouts = try await healthService.refreshSamples(forWorkoutIDs: refreshTargetIDs)
+            } catch {
+                refreshedWorkouts = []
+            }
+
+            if !refreshedWorkouts.isEmpty {
+                refreshedWorkoutCount = refreshedWorkouts.count
+                let refreshDelta = HealthSyncDelta(
+                    addedOrUpdatedWorkouts: refreshedWorkouts,
+                    deletedWorkoutIDs: [],
+                    newAnchorData: delta.newAnchorData,
+                    syncedAt: now
+                )
+                let secondPass = reconcile(
+                    existingSessions: reconciliation.sessions,
+                    delta: refreshDelta,
+                    now: now
+                )
+                for id in secondPass.addedSessionIDs where !addedIDs.contains(id) {
+                    addedIDs.append(id)
+                }
+                for id in secondPass.updatedSessionIDs where !updatedIDs.contains(id) {
+                    updatedIDs.append(id)
+                }
+                notices.append(contentsOf: secondPass.notices)
+                reconciliation = HealthReconciliationResult(
+                    sessions: secondPass.sessions,
+                    addedSessionIDs: addedIDs,
+                    updatedSessionIDs: updatedIDs,
+                    deletedSessionIDs: deletedIDs,
+                    unlinkedSessionIDs: unlinkedIDs,
+                    ambiguousWorkoutIDs: secondPass.ambiguousWorkoutIDs,
+                    workoutIDsNeedingSampleRefresh: secondPass.workoutIDsNeedingSampleRefresh,
+                    notices: notices,
+                    newAnchorData: delta.newAnchorData
+                )
+            }
+        }
+
+        // Persist session deletions and updates BEFORE committing the new anchor.
+        for deletedID in reconciliation.deletedSessionIDs {
+            try await store.deleteSession(id: deletedID)
+        }
+
+        let dirtySessionIDs = Set(reconciliation.addedSessionIDs)
+            .union(reconciliation.updatedSessionIDs)
+            .union(reconciliation.unlinkedSessionIDs)
+        for session in reconciliation.sessions where dirtySessionIDs.contains(session.id) {
+            try await store.saveSession(session)
+        }
+
+        // Merge outdoor VO2max samples by UUID.
+        var mergedVO2Count = 0
+        if !delta.outdoorVO2MaxSamples.isEmpty {
+            let existingVO2 = try await store.loadOutdoorVO2Samples()
+            var byID: [UUID: OutdoorVO2MaxSample] = [:]
+            for sample in existingVO2 {
+                byID[sample.id] = sample
+            }
+            for sample in delta.outdoorVO2MaxSamples {
+                byID[sample.id] = sample
+            }
+            let merged = byID.values.sorted { $0.date > $1.date }
+            mergedVO2Count = merged.count
+            try await store.saveOutdoorVO2Samples(merged)
+        }
+
+        // Populate detected age only if the user has not explicitly configured one.
+        if let detectedAge = delta.detectedAgeYears, detectedAge >= 10, detectedAge <= 95 {
+            var preferences = try await store.loadPreferences()
+            if preferences.profile.ageYears == nil {
+                preferences.profile.ageYears = detectedAge
+                try await store.savePreferences(preferences)
+            }
+        }
+
+        // Commit HealthKit anchor strictly after all local updates succeeded.
+        if let newAnchorData = delta.newAnchorData {
+            try await store.saveHealthKitAnchor(newAnchorData)
+        }
+
+        return HealthSyncExecutionSummary(
+            reconciliation: reconciliation,
+            refreshedWorkoutCount: refreshedWorkoutCount,
+            mergedVO2MaxCount: mergedVO2Count,
+            detectedAgeYears: delta.detectedAgeYears,
+            syncedAt: now
+        )
+    }
+}

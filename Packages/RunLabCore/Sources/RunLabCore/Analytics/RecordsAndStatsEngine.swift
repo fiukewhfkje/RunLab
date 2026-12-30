@@ -1,0 +1,124 @@
+import Foundation
+
+public enum RecordsAndStatsEngine: Sendable {
+    private static func bestWindow(_ group: [RunSpan], target: Double, byTime: Bool, flat: Bool) -> Double? {
+        var best: Double?
+        for steps in [group, Array(group.reversed())] {
+            var left = 0, size = 0.0, value = 0.0
+            func width(_ step: RunSpan) -> Double { byTime ? step.seconds : step.meters }
+            func contribution(_ step: RunSpan) -> Double {
+                if byTime { return step.meters }
+                if flat, let grade = step.grade { return step.seconds / FlatEquivalentPaceEngine.costRatio(inclinePercent: grade) }
+                return step.seconds
+            }
+            for i in steps.indices {
+                let step = steps[i]
+                if flat && step.grade == nil {
+                    left = i + 1
+                    size = 0
+                    value = 0
+                    continue
+                }
+                size += width(step)
+                value += contribution(step)
+                guard size >= target else { continue }
+                while left < i && size - width(steps[left]) >= target {
+                    size -= width(steps[left])
+                    value -= contribution(steps[left])
+                    left += 1
+                }
+                let fraction = (size - target) / width(steps[left])
+                let result = value - contribution(steps[left]) * fraction
+                if byTime { best = max(best ?? 0, result / target) }
+                else { best = min(best ?? .infinity, result) }
+            }
+        }
+        return best
+    }
+
+    public static func personalRecords(sessions: [MatchedRunSession], units: UnitPreference = .imperial) -> [PersonalRecord] {
+        var records: [PersonalRecordCategory: PersonalRecord] = [:]
+        for session in sessions {
+            let data = RunData(session)
+            let groups = data.groups()
+            for category in PersonalRecordCategory.allCases {
+                let value: Double?
+                let unit: String
+                var source: MeasurementProvenance = .derived
+                switch category {
+                case .longestDistance:
+                    value = session.primaryDistanceMeters?.value ?? data.distance
+                    source = session.primaryDistanceMeters?.provenance ?? .derived
+                    unit = "m"
+                case .greatestElevationGain:
+                    value = FlatEquivalentPaceEngine.evaluate(session: session).value?.equivalentElevationGainMeters
+                    unit = "m"
+                case .highestSpeed10Min:
+                    value = groups.compactMap { bestWindow($0, target: 600, byTime: true, flat: false) }.max()
+                    unit = "m/s"
+                default:
+                    let target = category == .fastestMile ? 1609.344 : category == .fastest10K ? 10000.0 : 5000.0
+                    let flat = category == .fastestFlatEquivalent5K
+                    if flat { source = .experimentalEstimate }
+                    value = groups.compactMap { bestWindow($0, target: target, byTime: false, flat: flat) }.min()
+                    unit = "s"
+                }
+                guard let value, value > 0, value.isFinite else { continue }
+                if let old = records[category], unit == "s" ? value >= old.value : value <= old.value { continue }
+                let formatted: String
+                switch category {
+                case .longestDistance: formatted = RunLabFormatting.formatDistance(meters: value, units: units)
+                case .greatestElevationGain: formatted = RunLabFormatting.formatElevation(meters: value, units: units)
+                case .highestSpeed10Min: formatted = RunLabFormatting.formatSpeed(metersPerSecond: value, units: units)
+                default: formatted = RunLabFormatting.formatDuration(seconds: value)
+                }
+                records[category] = .init(category: category, value: value, unitLabel: unit, formattedPrimary: formatted,
+                    sessionID: session.id, date: session.startDate, provenance: source)
+            }
+        }
+        return PersonalRecordCategory.allCases.compactMap { records[$0] }
+    }
+
+    public static func evaluate(sessions: [MatchedRunSession], units: UnitPreference = .imperial,
+                                referenceDate: Date = Date()) -> MetricAvailability<RunningStatsSummary> {
+        let stats = summarize(sessions: sessions, units: units, referenceDate: referenceDate)
+        guard stats.totalRuns > 0 else {
+            return .unavailable(reason: "No recorded runs in this period.", guidance: "Check the date and session history.",
+                                methodVersion: "running_stats_v1")
+        }
+        return .available(value: stats, provenance: .derived, quality: sessions.contains(where: \.isDemo) ? .syntheticDemo : .good,
+                          methodVersion: "running_stats_v1")
+    }
+
+    public static func summarize(sessions: [MatchedRunSession], units: UnitPreference = .imperial,
+                                 referenceDate: Date = Date(), calendar: Calendar = Calendar(identifier: .iso8601)) -> RunningStatsSummary {
+        var calendar = calendar
+        calendar.firstWeekday = 2
+        var weeks: [Date: WeeklyVolumeBucket] = [:]
+        var result = RunningStatsSummary()
+        var seen = Set<UUID>()
+        let runs = sessions.filter { $0.startDate <= referenceDate && seen.insert($0.id).inserted }
+        for run in runs {
+            guard let monday = calendar.dateInterval(of: .weekOfYear, for: run.startDate)?.start else { continue }
+            let distance = run.primaryDistanceMeters?.value ?? RunData(run).distance ?? 0
+            let gain = FlatEquivalentPaceEngine.evaluate(session: run).value?.equivalentElevationGainMeters ?? 0
+            guard distance.isFinite, run.activeDurationSeconds.isFinite else { continue }
+            result.totalRuns += 1
+            if run.isMatched { result.matchedRuns += 1 }
+            result.totalDistanceMeters += distance
+            result.totalEquivalentElevationGainMeters += gain
+            result.totalActiveDurationSeconds += run.activeDurationSeconds
+            let age = referenceDate.timeIntervalSince(run.startDate)
+            if age < 7 * 86400 { result.last7DaysDistanceMeters += distance }
+            if age < 30 * 86400 { result.last30DaysDistanceMeters += distance }
+            var bucket = weeks[monday] ?? .init(weekStart: monday, distanceMeters: 0, elevationGainMeters: 0, runCount: 0)
+            bucket.distanceMeters += distance
+            bucket.elevationGainMeters += gain
+            bucket.runCount += 1
+            weeks[monday] = bucket
+        }
+        result.weeklyBuckets = weeks.values.sorted { $0.weekStart < $1.weekStart }
+        result.personalRecords = personalRecords(sessions: runs, units: units)
+        return result
+    }
+}

@@ -7,15 +7,31 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		1527F68809888493A613E40D /* DemoModeBanner.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4252FC119B2ACF86E8711C73 /* DemoModeBanner.swift */; };
+		2477035C2CCC542BF91F98C3 /* HealthKitService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 706652DF5E62830384297F72 /* HealthKitService.swift */; };
+		2592AD69CFD5499792A2BDED /* RunLabTheme.swift in Sources */ = {isa = PBXBuildFile; fileRef = 58DD55392C567C9FFAFF838D /* RunLabTheme.swift */; };
+		407F94D25B5EBC73B24EBF1B /* ProvenanceBadge.swift in Sources */ = {isa = PBXBuildFile; fileRef = E7C5171F4779A61A4E88C8A2 /* ProvenanceBadge.swift */; };
+		9A38255E31E73FF60CC692EF /* StateBannerViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3CB074B2DA202CC1B3A6BBD1 /* StateBannerViews.swift */; };
+		A77A381E8D3132F4FF3996C1 /* FlatEquivalentDeltaBanner.swift in Sources */ = {isa = PBXBuildFile; fileRef = 70498717CD6F74C0C39E2CAC /* FlatEquivalentDeltaBanner.swift */; };
+		A8C4CDA86AAB39EDE5214510 /* MetricCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA62EA07878D3D42FACCC76D /* MetricCard.swift */; };
+		BCA3DC1942C04EABB6519FA1 /* FTMSTreadmillManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 288A290A5E3C3B08B355D92A /* FTMSTreadmillManager.swift */; };
 		BE1B7F48F2726B423CF5E03D /* RunLabCore in Frameworks */ = {isa = PBXBuildFile; productRef = 3E5E0230C1135048CAEB6EF0 /* RunLabCore */; };
 		FFC85CAD98D4BDF94AA6B614 /* RunLabApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = CF5E7CC3010895EEB6092B73 /* RunLabApp.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
+		288A290A5E3C3B08B355D92A /* FTMSTreadmillManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FTMSTreadmillManager.swift; sourceTree = "<group>"; };
 		2A475E6F8EA4C4B25F854BA8 /* RunLab.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = RunLab.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		3CB074B2DA202CC1B3A6BBD1 /* StateBannerViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StateBannerViews.swift; sourceTree = "<group>"; };
 		3D2A8E13BDEF5571E4AF00F4 /* RunLab.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = RunLab.entitlements; sourceTree = "<group>"; };
+		4252FC119B2ACF86E8711C73 /* DemoModeBanner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DemoModeBanner.swift; sourceTree = "<group>"; };
+		58DD55392C567C9FFAFF838D /* RunLabTheme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RunLabTheme.swift; sourceTree = "<group>"; };
+		70498717CD6F74C0C39E2CAC /* FlatEquivalentDeltaBanner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FlatEquivalentDeltaBanner.swift; sourceTree = "<group>"; };
+		706652DF5E62830384297F72 /* HealthKitService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HealthKitService.swift; sourceTree = "<group>"; };
+		AA62EA07878D3D42FACCC76D /* MetricCard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MetricCard.swift; sourceTree = "<group>"; };
 		C4D0E7E71FA8737DB86B7129 /* RunLabCore */ = {isa = PBXFileReference; lastKnownFileType = folder; name = RunLabCore; path = Packages/RunLabCore; sourceTree = SOURCE_ROOT; };
 		CF5E7CC3010895EEB6092B73 /* RunLabApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RunLabApp.swift; sourceTree = "<group>"; };
+		E7C5171F4779A61A4E88C8A2 /* ProvenanceBadge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProvenanceBadge.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -60,8 +76,40 @@
 			children = (
 				3D2A8E13BDEF5571E4AF00F4 /* RunLab.entitlements */,
 				CF5E7CC3010895EEB6092B73 /* RunLabApp.swift */,
+				B20464FDA95F55CC46D0D5D4 /* Components */,
+				9775CD18985DA313F8287892 /* Services */,
+				FD7EB353D9DDC32A34049815 /* Theme */,
 			);
 			path = RunLab;
+			sourceTree = "<group>";
+		};
+		9775CD18985DA313F8287892 /* Services */ = {
+			isa = PBXGroup;
+			children = (
+				288A290A5E3C3B08B355D92A /* FTMSTreadmillManager.swift */,
+				706652DF5E62830384297F72 /* HealthKitService.swift */,
+			);
+			path = Services;
+			sourceTree = "<group>";
+		};
+		B20464FDA95F55CC46D0D5D4 /* Components */ = {
+			isa = PBXGroup;
+			children = (
+				4252FC119B2ACF86E8711C73 /* DemoModeBanner.swift */,
+				70498717CD6F74C0C39E2CAC /* FlatEquivalentDeltaBanner.swift */,
+				AA62EA07878D3D42FACCC76D /* MetricCard.swift */,
+				E7C5171F4779A61A4E88C8A2 /* ProvenanceBadge.swift */,
+				3CB074B2DA202CC1B3A6BBD1 /* StateBannerViews.swift */,
+			);
+			path = Components;
+			sourceTree = "<group>";
+		};
+		FD7EB353D9DDC32A34049815 /* Theme */ = {
+			isa = PBXGroup;
+			children = (
+				58DD55392C567C9FFAFF838D /* RunLabTheme.swift */,
+			);
+			path = Theme;
 			sourceTree = "<group>";
 		};
 /* End PBXGroup section */
@@ -124,7 +172,15 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				1527F68809888493A613E40D /* DemoModeBanner.swift in Sources */,
+				BCA3DC1942C04EABB6519FA1 /* FTMSTreadmillManager.swift in Sources */,
+				A77A381E8D3132F4FF3996C1 /* FlatEquivalentDeltaBanner.swift in Sources */,
+				2477035C2CCC542BF91F98C3 /* HealthKitService.swift in Sources */,
+				A8C4CDA86AAB39EDE5214510 /* MetricCard.swift in Sources */,
+				407F94D25B5EBC73B24EBF1B /* ProvenanceBadge.swift in Sources */,
 				FFC85CAD98D4BDF94AA6B614 /* RunLabApp.swift in Sources */,
+				2592AD69CFD5499792A2BDED /* RunLabTheme.swift in Sources */,
+				9A38255E31E73FF60CC692EF /* StateBannerViews.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

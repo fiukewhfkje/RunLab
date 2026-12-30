@@ -1,0 +1,43 @@
+import Foundation
+
+public enum FlatEquivalentPaceEngine: Sendable {
+    public static func costRatio(inclinePercent: Double) -> Double {
+        let i = min(0.30, max(-0.15, inclinePercent / 100))
+        let cost = ((((155.4 * i - 30.4) * i - 43.3) * i + 46.3) * i + 19.5) * i + 3.6
+        return max(0.70, cost / 3.6)
+    }
+
+    public static func evaluate(session: MatchedRunSession) -> MetricAvailability<FlatEquivalentResult> {
+        var moving = 0.0, known = 0.0, distance = 0.0, flat = 0.0, climb = 0.0, sum = 0.0
+        var peak = -Double.infinity
+        func add(_ dt: Double, _ meters: Double, _ incline: Double?) {
+            moving += dt
+            guard let grade = incline, grade.isFinite else { return }
+            known += dt
+            distance += meters
+            flat += dt / costRatio(inclinePercent: grade)
+            climb += max(0, meters * sin(atan(grade / 100)))
+            sum += dt * grade
+            peak = max(peak, grade)
+        }
+        let manual = session.treadmillSession?.manualEntry
+        if let manual, session.activeDurationSeconds > 0, manual.totalDistanceMeters > 0 {
+            add(session.activeDurationSeconds, manual.totalDistanceMeters, manual.averageInclinePercent)
+        } else {
+            for step in RunData(session).spans where step.speed > 0.5 { add(step.seconds, step.meters, step.grade) }
+        }
+        guard known > 0, known >= 0.8 * moving, distance > 0, distance.isFinite, flat.isFinite, sum.isFinite else {
+            return .unavailable(reason: "Insufficient moving distance or incline coverage.",
+                guidance: "Include grade for at least 80% of moving time or supply a console average.",
+                methodVersion: MethodVersion.flatEquivalentMinetti)
+        }
+        let value = FlatEquivalentResult(actualDistanceMeters: distance, actualDurationSeconds: known,
+            estimatedFlatDurationSeconds: flat, timeDeltaSeconds: flat - known,
+            equivalentFlatSpeedMetersPerSecond: distance / flat, equivalentElevationGainMeters: climb,
+            averageInclinePercent: sum / known, peakInclinePercent: peak)
+        return .available(value: value, provenance: .experimentalEstimate,
+            quality: session.isDemo ? .syntheticDemo : known < moving ? .partial : .good,
+            methodVersion: MethodVersion.flatEquivalentMinetti,
+            note: manual != nil ? "Based on manual console totals." : "Includes only moving time with recorded grade.")
+    }
+}
