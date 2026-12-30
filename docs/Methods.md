@@ -161,4 +161,9 @@ A 101-point continuous grid search sensitivity check for HRDP produced virtually
 
 ## 7. Optional Future Validation
 
-[PhysioNet Málaga v1.0.0](https://physionet.org/content/treadmill-exercise-cardioresp/1.0.0/) (992 graded treadmill tests in 857 participants aged 10–63) remains a potential broader-age follow-up if credentialed access, incline verification, and DUA requirements (GCP training, research-only use) are completed. No PhysioNet data have been downloaded or bundled.
+See [`DatasetCatalogAndErrorFloor.md`](DatasetCatalogAndErrorFloor.md) for the full verified catalog of external datasets, published wearable/CPET benchmarks, and the Dublin oracle ablation quantifying the straight-line extrapolation bias.
+
+- **University of Málaga (PhysioNet v1.0.1, [`10.13026/7ezk-j442`](https://doi.org/10.13026/7ezk-j442)):** 992 graded treadmill tests across 857 participants (ages 10–63, including 737 adults / 847 adult tests). Unlike v1.0.0, v1.0.1 downloads publicly, **but** carries a license discrepancy between its bundled `LICENSE.txt` (CC BY-NC-SA 4.0) and PhysioNet's catalog page (Contributor Review Health Data License 1.5.0: research-only, human-subjects/HIPAA training, no raw redistribution, open-source arising code) and lacks an incline/grade column. Clarify licensing before redistributing data or derived models.
+- **Youth economy & steep incline checks:** McMurray et al. (2015, CC0, `N = 947`, ages 5–18, submaximal VO₂ only) and Brill & Kram (2020, CC BY 4.0 / CC0, `N = 10` male mountain runners, 0°–15° incline VO₂/HR) can test youth running-economy scaling and ACSM/Minetti grade math independently.
+
+No PhysioNet or external catalog data listed above have been downloaded or bundled into the repository.
