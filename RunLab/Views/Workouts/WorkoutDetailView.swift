@@ -43,7 +43,7 @@ struct WorkoutDetailView: View {
                                     showShareCard = true
                                 }
                             }
-                            Menu("Actions", systemImage: "ellipsis.circle") {
+                            Menu("Actions", systemImage: "ellipsis") {
                                 if hasAnalysis && run.activeDurationSeconds >= 60 {
                                     Button("Inspect Segment", systemImage: "slider.horizontal.3") {
                                         showSegmentInspector = true
@@ -94,6 +94,15 @@ struct WorkoutDetailView: View {
                     }
                 }
                 .presentationDetents([.large])
+            } else {
+                NavigationStack {
+                    ContentUnavailableView("Segment Unavailable", systemImage: "slider.horizontal.3")
+                        .toolbar {
+                            ToolbarItem(placement: .confirmationAction) {
+                                Button("Done") { showSegmentInspector = false }
+                            }
+                        }
+                }
             }
         }
         .sheet(isPresented: $manual) {
@@ -110,7 +119,14 @@ struct WorkoutDetailView: View {
             if let run, let analysis = appStore.analysis(for: run.id) {
                 RunShareCardSheet(session: run, analysis: analysis, units: units)
             } else {
-                ContentUnavailableView("Summary Unavailable", systemImage: "photo")
+                NavigationStack {
+                    ContentUnavailableView("Summary Unavailable", systemImage: "photo")
+                        .toolbar {
+                            ToolbarItem(placement: .confirmationAction) {
+                                Button("Done") { showShareCard = false }
+                            }
+                        }
+                }
             }
         }
         .alert("Delete Run?", isPresented: $confirmDelete) {
@@ -219,10 +235,7 @@ struct WorkoutDetailView: View {
 
     private func heading(_ title: String) -> some View {
         Text(title)
-            .font(.title3.weight(.bold))
-            .fontDesign(.rounded)
-            .foregroundStyle(.primary)
-            .accessibilityAddTraits(.isHeader)
+            .runLabSectionHeading()
             .padding(.top, RunLabSpacing.xs)
     }
 
@@ -291,26 +304,34 @@ struct WorkoutDetailView: View {
     }
 
     private func sourceLabel(_ run: MatchedRunSession) -> some View {
-        let info: (symbol: String, text: String) = {
+        let info: (symbols: [String], text: String) = {
             if run.isMatched {
-                return ("applewatch", "Watch + Treadmill")
+                if run.treadmillSession?.manualEntry != nil {
+                    return (["applewatch", "pencil.line"], "Watch + Manual")
+                }
+                return (["applewatch", "figure.run"], "Watch + Treadmill")
             } else if run.healthKitWorkout != nil {
-                return ("applewatch", "Watch")
+                return (["applewatch"], "Watch")
             } else if run.treadmillSession?.manualEntry != nil {
-                return ("pencil.line", "Manual")
+                return (["pencil.line"], "Manual")
             } else {
-                return ("figure.run", "Treadmill")
+                return (["figure.run"], "Treadmill")
             }
         }()
 
         return HStack(spacing: 4) {
-            Image(systemName: info.symbol)
-                .imageScale(.small)
+            HStack(spacing: 2) {
+                ForEach(info.symbols, id: \.self) { symbol in
+                    Image(systemName: symbol)
+                        .imageScale(.small)
+                }
+            }
             Text(info.text)
         }
         .font(.caption.weight(.medium))
         .foregroundStyle(.secondary)
         .lineLimit(1)
+        .layoutPriority(1)
     }
 
     @ViewBuilder
@@ -321,7 +342,7 @@ struct WorkoutDetailView: View {
                 items.append(("Time", time(run.activeDurationSeconds), .primary))
             }
             if let avgSpeed {
-                items.append(("Pace", RunLabFormatting.formatPace(metersPerSecond: avgSpeed, units: units), .primary))
+                items.append(("Pace", RunLabFormatting.formatPace(metersPerSecond: avgSpeed, units: units), RunLabTheme.speed))
             }
             if let hr = analysis?.averageHeartRateBPM {
                 items.append(("Avg HR", "\(number(hr, 0)) bpm", RunLabTheme.heartRate))

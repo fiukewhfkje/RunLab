@@ -113,7 +113,11 @@ struct SessionMatchSheet: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
             }
-            .onAppear { if selected == nil { selected = options.first?.id } }
+            .onChange(of: options.map(\.id), initial: true) { _, ids in
+                if let current = selected, ids.contains(current) { return }
+                selected = ids.first
+                offset = 0
+            }
             .disabled(saving)
             .interactiveDismissDisabled(saving)
             .alert("Match Failed", isPresented: .init(

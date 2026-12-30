@@ -45,6 +45,7 @@ struct CaptureTabView: View {
     @State private var pendingRecord: TreadmillSessionRecord?
     @State private var saveError: String?
     @State private var livePulse = false
+    @State private var scanPulse = false
 
     private var units: UnitPreference { appStore.preferences.units }
     private var state: BLEConnectionState { captureVM.connectionState }
@@ -70,6 +71,11 @@ struct CaptureTabView: View {
                         liveTelemetryView
                     } else {
                         scannerCard
+                        manualEntryCard
+                        Text("Bluetooth FTMS · Read-only")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                            .frame(maxWidth: .infinity, alignment: .center)
                     }
                 }
                 .padding(.horizontal, RunLabSpacing.lg)
@@ -99,7 +105,7 @@ struct CaptureTabView: View {
                         }
                         .disabled(saving || pendingRecord != nil)
                     } label: {
-                        Image(systemName: "ellipsis.circle")
+                        Image(systemName: "ellipsis")
                     }
                     .accessibilityLabel("More treadmill options")
 
@@ -160,73 +166,108 @@ struct CaptureTabView: View {
     // MARK: - Disconnected / Scanner State
 
     private var scannerCard: some View {
-        VStack(alignment: .leading, spacing: RunLabSpacing.lg) {
-            rowLayout {
-                HStack(spacing: RunLabSpacing.md) {
-                    ZStack {
-                        Circle()
-                            .fill(scannerIconTint.opacity(0.14))
-                            .frame(width: 44, height: 44)
-                        Image(systemName: scannerSymbolName)
-                            .font(.body.weight(.semibold))
-                            .foregroundStyle(scannerIconTint)
-                    }
-                    .accessibilityHidden(true)
+        let shouldPulse = state == .scanning && !reduceMotion
 
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(captureVM.isReplayMode
-                             ? captureVM.selectedReplayScenario.displayName
-                             : (captureVM.connectedDeviceName ?? "Treadmill"))
-                            .font(.headline)
-                            .foregroundStyle(.primary)
+        return VStack(spacing: RunLabSpacing.lg) {
+            VStack(spacing: RunLabSpacing.md) {
+                ZStack {
+                    Circle()
+                        .fill(scannerIconTint.opacity(0.08))
+                        .frame(width: 72, height: 72)
+                        .scaleEffect(shouldPulse && scanPulse ? 1.12 : 1.0)
+                        .opacity(shouldPulse && scanPulse ? 0.5 : 1.0)
+                        .animation(
+                            shouldPulse ? .easeInOut(duration: 1.2).repeatForever(autoreverses: true) : .default,
+                            value: scanPulse
+                        )
 
-                        HStack(spacing: RunLabSpacing.xs) {
-                            Text(captureVM.isReplayMode ? "Replay" : state.captureStatus)
-                                .font(.subheadline)
-                                .foregroundStyle(.secondary)
+                    Circle()
+                        .fill(scannerIconTint.opacity(0.16))
+                        .frame(width: 48, height: 48)
 
-                            if state == .scanning || isConnecting {
-                                ProgressView()
-                                    .controlSize(.small)
-                                    .accessibilityHidden(true)
-                            }
+                    Image(systemName: scannerSymbolName)
+                        .font(.title3.weight(.semibold))
+                        .foregroundStyle(scannerIconTint)
+                }
+                .accessibilityHidden(true)
+                .onAppear {
+                    scanPulse = shouldPulse
+                }
+                .onChange(of: shouldPulse) { _, active in
+                    scanPulse = active
+                }
+
+                VStack(spacing: RunLabSpacing.xs) {
+                    Text(captureVM.isReplayMode
+                         ? captureVM.selectedReplayScenario.displayName
+                         : (captureVM.connectedDeviceName ?? "Treadmill"))
+                        .font(.title3.weight(.bold))
+                        .fontDesign(.rounded)
+                        .foregroundStyle(.primary)
+                        .multilineTextAlignment(.center)
+
+                    HStack(spacing: RunLabSpacing.xs) {
+                        Text(captureVM.isReplayMode ? "Replay" : state.captureStatus)
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+
+                        if state == .scanning || isConnecting {
+                            ProgressView()
+                                .controlSize(.small)
+                                .accessibilityHidden(true)
                         }
                     }
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
                 .accessibilityElement(children: .combine)
+            }
+            .padding(.top, RunLabSpacing.xs)
 
-                if captureVM.isReplayMode {
-                    Button("Stop Replay") {
-                        Task { await captureVM.stopReplay() }
-                    }
-                    .buttonStyle(RunLabSecondaryButtonStyle())
-                } else if state.hasActivePeripheral {
-                    Button("Disconnect") {
-                        Task { await captureVM.disconnect() }
-                    }
-                    .buttonStyle(RunLabSecondaryButtonStyle())
-                } else if state == .scanning {
-                    Button("Stop Scan") {
-                        Task { await captureVM.stopScanning() }
-                    }
-                    .buttonStyle(RunLabSecondaryButtonStyle())
-                } else if canScan {
-                    Button("Scan") {
-                        Task { await captureVM.startScanning() }
-                    }
-                    .buttonStyle(RunLabPrimaryButtonStyle())
+            if captureVM.isReplayMode {
+                Button {
+                    Task { await captureVM.stopReplay() }
+                } label: {
+                    Text("Stop Replay")
+                        .frame(maxWidth: .infinity)
                 }
+                .buttonStyle(RunLabSecondaryButtonStyle())
+            } else if state.hasActivePeripheral {
+                Button {
+                    Task { await captureVM.disconnect() }
+                } label: {
+                    Text("Disconnect")
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(RunLabSecondaryButtonStyle())
+            } else if state == .scanning {
+                Button {
+                    Task { await captureVM.stopScanning() }
+                } label: {
+                    Text("Stop Scan")
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(RunLabSecondaryButtonStyle())
+            } else if canScan {
+                Button {
+                    Task { await captureVM.startScanning() }
+                } label: {
+                    Text("Scan for Treadmill")
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(RunLabPrimaryButtonStyle())
             }
 
             if let btMessage = bluetoothStateMessage {
                 Text(btMessage)
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
 
                 if state == .unauthorized {
-                    Button("Open Settings", action: openSystemSettings)
-                        .buttonStyle(RunLabSecondaryButtonStyle())
+                    Button(action: openSystemSettings) {
+                        Text("Open Settings")
+                            .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(RunLabSecondaryButtonStyle())
                 }
             }
 
@@ -248,6 +289,7 @@ struct CaptureTabView: View {
                 Toggle("Show all devices", isOn: $captureVM.includeAllBluetoothDevices)
                     .font(.footnote)
                     .foregroundStyle(.secondary)
+                    .tint(.green)
                     .frame(minHeight: 44)
                     .onChange(of: captureVM.includeAllBluetoothDevices) {
                         if state == .scanning {
@@ -257,8 +299,48 @@ struct CaptureTabView: View {
             }
         }
         .padding(RunLabSpacing.lg)
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(maxWidth: .infinity)
         .runLabSurface(elevated: true)
+    }
+
+    private var manualEntryCard: some View {
+        Button(action: onOpenManualEntry) {
+            HStack(spacing: RunLabSpacing.md) {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .fill(RunLabTheme.surfaceInset)
+                        .frame(width: 36, height: 36)
+                    Image(systemName: "pencil.line")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(.primary)
+                }
+                .accessibilityHidden(true)
+
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Log Run")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(.primary)
+                    Text("No Bluetooth treadmill?")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+
+                Spacer(minLength: RunLabSpacing.xs)
+
+                Image(systemName: "chevron.right")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.tertiary)
+                    .accessibilityHidden(true)
+            }
+            .padding(.horizontal, RunLabSpacing.lg)
+            .padding(.vertical, RunLabSpacing.md)
+            .frame(maxWidth: .infinity, minHeight: 56, alignment: .leading)
+            .runLabSurface()
+            .contentShape(RoundedRectangle(cornerRadius: RunLabRadius.card, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .accessibilityElement(children: .combine)
+        .accessibilityHint("Opens manual run entry.")
     }
 
     private func discoveredDeviceRow(_ device: DiscoveredTreadmill) -> some View {

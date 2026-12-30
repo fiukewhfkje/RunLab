@@ -587,62 +587,122 @@ struct SegmentInspectorView: View {
         .accessibilityLabel(label)
     }
 
+    private struct MetricTile: Identifiable {
+        let id: String
+        let title: String
+        let value: String
+        let subtitle: String?
+        let accent: Color?
+    }
+
     private func telemetryGrid(_ result: SegmentAnalysisResult) -> some View {
         let columns = Array(
             repeating: GridItem(.flexible(), spacing: RunLabSpacing.sm, alignment: .topLeading),
             count: typeSize.isAccessibilitySize ? 1 : 2
         )
 
-        let hrDisplay: (value: String, subtitle: String?) = {
-            switch (result.averageHeartRateBPM, result.peakHeartRateBPM) {
-            case let (avg?, peak?):
-                return ("\(number(avg, 0)) / \(number(peak, 0))", "avg / peak bpm")
-            case let (avg?, nil):
-                return ("\(number(avg, 0))", "avg bpm")
-            case let (nil, peak?):
-                return ("\(number(peak, 0))", "peak bpm")
-            case (nil, nil):
-                return ("—", nil)
-            }
-        }()
+        var tiles: [MetricTile] = [
+            MetricTile(
+                id: "duration",
+                title: "Duration",
+                value: formatTime(result.durationSeconds),
+                subtitle: nil,
+                accent: nil
+            )
+        ]
 
-        return VStack(spacing: RunLabSpacing.sm) {
-            LazyVGrid(columns: columns, alignment: .leading, spacing: RunLabSpacing.sm) {
-                tile(
+        if let distance = result.distanceMeters {
+            tiles.append(
+                MetricTile(
+                    id: "distance",
                     title: "Distance",
-                    value: result.distanceMeters.map { RunLabFormatting.formatDistance(meters: $0, units: units) } ?? "—",
+                    value: RunLabFormatting.formatDistance(meters: distance, units: units),
                     subtitle: nil,
                     accent: nil
                 )
+            )
+        }
 
-                tile(
+        if let speed = result.averageSpeedMetersPerSecond {
+            tiles.append(
+                MetricTile(
+                    id: "pace",
                     title: "Pace",
-                    value: result.averageSpeedMetersPerSecond.map { RunLabFormatting.formatPace(metersPerSecond: $0, units: units) } ?? "—",
-                    subtitle: result.averageSpeedMetersPerSecond.map { RunLabFormatting.formatSpeed(metersPerSecond: $0, units: units) },
+                    value: RunLabFormatting.formatPace(metersPerSecond: speed, units: units),
+                    subtitle: RunLabFormatting.formatSpeed(metersPerSecond: speed, units: units),
                     accent: RunLabTheme.speed
                 )
+            )
+        }
 
-                tile(
+        if let grade = result.averageInclinePercent {
+            tiles.append(
+                MetricTile(
+                    id: "grade",
                     title: "Grade",
-                    value: result.averageInclinePercent.map { RunLabFormatting.formatGrade(percent: $0) } ?? "—",
+                    value: RunLabFormatting.formatGrade(percent: grade),
                     subtitle: nil,
-                    accent: result.averageInclinePercent != nil ? RunLabTheme.incline : nil
+                    accent: RunLabTheme.incline
                 )
+            )
+        }
 
-                tile(
+        if let flatPace = flatAdjustedPace(result) {
+            tiles.append(
+                MetricTile(
+                    id: "flat_pace",
                     title: "Flat Pace",
-                    value: flatAdjustedPace(result) ?? "—",
+                    value: flatPace,
                     subtitle: flatAdjustedPaceDelta(result),
                     accent: nil
                 )
-            }
-
-            tile(
-                title: "Heart Rate",
-                value: hrDisplay.value,
-                subtitle: hrDisplay.subtitle,
-                accent: hrDisplay.value != "—" ? RunLabTheme.heartRate : nil
             )
+        }
+
+        switch (result.averageHeartRateBPM, result.peakHeartRateBPM) {
+        case let (avg?, peak?):
+            tiles.append(
+                MetricTile(
+                    id: "hr",
+                    title: "Heart Rate",
+                    value: "\(number(avg, 0)) / \(number(peak, 0))",
+                    subtitle: "avg / peak bpm",
+                    accent: RunLabTheme.heartRate
+                )
+            )
+        case let (avg?, nil):
+            tiles.append(
+                MetricTile(
+                    id: "hr",
+                    title: "Avg HR",
+                    value: "\(number(avg, 0)) bpm",
+                    subtitle: nil,
+                    accent: RunLabTheme.heartRate
+                )
+            )
+        case let (nil, peak?):
+            tiles.append(
+                MetricTile(
+                    id: "hr",
+                    title: "Peak HR",
+                    value: "\(number(peak, 0)) bpm",
+                    subtitle: nil,
+                    accent: RunLabTheme.heartRate
+                )
+            )
+        case (nil, nil):
+            break
+        }
+
+        return LazyVGrid(columns: columns, alignment: .leading, spacing: RunLabSpacing.sm) {
+            ForEach(tiles) { item in
+                tile(
+                    title: item.title,
+                    value: item.value,
+                    subtitle: item.subtitle,
+                    accent: item.accent
+                )
+            }
         }
     }
 

@@ -226,6 +226,7 @@ struct ManualConsoleEntrySheet: View {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel") {
                         if hasUnsavedChanges {
+                            focusedField = nil
                             confirmDiscard = true
                         } else {
                             dismiss()
@@ -311,7 +312,11 @@ struct ManualConsoleEntrySheet: View {
 
     private func save() {
         guard !saving, let entry, let duration else { return }
-        if existingSessionID != nil && (existing == nil || existing?.treadmillSession.map({ $0.manualEntry == nil }) == true) {
+        if existingSessionID != nil && existing == nil {
+            failure = "This run is no longer available."
+            return
+        }
+        if existing?.treadmillSession.map({ $0.manualEntry == nil }) == true {
             failure = "This run already has a Bluetooth treadmill recording."
             return
         }

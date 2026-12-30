@@ -282,8 +282,33 @@ struct RunLabSecondaryButtonStyle: ButtonStyle {
     }
 }
 
+enum LabTrendAnchor: Hashable {
+    case vo2Max
+    case indoorDistance
+}
+
+struct LabDeepLink: Equatable {
+    let id: UUID
+    let section: LabSection
+    let anchor: LabTrendAnchor?
+
+    init(id: UUID = UUID(), section: LabSection, anchor: LabTrendAnchor? = nil) {
+        self.id = id
+        self.section = section
+        self.anchor = anchor
+    }
+}
+
 extension View {
     func runLabSurface(elevated: Bool = false, cornerRadius: CGFloat = RunLabRadius.card) -> some View {
         modifier(RunLabSurfaceModifier(elevated: elevated, cornerRadius: cornerRadius))
+    }
+
+    func runLabSectionHeading() -> some View {
+        self
+            .font(.title3.weight(.bold))
+            .fontDesign(.rounded)
+            .foregroundStyle(.primary)
+            .accessibilityAddTraits(.isHeader)
     }
 }

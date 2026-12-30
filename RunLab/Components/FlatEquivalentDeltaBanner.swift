@@ -113,7 +113,7 @@ struct FlatEquivalentDeltaBanner: View {
                     .foregroundStyle(quality.warningTint)
             }
         }
-        .padding(RunLabSpacing.md)
+        .padding(RunLabSpacing.lg)
         .frame(maxWidth: .infinity, alignment: .leading)
         .runLabSurface()
     }
@@ -146,7 +146,11 @@ struct FlatEquivalentDeltaBanner: View {
 
     private var climb: some View {
         HStack(spacing: RunLabSpacing.xs) {
-            Label("+\(elevationText)", systemImage: "mountain.2")
+            HStack(spacing: 3) {
+                Image(systemName: "mountain.2")
+                    .foregroundStyle(RunLabTheme.incline)
+                Text("+\(elevationText)")
+            }
             if showsDisclosure || action != nil {
                 Image(systemName: "chevron.right").font(.caption.bold())
             }

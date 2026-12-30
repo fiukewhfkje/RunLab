@@ -194,9 +194,6 @@ struct BLEProbeSheet: View {
                 BLELogShareSheet(url: item.url)
             }
             #endif
-            .onChange(of: captureVM.isReplayMode) {
-                clearExportFile()
-            }
             .onDisappear {
                 clearExportFile()
             }

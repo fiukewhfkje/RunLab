@@ -4,6 +4,7 @@ import SwiftUI
 struct WorkoutsTabView: View {
     @Bindable var appStore: RunLabAppStore
     @Binding var selectedSessionID: UUID?
+    var resetToken: UUID = UUID()
     let onOpenCapture: () -> Void
     let onOpenSettings: () -> Void
 
@@ -51,27 +52,28 @@ struct WorkoutsTabView: View {
         }()
         let visibleFilters: [Filter] = (runs.count >= 2 && nonAllFilters.count >= 2) ? ([.all] + nonAllFilters) : []
         let activeFilter: Filter = visibleFilters.contains(filter) ? filter : .all
-        let visible = calendar ? [] : runs.filter(activeFilter.includes)
-        let monthGroups = calendar ? [] : groupedByMonth(visible)
+        let isCalendarMode = calendar && runs.count >= 2
+        let visible = isCalendarMode ? [] : runs.filter(activeFilter.includes)
+        let monthGroups = isCalendarMode ? [] : groupedByMonth(visible)
 
         NavigationStack(path: $path) {
             List {
-                if !runs.isEmpty {
+                if runs.count >= 2 {
                     Section {
-                        VStack(spacing: !calendar && !visibleFilters.isEmpty ? RunLabSpacing.sm : 0) {
+                        VStack(spacing: !isCalendarMode && !visibleFilters.isEmpty ? RunLabSpacing.xs : 0) {
                             Picker("View", selection: $calendar) {
                                 Text("List").tag(false)
                                 Text("Calendar").tag(true)
                             }
                             .pickerStyle(.segmented)
 
-                            if !calendar && !visibleFilters.isEmpty {
+                            if !isCalendarMode && !visibleFilters.isEmpty {
                                 filters(visibleFilters: visibleFilters, ambiguousCount: ambiguousCount, activeFilter: activeFilter)
                             }
                         }
                     }
                     .listRowBackground(Color.clear)
-                    .listRowInsets(EdgeInsets(top: 4, leading: 0, bottom: 4, trailing: 0))
+                    .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0))
                     .listRowSeparator(.hidden)
                 }
 
@@ -84,7 +86,7 @@ struct WorkoutsTabView: View {
                     )
                     .listRowBackground(Color.clear)
                     .listRowSeparator(.hidden)
-                } else if calendar {
+                } else if isCalendarMode {
                     RunCalendarView(sessions: runs, units: appStore.preferences.units) { run in
                         row(run)
                     }
@@ -111,6 +113,7 @@ struct WorkoutsTabView: View {
                 }
             }
             .listStyle(.insetGrouped)
+            .listSectionSpacing(.compact)
             .scrollContentBackground(.hidden)
             .background(RunLabTheme.canvasBackground.ignoresSafeArea())
             .monospacedDigit()
@@ -140,6 +143,12 @@ struct WorkoutsTabView: View {
             .onChange(of: selectedSessionID) { _, newValue in
                 guard newValue != nil else { return }
                 consumeDeepLink()
+            }
+            .onChange(of: resetToken) { _, _ in
+                if !path.isEmpty { path = [] }
+            }
+            .onChange(of: runs.count) { _, newCount in
+                if newCount < 2 && calendar { calendar = false }
             }
             .onChange(of: visibleFilters) { _, newFilters in
                 if !newFilters.contains(filter) { filter = .all }
@@ -209,7 +218,7 @@ struct WorkoutsTabView: View {
                         }
                         .font(.subheadline.weight(.medium))
                         .padding(.horizontal, RunLabSpacing.md)
-                        .padding(.vertical, 7)
+                        .padding(.vertical, 5)
                         .foregroundStyle(isSelected ? RunLabTheme.onTint : Color.primary)
                         .background(
                             isSelected ? RunLabTheme.tint : RunLabTheme.surfacePrimary,
@@ -224,6 +233,7 @@ struct WorkoutsTabView: View {
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
+                    .padding(.vertical, typeSize.isAccessibilitySize ? 0 : -7)
                     .accessibilityAddTraits(isSelected ? .isSelected : [])
                 }
             }
@@ -248,17 +258,22 @@ struct WorkoutsTabView: View {
         return VStack(alignment: .leading, spacing: RunLabSpacing.sm) {
             NavigationLink(value: run.id) {
                 VStack(alignment: .leading, spacing: 6) {
-                    HStack(alignment: .center, spacing: RunLabSpacing.xs) {
+                    HStack(alignment: .firstTextBaseline, spacing: RunLabSpacing.xs) {
                         Text(run.title)
                             .font(.subheadline.weight(.semibold))
                             .foregroundStyle(.primary)
-                            .lineLimit(1)
-                        sourceCue(run)
+                            .lineLimit(2)
+                            .fixedSize(horizontal: false, vertical: true)
                         Spacer(minLength: RunLabSpacing.xs)
-                        Text(run.startDate, format: .dateTime.month(.abbreviated).day())
-                            .font(.caption.weight(.medium))
-                            .fontDesign(.rounded)
-                            .foregroundStyle(.secondary)
+                        HStack(spacing: 4) {
+                            sourceCue(run)
+                            Text(run.startDate, format: .dateTime.month(.abbreviated).day())
+                                .font(.caption.weight(.medium))
+                                .fontDesign(.rounded)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                        }
+                        .layoutPriority(1)
                     }
 
                     if let distance = primaryDistance {
@@ -327,14 +342,15 @@ struct WorkoutsTabView: View {
     @ViewBuilder
     private func sourceCue(_ run: MatchedRunSession) -> some View {
         if run.isMatched {
+            let isManual = run.treadmillSession?.manualEntry != nil
             HStack(spacing: 2) {
                 Image(systemName: "applewatch")
-                Image(systemName: "figure.run")
+                Image(systemName: isManual ? "pencil.line" : "figure.run")
             }
             .font(.caption)
             .imageScale(.small)
             .foregroundStyle(.secondary)
-            .accessibilityLabel("Watch + Treadmill")
+            .accessibilityLabel(isManual ? "Watch + Manual" : "Watch + Treadmill")
         } else if run.healthKitWorkout != nil {
             Image(systemName: "applewatch")
                 .font(.caption)

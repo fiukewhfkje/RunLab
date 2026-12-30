@@ -21,7 +21,9 @@ struct RootTabView: View {
     @State private var launchStage: LaunchStage = .loading
     @State private var selectedTab: RootTab = .overview
     @State private var labSection: LabSection = .trends
+    @State private var labDeepLink: LabDeepLink?
     @State private var selectedWorkoutID: UUID?
+    @State private var workoutsResetToken = UUID()
     @State private var showingSettings: Bool = false
     @State private var previewAfterSettings = false
     @State private var previewingOnboarding = false
@@ -76,9 +78,14 @@ struct RootTabView: View {
                 appStore: appStore,
                 onOpenCapture: { selectedTab = .capture },
                 onOpenManualEntry: { showingManualEntry = true },
-                onOpenWorkouts: { selectedTab = .workouts },
-                onOpenLabSection: { section in
+                onOpenWorkouts: {
+                    workoutsResetToken = UUID()
+                    selectedWorkoutID = nil
+                    selectedTab = .workouts
+                },
+                onOpenLab: { section, anchor in
                     labSection = section
+                    labDeepLink = LabDeepLink(section: section, anchor: anchor)
                     selectedTab = .lab
                 },
                 onOpenSettings: { showingSettings = true }
@@ -89,6 +96,7 @@ struct RootTabView: View {
             WorkoutsTabView(
                 appStore: appStore,
                 selectedSessionID: $selectedWorkoutID,
+                resetToken: workoutsResetToken,
                 onOpenCapture: { selectedTab = .capture },
                 onOpenSettings: { showingSettings = true }
             )
@@ -108,6 +116,7 @@ struct RootTabView: View {
             LabTabView(
                 appStore: appStore,
                 selectedSection: $labSection,
+                deepLink: $labDeepLink,
                 onOpenSettings: { showingSettings = true }
             )
             .tabItem { Label("Lab", systemImage: "waveform.path.ecg") }

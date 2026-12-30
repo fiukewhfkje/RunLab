@@ -23,6 +23,7 @@ struct SettingsSheetView: View {
 
     @State private var isShowingDeleteConfirmation = false
     @State private var deleteErrorMessage: String?
+    @State private var showingProfileAlert = false
 
     private var unitsBinding: Binding<UnitPreference> {
         Binding(
@@ -153,6 +154,15 @@ struct SettingsSheetView: View {
         }
     }
 
+    private func discardAndClose() {
+        stepperSaveTask?.cancel()
+        stepperSaveTask = nil
+        edits.removeAll()
+        saveError = nil
+        focusedField = nil
+        dismiss()
+    }
+
     var body: some View {
         NavigationStack {
             Form {
@@ -179,10 +189,21 @@ struct SettingsSheetView: View {
                     Button("Done") { focusedField = nil }
                 }
                 #endif
+                if !edits.isEmpty || saveError != nil {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button("Cancel") {
+                            discardAndClose()
+                        }
+                    }
+                }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Done") {
                         focusedField = nil
-                        saveProfile(close: true)
+                        if parsedProfile.profile == nil {
+                            showingProfileAlert = true
+                        } else {
+                            saveProfile(close: true)
+                        }
                     }
                     .fontWeight(.semibold)
                 }
@@ -224,12 +245,20 @@ struct SettingsSheetView: View {
             } message: {
                 Text(deleteErrorMessage ?? "Could not delete local runs.")
             }
+            .alert("Check Profile", isPresented: $showingProfileAlert) {
+                Button("Edit", role: .cancel) {}
+                Button("Discard & Close", role: .destructive) {
+                    discardAndClose()
+                }
+            } message: {
+                Text(parsedProfile.error ?? "Check your Age and Max HR values.")
+            }
         }
     }
 
     private var displayAndUnitsSection: some View {
         Section("Display & Units") {
-            VStack(alignment: .leading, spacing: RunLabSpacing.xs) {
+            VStack(alignment: .leading, spacing: RunLabSpacing.sm) {
                 Text("Units")
                     .font(.caption.weight(.medium))
                     .foregroundStyle(.secondary)
@@ -241,9 +270,9 @@ struct SettingsSheetView: View {
                 .labelsHidden()
                 .accessibilityLabel("Measurement units")
             }
-            .padding(.vertical, 2)
+            .padding(.vertical, 6)
 
-            VStack(alignment: .leading, spacing: RunLabSpacing.xs) {
+            VStack(alignment: .leading, spacing: RunLabSpacing.sm) {
                 Text("Appearance")
                     .font(.caption.weight(.medium))
                     .foregroundStyle(.secondary)
@@ -256,7 +285,7 @@ struct SettingsSheetView: View {
                 .labelsHidden()
                 .accessibilityLabel("Appearance")
             }
-            .padding(.vertical, 2)
+            .padding(.vertical, 6)
         }
     }
 
@@ -284,11 +313,11 @@ struct SettingsSheetView: View {
         Section("Profile") {
             profileRow("Age") {
                 HStack(spacing: RunLabSpacing.sm) {
-                    TextField("—", text: binding(.age))
+                    TextField("Not set", text: binding(.age))
                         .keyboardType(.numberPad)
                         .focused($focusedField, equals: .age)
                         .monospacedDigit()
-                        .frame(minWidth: 48)
+                        .frame(minWidth: 64)
                         .accessibilityLabel("Age in years")
                     Stepper("Adjust age", value: ageStepperBinding, in: 10...95)
                         .labelsHidden()
@@ -329,6 +358,7 @@ struct SettingsSheetView: View {
         Section("Apple Health") {
             if healthAvailable {
                 Toggle("Sync Indoor VO₂ to Health", isOn: syncVO2Binding)
+                    .tint(.green)
             }
 
             LabeledContent("Last Sync") {
@@ -349,11 +379,13 @@ struct SettingsSheetView: View {
                 } label: {
                     HStack {
                         Text("Sync Now")
+                            .foregroundStyle(.primary)
                         Spacer()
                         if appStore.isSyncingHealth {
                             ProgressView().controlSize(.small)
                         } else {
                             Image(systemName: "arrow.triangle.2.circlepath")
+                                .foregroundStyle(.secondary)
                         }
                     }
                 }
@@ -365,7 +397,13 @@ struct SettingsSheetView: View {
             Button {
                 RunLabTheme.openAppleHealth()
             } label: {
-                Label("Open Apple Health", systemImage: "heart.text.square")
+                Label {
+                    Text("Open Apple Health")
+                        .foregroundStyle(.primary)
+                } icon: {
+                    Image(systemName: "heart.text.square")
+                        .foregroundStyle(RunLabTheme.heartRate)
+                }
             }
             #endif
         }

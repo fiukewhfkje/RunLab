@@ -6,7 +6,7 @@ struct OverviewTabView: View {
     let onOpenCapture: () -> Void
     let onOpenManualEntry: () -> Void
     let onOpenWorkouts: () -> Void
-    let onOpenLabSection: (LabSection) -> Void
+    let onOpenLab: (LabSection, LabTrendAnchor?) -> Void
     let onOpenSettings: () -> Void
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -24,7 +24,7 @@ struct OverviewTabView: View {
     var body: some View {
         NavigationStack(path: $navPath) {
             ScrollView {
-                VStack(alignment: .leading, spacing: RunLabSpacing.xl) {
+                VStack(alignment: .leading, spacing: RunLabSpacing.lg) {
                     if let notice = appStore.statusNotice {
                         SyncStatusBanner(
                             tone: bannerTone(for: notice.tone),
@@ -444,7 +444,7 @@ struct OverviewTabView: View {
                 icon: "waveform.path.ecg",
                 iconColor: RunLabTheme.vo2,
                 title: "VO₂ Max",
-                action: { onOpenLabSection(.trends) },
+                action: { onOpenLab(.trends, .vo2Max) },
                 accessibilityLabel: accessibilityParts.joined(separator: ", "),
                 accessibilityHint: "Opens Trends in Lab."
             ) {
@@ -470,7 +470,7 @@ struct OverviewTabView: View {
                 icon: "waveform.path.ecg",
                 iconColor: RunLabTheme.provenanceWatch,
                 title: "VO₂ Max",
-                action: { onOpenLabSection(.trends) },
+                action: { onOpenLab(.trends, .vo2Max) },
                 accessibilityLabel: "VO2 Max \(valueText), Outdoor",
                 accessibilityHint: "Opens Trends in Lab."
             ) {
@@ -562,10 +562,10 @@ struct OverviewTabView: View {
             .joined(separator: ", ")
 
         return bentoCardButton(
-            icon: "flame.fill",
-            iconColor: RunLabTheme.tint,
+            icon: "chart.bar.fill",
+            iconColor: RunLabTheme.speed,
             title: title,
-            action: { onOpenLabSection(.trends) },
+            action: { onOpenLab(.trends, .indoorDistance) },
             accessibilityLabel: accessibilitySummary,
             accessibilityHint: "Opens Trends in Lab."
         ) {
@@ -697,14 +697,14 @@ struct OverviewTabView: View {
                         racePredictionCell(row[0])
                         if row.count > 1 {
                             Divider()
-                                .frame(height: 54)
+                                .frame(height: 44)
                             racePredictionCell(row[1])
                         } else {
                             Spacer()
                                 .frame(maxWidth: .infinity)
                         }
                     }
-                    .padding(.vertical, RunLabSpacing.sm)
+                    .padding(.vertical, 4)
 
                     if rowIndex < rows.count - 1 {
                         Divider()
@@ -872,9 +872,7 @@ struct OverviewTabView: View {
 
     private func sectionHeading(_ title: String) -> some View {
         Text(title)
-            .font(.title3.weight(.semibold))
-            .foregroundStyle(.primary)
-            .accessibilityAddTraits(.isHeader)
+            .runLabSectionHeading()
     }
 
     private func sectionHeaderLink(
@@ -901,6 +899,7 @@ struct OverviewTabView: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .padding(.vertical, -10)
             .accessibilityHint(hint)
         }
     }

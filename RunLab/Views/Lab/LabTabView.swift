@@ -16,33 +16,47 @@ enum LabSection: String, CaseIterable, Identifiable {
 }
 
 struct LabTabView: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
     @Bindable var appStore: RunLabAppStore
     @Binding var selectedSection: LabSection
+    @Binding var deepLink: LabDeepLink?
     let onOpenSettings: () -> Void
 
     @State private var showCompareSheet = false
+    @State private var navPath: [UUID] = []
+    @State private var forceDistanceToken: UUID?
 
     var body: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: RunLabSpacing.xl) {
-                    Picker("Lab Section", selection: $selectedSection) {
-                        ForEach(LabSection.allCases) { section in
-                            Text(section.rawValue)
-                                .accessibilityLabel(section.accessibilityName)
-                                .tag(section)
+        NavigationStack(path: $navPath) {
+            ScrollViewReader { proxy in
+                ScrollView {
+                    VStack(alignment: .leading, spacing: RunLabSpacing.xl) {
+                        Picker("Lab Section", selection: $selectedSection) {
+                            ForEach(LabSection.allCases) { section in
+                                Text(section.rawValue)
+                                    .accessibilityLabel(section.accessibilityName)
+                                    .tag(section)
+                            }
                         }
-                    }
-                    .pickerStyle(.segmented)
-                    .accessibilityLabel("Lab view section")
+                        .pickerStyle(.segmented)
+                        .accessibilityLabel("Lab view section")
 
-                    sectionContent
+                        sectionContent
+                    }
+                    .padding(.horizontal, RunLabSpacing.lg)
+                    .padding(.top, RunLabSpacing.md)
+                    .padding(.bottom, RunLabSpacing.xxl)
                 }
-                .padding(.horizontal, RunLabSpacing.lg)
-                .padding(.vertical, RunLabSpacing.md)
-            }
-            .refreshable {
-                await appStore.syncHealthKit(forceFullRefresh: false)
+                .onAppear {
+                    handleDeepLink(proxy: proxy)
+                }
+                .onChange(of: deepLink) { _, _ in
+                    handleDeepLink(proxy: proxy)
+                }
+                .refreshable {
+                    await appStore.syncHealthKit(forceFullRefresh: false)
+                }
             }
             .background(RunLabTheme.canvasBackground.ignoresSafeArea())
             .navigationDestination(for: UUID.self) { id in
@@ -78,6 +92,30 @@ struct LabTabView: View {
         }
     }
 
+    private func handleDeepLink(proxy: ScrollViewProxy) {
+        guard let link = deepLink else { return }
+        deepLink = nil
+        if !navPath.isEmpty {
+            navPath = []
+        }
+        selectedSection = link.section
+        if link.anchor == .indoorDistance {
+            forceDistanceToken = link.id
+        }
+        if let anchor = link.anchor {
+            Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(60))
+                if reduceMotion {
+                    proxy.scrollTo(anchor, anchor: .top)
+                } else {
+                    withAnimation(.snappy(duration: 0.3)) {
+                        proxy.scrollTo(anchor, anchor: .top)
+                    }
+                }
+            }
+        }
+    }
+
     @ViewBuilder
     private var sectionContent: some View {
         switch selectedSection {
@@ -89,7 +127,10 @@ struct LabTabView: View {
                     description: Text("Add an indoor run to see trends.")
                 )
             } else {
-                TrendsAndComparisonSectionView(appStore: appStore)
+                TrendsAndComparisonSectionView(
+                    appStore: appStore,
+                    forceDistanceToken: forceDistanceToken
+                )
             }
         case .records:
             if appStore.activeSessions.isEmpty {

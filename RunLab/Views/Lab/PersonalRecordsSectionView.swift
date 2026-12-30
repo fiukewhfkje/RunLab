@@ -19,17 +19,17 @@ struct PersonalRecordsSectionView: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: RunLabSpacing.xl) {
+        VStack(alignment: .leading, spacing: RunLabSpacing.lg) {
             recordsListCard
             VStack(alignment: .leading, spacing: RunLabSpacing.md) {
-                Text("Indoor Totals").font(.headline).accessibilityAddTraits(.isHeader)
+                Text("Indoor Totals").runLabSectionHeading()
                 totalsCard
             }
         }
     }
 
     private var totalsCard: some View {
-        VStack(alignment: .leading, spacing: RunLabSpacing.md) {
+        VStack(alignment: .leading, spacing: RunLabSpacing.sm) {
             Text("Distance").font(.subheadline).foregroundStyle(.secondary)
             Text(RunLabFormatting.formatDistance(meters: stats.totalDistanceMeters, units: units))
                 .font(.title.bold().monospacedDigit())
@@ -42,15 +42,20 @@ struct PersonalRecordsSectionView: View {
             LazyVGrid(
                 columns: Array(repeating: GridItem(.flexible(), spacing: RunLabSpacing.md, alignment: .leading),
                                count: dynamicTypeSize.isAccessibilitySize ? 1 : 2),
-                spacing: RunLabSpacing.md
+                spacing: RunLabSpacing.sm
             ) {
                 compactStat(label: "Runs", value: "\(stats.totalRuns)")
-                compactStat(label: "Matched", value: "\(stats.matchedRuns)")
+                if stats.matchedRuns > 0 {
+                    compactStat(label: "Matched", value: "\(stats.matchedRuns)")
+                }
                 compactStat(label: "Time", value: RunLabFormatting.formatDuration(seconds: stats.totalActiveDurationSeconds))
-                compactStat(label: "Climb", value: RunLabFormatting.formatElevation(meters: stats.totalEquivalentElevationGainMeters, units: units))
+                if stats.totalEquivalentElevationGainMeters > 0 {
+                    compactStat(label: "Climb", value: RunLabFormatting.formatElevation(meters: stats.totalEquivalentElevationGainMeters, units: units))
+                }
             }
         }
-        .padding(RunLabSpacing.lg)
+        .padding(.horizontal, RunLabSpacing.lg)
+        .padding(.vertical, RunLabSpacing.md)
         .frame(maxWidth: .infinity, alignment: .leading)
         .runLabSurface()
     }
@@ -72,11 +77,14 @@ struct PersonalRecordsSectionView: View {
 
     private var recordsListCard: some View {
         let records = recordsByCategory
-        let categories: [PersonalRecordCategory] = [
-            .fastestMile, .fastest5K, .fastest10K, .longestDistance, .greatestElevationGain
+        var categories: [PersonalRecordCategory] = [
+            .fastestMile, .fastest5K, .fastest10K, .longestDistance
         ]
+        if records[.greatestElevationGain] != nil || stats.totalEquivalentElevationGainMeters > 0 {
+            categories.append(.greatestElevationGain)
+        }
         return VStack(alignment: .leading, spacing: RunLabSpacing.md) {
-            Text("Indoor PRs").font(.headline).accessibilityAddTraits(.isHeader)
+            Text("Indoor PRs").runLabSectionHeading()
             VStack(spacing: 0) {
                 ForEach(categories) { category in
                     if category != categories.first { Divider().padding(.horizontal, RunLabSpacing.lg) }
@@ -94,6 +102,7 @@ struct PersonalRecordsSectionView: View {
     private func achievedRecordRow(_ record: PersonalRecord) -> some View {
         let formattedDate = record.date.formatted(date: .abbreviated, time: .omitted)
         let pace = derivedPace(for: record)
+        let tint = symbolColor(for: record.category)
         let stacked = dynamicTypeSize >= .xxLarge
         let layout = stacked
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: RunLabSpacing.xs))
@@ -103,8 +112,10 @@ struct PersonalRecordsSectionView: View {
             HStack(spacing: RunLabSpacing.md) {
                 Image(systemName: symbolName(for: record.category))
                     .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(RunLabTheme.tint)
-                    .frame(width: 24)
+                    .foregroundStyle(tint)
+                    .frame(width: 30, height: 30)
+                    .background(tint.opacity(0.14), in: Circle())
+                    .accessibilityHidden(true)
                 layout {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(shortName(for: record.category)).font(.subheadline.weight(.semibold))
@@ -144,7 +155,8 @@ struct PersonalRecordsSectionView: View {
             Image(systemName: symbolName(for: category))
                 .font(.subheadline)
                 .foregroundStyle(.tertiary)
-                .frame(width: 24, alignment: .center)
+                .frame(width: 30, height: 30)
+                .background(Color.primary.opacity(0.05), in: Circle())
                 .accessibilityHidden(true)
 
             Text(shortName(for: category))
@@ -194,9 +206,22 @@ struct PersonalRecordsSectionView: View {
 
     private func symbolName(for category: PersonalRecordCategory) -> String {
         switch category {
-        case .longestDistance: "ruler"
-        case .greatestElevationGain: "mountain.2"
-        default: "stopwatch"
+        case .fastestMile: "stopwatch.fill"
+        case .fastest5K: "timer"
+        case .fastest10K: "flag.checkered"
+        case .longestDistance: "ruler.fill"
+        case .greatestElevationGain: "mountain.2.fill"
+        default: "stopwatch.fill"
+        }
+    }
+
+    private func symbolColor(for category: PersonalRecordCategory) -> Color {
+        switch category {
+        case .fastestMile, .fastest5K: RunLabTheme.speed
+        case .fastest10K: RunLabTheme.vo2
+        case .longestDistance: RunLabTheme.positiveDelta
+        case .greatestElevationGain: RunLabTheme.incline
+        default: RunLabTheme.speed
         }
     }
 }

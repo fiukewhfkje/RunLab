@@ -192,7 +192,9 @@ struct SynchronizedChartsView: View {
         speedDomain = Self.paddedDomain(
             values: speedTrack.samples.map(\.value),
             minimumSpan: units == .imperial ? 1.0 : 1.5,
-            floorAtZero: false
+            floorAtZero: false,
+            topHeadroomRatio: 0.15,
+            minimumTopHeadroom: 0.4
         )
         gradeDomain = Self.paddedDomain(
             values: gradeTrack.samples.map(\.value),
@@ -287,7 +289,9 @@ struct SynchronizedChartsView: View {
     private static func paddedDomain(
         values: [Double],
         minimumSpan: Double,
-        floorAtZero: Bool
+        floorAtZero: Bool,
+        topHeadroomRatio: Double = 0.12,
+        minimumTopHeadroom: Double = 0
     ) -> ClosedRange<Double> {
         guard let rawMin = values.min(), let rawMax = values.max() else {
             return 0...max(1, minimumSpan)
@@ -296,13 +300,18 @@ struct SynchronizedChartsView: View {
         var lower: Double
         var upper: Double
         if rawSpan >= minimumSpan {
-            let pad = rawSpan * 0.12
-            lower = rawMin - pad
-            upper = rawMax + pad
+            let bottomPad = rawSpan * 0.12
+            let topPad = max(minimumTopHeadroom, rawSpan * topHeadroomRatio)
+            lower = rawMin - bottomPad
+            upper = rawMax + topPad
         } else {
             let center = (rawMin + rawMax) / 2
             lower = center - minimumSpan / 2
             upper = center + minimumSpan / 2
+            let minUpper = rawMax + max(minimumTopHeadroom, rawSpan * topHeadroomRatio)
+            if upper < minUpper {
+                upper = minUpper
+            }
         }
         if floorAtZero && rawMin >= 0 && lower < 0 {
             lower = 0
@@ -314,6 +323,20 @@ struct SynchronizedChartsView: View {
         return lower...upper
     }
 
+    private var visibleTrackCount: Int {
+        (heart.range != nil ? 1 : 0)
+            + (speed.range != nil ? 1 : 0)
+            + (grade.range != nil ? 1 : 0)
+    }
+
+    private func adjustScrub(_ direction: AccessibilityAdjustmentDirection) {
+        let base = selected?.elapsedSeconds ?? 0
+        let magnitude = max(5.0, (end / 30.0).rounded())
+        let step = direction == .increment ? magnitude : -magnitude
+        isPinnedByTap = true
+        scrubbedSecond = min(end, max(0, base + step))
+    }
+
     var body: some View {
         let bottomTrackID: String? = {
             if grade.range != nil { return "grade" }
@@ -321,10 +344,14 @@ struct SynchronizedChartsView: View {
             if heart.range != nil { return "heart" }
             return nil
         }()
+        let showsReadoutHeader = scrubbedSecond != nil || visibleTrackCount > 1
 
         VStack(alignment: .leading, spacing: RunLabSpacing.md) {
-            readoutHeader
-            Divider()
+            if showsReadoutHeader {
+                readoutHeader
+                    .transition(.opacity)
+                Divider()
+            }
 
             if heart.range != nil {
                 track(
@@ -332,8 +359,10 @@ struct SynchronizedChartsView: View {
                     "Heart Rate",
                     RunLabTheme.heartRate,
                     unit: "bpm",
+                    rangeFractionDigits: 0...0,
                     height: 136,
                     yDomain: heartDomain,
+                    yAxisTickCount: 3,
                     interpolation: .catmullRom,
                     work: true,
                     showTimeAxis: bottomTrackID == "heart",
@@ -349,9 +378,11 @@ struct SynchronizedChartsView: View {
                     "Speed",
                     RunLabTheme.speed,
                     unit: units.speedUnitShort,
+                    rangeFractionDigits: 1...1,
                     height: 136,
                     yDomain: speedDomain,
-                    interpolation: .catmullRom,
+                    yAxisTickCount: 4,
+                    interpolation: .monotone,
                     work: true,
                     showTimeAxis: bottomTrackID == "speed",
                     selectedValue: { point in
@@ -367,8 +398,10 @@ struct SynchronizedChartsView: View {
                     "Grade",
                     RunLabTheme.incline,
                     unit: "%",
+                    rangeFractionDigits: 1...1,
                     height: 88,
                     yDomain: gradeDomain,
+                    yAxisTickCount: 3,
                     interpolation: .stepEnd,
                     showTimeAxis: bottomTrackID == "grade",
                     selectedValue: { point in
@@ -381,6 +414,7 @@ struct SynchronizedChartsView: View {
         .monospacedDigit()
         .padding(RunLabSpacing.lg)
         .runLabSurface()
+        .animation(.easeInOut(duration: 0.15), value: scrubbedSecond != nil)
         .sensoryFeedback(.selection, trigger: scrubbedSecond.map { Int($0.rounded()) }) { _, new in
             new != nil
         }
@@ -400,8 +434,8 @@ struct SynchronizedChartsView: View {
         let inclineValue = isScrubbing ? point?.inclinePercent : averageIncline
 
         return VStack(alignment: .leading, spacing: RunLabSpacing.xs) {
-            HStack(alignment: .center, spacing: RunLabSpacing.sm) {
-                if let point {
+            if let point {
+                HStack(alignment: .center, spacing: RunLabSpacing.sm) {
                     let isRealGap = gaps.contains { $0.contains(point.elapsedSeconds) }
                     Text(RunLabFormatting.formatDuration(seconds: point.elapsedSeconds))
                         .font(.subheadline.weight(.bold))
@@ -416,56 +450,42 @@ struct SynchronizedChartsView: View {
                             .padding(.vertical, 2)
                             .background(RunLabTheme.warning.opacity(0.14), in: Capsule())
                     }
-                } else {
-                    Text("Averages")
-                        .font(.caption.weight(.medium))
-                        .foregroundStyle(.secondary)
-                }
-                Spacer(minLength: 0)
-                if point != nil && isPinnedByTap {
-                    Button {
-                        scrubbedSecond = nil
-                        isPinnedByTap = false
-                    } label: {
-                        Image(systemName: "xmark.circle.fill")
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
-                            .frame(minWidth: 44, minHeight: 44)
-                            .contentShape(Rectangle())
+                    Spacer(minLength: 0)
+                    if isPinnedByTap {
+                        Button {
+                            scrubbedSecond = nil
+                            isPinnedByTap = false
+                        } label: {
+                            Image(systemName: "xmark.circle.fill")
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
+                                .frame(minWidth: 44, minHeight: 44)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .padding(.vertical, -10)
+                        .accessibilityLabel("Clear selection")
                     }
-                    .buttonStyle(.plain)
-                    .padding(.vertical, -8)
-                    .accessibilityLabel("Clear selection")
                 }
             }
-            .frame(minHeight: 28, maxHeight: typeSize.isAccessibilitySize ? nil : 28)
 
-            let visibleCount = (heart.range != nil ? 1 : 0)
-                + (speed.range != nil ? 1 : 0)
-                + (grade.range != nil ? 1 : 0)
             let columns = Array(
                 repeating: GridItem(.flexible(), spacing: RunLabSpacing.sm, alignment: .leading),
-                count: max(1, typeSize.isAccessibilitySize ? min(2, visibleCount) : visibleCount)
+                count: max(1, typeSize.isAccessibilitySize ? min(2, visibleTrackCount) : visibleTrackCount)
             )
             LazyVGrid(columns: columns, alignment: .leading, spacing: RunLabSpacing.xs) {
-                if heart.range != nil {
-                    numericReading(isScrubbing ? "HR" : "Avg HR", hrValue, "bpm", RunLabTheme.heartRate, "Heart rate", decimals: 0)
-                }
                 if speed.range != nil {
                     paceReading(isScrubbing ? "Pace" : "Avg Pace", speedValueMPS, RunLabTheme.speed)
+                }
+                if heart.range != nil {
+                    numericReading(isScrubbing ? "HR" : "Avg HR", hrValue, "bpm", RunLabTheme.heartRate, "Heart rate", decimals: 0)
                 }
                 if grade.range != nil {
                     numericReading("Grade", inclineValue, "%", RunLabTheme.incline, "Grade", decimals: 1)
                 }
             }
             .accessibilityElement(children: .combine)
-            .accessibilityAdjustableAction { direction in
-                let base = selected?.elapsedSeconds ?? 0
-                let magnitude = max(5.0, (end / 30.0).rounded())
-                let step = direction == .increment ? magnitude : -magnitude
-                isPinnedByTap = true
-                scrubbedSecond = min(end, max(0, base + step))
-            }
+            .accessibilityAdjustableAction(adjustScrub)
         }
     }
 
@@ -478,19 +498,23 @@ struct SynchronizedChartsView: View {
         decimals: Int
     ) -> some View {
         let formatted = value.map { $0.formatted(.number.precision(.fractionLength(decimals))) }
-        let spokenValue = formatted.map { unit.isEmpty ? $0 : "\($0) \(unit)" } ?? "unavailable"
+        let isPercent = unit == "%"
+        let spokenValue = formatted.map {
+            if unit.isEmpty { return $0 }
+            return isPercent ? "\($0)%" : "\($0) \(unit)"
+        } ?? "unavailable"
         return VStack(alignment: .leading, spacing: 1) {
             Text(name)
                 .font(.caption2.weight(.medium))
                 .foregroundStyle(.secondary)
-            HStack(alignment: .firstTextBaseline, spacing: 2) {
-                Text(formatted ?? "—")
+            HStack(alignment: .firstTextBaseline, spacing: isPercent ? 0 : 2) {
+                Text(formatted.map { isPercent ? "\($0)%" : $0 } ?? "—")
                     .font(.callout.weight(.bold))
                     .fontDesign(.rounded)
                     .foregroundStyle(formatted != nil ? color : .secondary)
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)
-                if formatted != nil && !unit.isEmpty {
+                if formatted != nil && !unit.isEmpty && !isPercent {
                     Text(unit)
                         .font(.caption2)
                         .foregroundStyle(.secondary)
@@ -538,14 +562,17 @@ struct SynchronizedChartsView: View {
         _ label: String,
         _ color: Color,
         unit: String,
+        rangeFractionDigits: ClosedRange<Int>,
         height: CGFloat,
         yDomain: ClosedRange<Double>,
+        yAxisTickCount: Int = 3,
         interpolation: InterpolationMethod,
         work: Bool = false,
         showTimeAxis: Bool = false,
         selectedValue: @escaping (SynchronizedTracePoint) -> Double?
     ) -> some View {
-        VStack(alignment: .leading, spacing: RunLabSpacing.xs) {
+        let unitSuffix = unit == "%" ? "%" : " \(unit)"
+        return VStack(alignment: .leading, spacing: RunLabSpacing.xs) {
             HStack(alignment: .center, spacing: 8) {
                 Circle()
                     .fill(color)
@@ -555,7 +582,7 @@ struct SynchronizedChartsView: View {
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(.primary)
                 if let range = data.range {
-                    Text("\(range.lowerBound.formatted(.number.precision(.fractionLength(0...1))))–\(range.upperBound.formatted(.number.precision(.fractionLength(0...1)))) \(unit)")
+                    Text("\(range.lowerBound.formatted(.number.precision(.fractionLength(rangeFractionDigits))))–\(range.upperBound.formatted(.number.precision(.fractionLength(rangeFractionDigits))))\(unitSuffix)")
                         .font(.caption.weight(.medium))
                         .fontDesign(.rounded)
                         .foregroundStyle(.secondary)
@@ -567,9 +594,11 @@ struct SynchronizedChartsView: View {
                 data,
                 title: label,
                 unit: unit,
+                rangeFractionDigits: rangeFractionDigits,
                 color: color,
                 height: height,
                 yDomain: yDomain,
+                yAxisTickCount: yAxisTickCount,
                 interpolation: interpolation,
                 work: work,
                 showTimeAxis: showTimeAxis,
@@ -582,22 +611,26 @@ struct SynchronizedChartsView: View {
         _ data: TelemetryTrack,
         title: String,
         unit: String,
+        rangeFractionDigits: ClosedRange<Int>,
         color: Color,
         height: CGFloat,
         yDomain: ClosedRange<Double>,
+        yAxisTickCount: Int,
         interpolation: InterpolationMethod,
         work: Bool,
         showTimeAxis: Bool,
         selectedValue: @escaping (SynchronizedTracePoint) -> Double?
     ) -> some View {
+        let unitSuffix = unit == "%" ? "%" : " \(unit)"
         let summaryLabel: String = {
             if let range = data.range {
-                let low = range.lowerBound.formatted(.number.precision(.fractionLength(0...1)))
-                let high = range.upperBound.formatted(.number.precision(.fractionLength(0...1)))
-                return "\(title), \(low) to \(high) \(unit)."
+                let low = range.lowerBound.formatted(.number.precision(.fractionLength(rangeFractionDigits)))
+                let high = range.upperBound.formatted(.number.precision(.fractionLength(rangeFractionDigits)))
+                return "\(title), \(low) to \(high)\(unitSuffix)."
             }
             return "\(title) chart."
         }()
+        let axisFractionDigits: ClosedRange<Int> = rangeFractionDigits == 0...0 ? 0...0 : 0...1
         let scrubPoint = scrubbedSecond != nil ? selected : nil
         let scrubY = scrubPoint.flatMap(selectedValue)
 
@@ -686,12 +719,12 @@ struct SynchronizedChartsView: View {
             plotArea.clipped()
         }
         .chartYAxis {
-            AxisMarks(position: .trailing, values: .automatic(desiredCount: 3)) { value in
+            AxisMarks(position: .trailing, values: .automatic(desiredCount: yAxisTickCount)) { value in
                 AxisGridLine(stroke: StrokeStyle(lineWidth: 0.75))
                     .foregroundStyle(Color.primary.opacity(0.06))
                 AxisValueLabel {
                     if let number = value.as(Double.self) {
-                        Text(number.formatted(.number.precision(.fractionLength(0...1))))
+                        Text(number.formatted(.number.precision(.fractionLength(axisFractionDigits))))
                             .font(.caption2)
                             .fontDesign(.rounded)
                             .foregroundStyle(.secondary.opacity(0.85))
@@ -720,7 +753,9 @@ struct SynchronizedChartsView: View {
                 HoldScrubOverlay(
                     onTap: { locationX in
                         guard let plotFrame = proxy.plotFrame else { return }
-                        let x = locationX - geo[plotFrame].origin.x
+                        let frame = geo[plotFrame]
+                        guard (frame.minX...frame.maxX).contains(locationX) else { return }
+                        let x = locationX - frame.origin.x
                         if let second = proxy.value(atX: x, as: Double.self) {
                             let clamped = min(end, max(0, second))
                             if isPinnedByTap, let current = scrubbedSecond, abs(current - clamped) < max(2, end * 0.03) {
@@ -733,7 +768,9 @@ struct SynchronizedChartsView: View {
                     },
                     onScrub: { locationX in
                         guard let plotFrame = proxy.plotFrame else { return }
-                        let x = locationX - geo[plotFrame].origin.x
+                        let frame = geo[plotFrame]
+                        guard (frame.minX...frame.maxX).contains(locationX) else { return }
+                        let x = locationX - frame.origin.x
                         if let second = proxy.value(atX: x, as: Double.self) {
                             updateScrubbedSecond(second, pinned: false)
                         }
@@ -749,7 +786,9 @@ struct SynchronizedChartsView: View {
                     .contentShape(Rectangle())
                     .onTapGesture { location in
                         guard let plotFrame = proxy.plotFrame else { return }
-                        let x = location.x - geo[plotFrame].origin.x
+                        let frame = geo[plotFrame]
+                        guard (frame.minX...frame.maxX).contains(location.x) else { return }
+                        let x = location.x - frame.origin.x
                         if let second = proxy.value(atX: x, as: Double.self) {
                             let clamped = min(end, max(0, second))
                             if isPinnedByTap, let current = scrubbedSecond, abs(current - clamped) < max(2, end * 0.03) {
@@ -767,8 +806,9 @@ struct SynchronizedChartsView: View {
                                 guard case let .second(true, drag) = value,
                                       let location = drag?.location,
                                       let plotFrame = proxy.plotFrame else { return }
-                                let originX = geo[plotFrame].origin.x
-                                let x = location.x - originX
+                                let frame = geo[plotFrame]
+                                guard (frame.minX...frame.maxX).contains(location.x) else { return }
+                                let x = location.x - frame.origin.x
                                 if let second = proxy.value(atX: x, as: Double.self) {
                                     updateScrubbedSecond(second, pinned: false)
                                 }
@@ -785,6 +825,7 @@ struct SynchronizedChartsView: View {
         .frame(height: height)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(summaryLabel)
+        .accessibilityAdjustableAction(adjustScrub)
     }
 }
 
@@ -806,6 +847,7 @@ private struct HoldScrubOverlay: UIViewRepresentable {
             action: #selector(Coordinator.handleTap(_:))
         )
         tap.cancelsTouchesInView = false
+        tap.delegate = context.coordinator
         let press = UILongPressGestureRecognizer(
             target: context.coordinator,
             action: #selector(Coordinator.handlePress(_:))
@@ -813,6 +855,7 @@ private struct HoldScrubOverlay: UIViewRepresentable {
         press.minimumPressDuration = 0.25
         press.allowableMovement = 10
         press.cancelsTouchesInView = false
+        press.delegate = context.coordinator
         tap.require(toFail: press)
         view.addGestureRecognizer(press)
         view.addGestureRecognizer(tap)
@@ -826,7 +869,7 @@ private struct HoldScrubOverlay: UIViewRepresentable {
     }
 
     @MainActor
-    final class Coordinator: NSObject {
+    final class Coordinator: NSObject, UIGestureRecognizerDelegate {
         var onTap: (CGFloat) -> Void
         var onScrub: (CGFloat) -> Void
         var onEnd: () -> Void
@@ -839,6 +882,22 @@ private struct HoldScrubOverlay: UIViewRepresentable {
             self.onTap = onTap
             self.onScrub = onScrub
             self.onEnd = onEnd
+        }
+
+        func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+            guard let view = gestureRecognizer.view else { return true }
+            if let window = view.window, gestureRecognizer.location(in: window).x < 24 {
+                return false
+            }
+            var current: UIView? = view.superview
+            while let ancestor = current {
+                if let scrollView = ancestor as? UIScrollView,
+                   scrollView.isDragging || scrollView.isDecelerating {
+                    return false
+                }
+                current = ancestor.superview
+            }
+            return true
         }
 
         @objc func handleTap(_ recognizer: UITapGestureRecognizer) {
