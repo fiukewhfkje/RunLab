@@ -8,30 +8,62 @@
 
 /* Begin PBXBuildFile section */
 		1527F68809888493A613E40D /* DemoModeBanner.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4252FC119B2ACF86E8711C73 /* DemoModeBanner.swift */; };
+		20FC7F974F0F1786A0265FAB /* RootTabView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 81D50043C754F90E98B8CEA8 /* RootTabView.swift */; };
 		2477035C2CCC542BF91F98C3 /* HealthKitService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 706652DF5E62830384297F72 /* HealthKitService.swift */; };
 		2592AD69CFD5499792A2BDED /* RunLabTheme.swift in Sources */ = {isa = PBXBuildFile; fileRef = 58DD55392C567C9FFAFF838D /* RunLabTheme.swift */; };
+		2C3D21BBB29538E6DA6B70CF /* LabTabView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3B8B632DD7F0D957737B4FA6 /* LabTabView.swift */; };
+		31F2ED977C55A9FC7B4AE677 /* ManualConsoleEntrySheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6AEB2A0D3101157880F5404B /* ManualConsoleEntrySheet.swift */; };
+		3CF88B53E040D4E14872F449 /* RunCalendarView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 24A4FFDF47A4EF53FE5156F0 /* RunCalendarView.swift */; };
 		407F94D25B5EBC73B24EBF1B /* ProvenanceBadge.swift in Sources */ = {isa = PBXBuildFile; fileRef = E7C5171F4779A61A4E88C8A2 /* ProvenanceBadge.swift */; };
+		4C98A0AEC9F3739EB3CE6BA2 /* TrendsAndComparisonSectionView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 73668D0627A4DCEB086CB4CF /* TrendsAndComparisonSectionView.swift */; };
+		52D4C7BC1AA2F5326AAC8F60 /* OverviewTabView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4C97FED7200AC24665D7966A /* OverviewTabView.swift */; };
+		546D5360FE90BFCC40BE3376 /* SessionMatchSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = BDF189C6E3C88E049A529341 /* SessionMatchSheet.swift */; };
+		5726C50934C7F431113FEB2E /* SettingsSheetView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 06B352FCB89AE3A17C5C9F41 /* SettingsSheetView.swift */; };
+		62013FBCD4E3B96E2960A8F5 /* BLEProbeSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1B1271EC98BE968C7B462496 /* BLEProbeSheet.swift */; };
+		6F6C5ACA32986EB557AE0BD5 /* MethodologyView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F902D484B4198396C8DDCD9D /* MethodologyView.swift */; };
+		78FF0C2989E020BF99DAAF78 /* DeviceAgreementSectionView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9E99CEAE1B9CABF7B34F9210 /* DeviceAgreementSectionView.swift */; };
+		916D0E7085E5A07876B12619 /* CaptureTabView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B52E9DB66494031F849B95E3 /* CaptureTabView.swift */; };
+		98FCA0235362F24D07AB4137 /* PersonalRecordsSectionView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 136660080E7295ACD4E2C06D /* PersonalRecordsSectionView.swift */; };
 		9A38255E31E73FF60CC692EF /* StateBannerViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3CB074B2DA202CC1B3A6BBD1 /* StateBannerViews.swift */; };
 		A77A381E8D3132F4FF3996C1 /* FlatEquivalentDeltaBanner.swift in Sources */ = {isa = PBXBuildFile; fileRef = 70498717CD6F74C0C39E2CAC /* FlatEquivalentDeltaBanner.swift */; };
 		A8C4CDA86AAB39EDE5214510 /* MetricCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA62EA07878D3D42FACCC76D /* MetricCard.swift */; };
 		BCA3DC1942C04EABB6519FA1 /* FTMSTreadmillManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 288A290A5E3C3B08B355D92A /* FTMSTreadmillManager.swift */; };
 		BE1B7F48F2726B423CF5E03D /* RunLabCore in Frameworks */ = {isa = PBXBuildFile; productRef = 3E5E0230C1135048CAEB6EF0 /* RunLabCore */; };
+		E125B681FF4F96586C6C3ACE /* WorkoutsTabView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 57F0529041A558FB3ABD77A1 /* WorkoutsTabView.swift */; };
+		E6E4D431FD1C5FD9E21E81BD /* SynchronizedChartsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8523830002C45A8313CE9CB5 /* SynchronizedChartsView.swift */; };
+		E95CC434FE6FFE406C76CFF9 /* WorkoutDetailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AFF9C70F720AD72B00C89E04 /* WorkoutDetailView.swift */; };
 		FFC85CAD98D4BDF94AA6B614 /* RunLabApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = CF5E7CC3010895EEB6092B73 /* RunLabApp.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
+		06B352FCB89AE3A17C5C9F41 /* SettingsSheetView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsSheetView.swift; sourceTree = "<group>"; };
+		136660080E7295ACD4E2C06D /* PersonalRecordsSectionView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PersonalRecordsSectionView.swift; sourceTree = "<group>"; };
+		1B1271EC98BE968C7B462496 /* BLEProbeSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BLEProbeSheet.swift; sourceTree = "<group>"; };
+		24A4FFDF47A4EF53FE5156F0 /* RunCalendarView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RunCalendarView.swift; sourceTree = "<group>"; };
 		288A290A5E3C3B08B355D92A /* FTMSTreadmillManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FTMSTreadmillManager.swift; sourceTree = "<group>"; };
 		2A475E6F8EA4C4B25F854BA8 /* RunLab.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = RunLab.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		3B8B632DD7F0D957737B4FA6 /* LabTabView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LabTabView.swift; sourceTree = "<group>"; };
 		3CB074B2DA202CC1B3A6BBD1 /* StateBannerViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StateBannerViews.swift; sourceTree = "<group>"; };
 		3D2A8E13BDEF5571E4AF00F4 /* RunLab.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = RunLab.entitlements; sourceTree = "<group>"; };
 		4252FC119B2ACF86E8711C73 /* DemoModeBanner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DemoModeBanner.swift; sourceTree = "<group>"; };
+		4C97FED7200AC24665D7966A /* OverviewTabView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OverviewTabView.swift; sourceTree = "<group>"; };
+		57F0529041A558FB3ABD77A1 /* WorkoutsTabView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkoutsTabView.swift; sourceTree = "<group>"; };
 		58DD55392C567C9FFAFF838D /* RunLabTheme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RunLabTheme.swift; sourceTree = "<group>"; };
+		6AEB2A0D3101157880F5404B /* ManualConsoleEntrySheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ManualConsoleEntrySheet.swift; sourceTree = "<group>"; };
 		70498717CD6F74C0C39E2CAC /* FlatEquivalentDeltaBanner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FlatEquivalentDeltaBanner.swift; sourceTree = "<group>"; };
 		706652DF5E62830384297F72 /* HealthKitService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HealthKitService.swift; sourceTree = "<group>"; };
+		73668D0627A4DCEB086CB4CF /* TrendsAndComparisonSectionView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TrendsAndComparisonSectionView.swift; sourceTree = "<group>"; };
+		81D50043C754F90E98B8CEA8 /* RootTabView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RootTabView.swift; sourceTree = "<group>"; };
+		8523830002C45A8313CE9CB5 /* SynchronizedChartsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SynchronizedChartsView.swift; sourceTree = "<group>"; };
+		9E99CEAE1B9CABF7B34F9210 /* DeviceAgreementSectionView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeviceAgreementSectionView.swift; sourceTree = "<group>"; };
 		AA62EA07878D3D42FACCC76D /* MetricCard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MetricCard.swift; sourceTree = "<group>"; };
+		AFF9C70F720AD72B00C89E04 /* WorkoutDetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkoutDetailView.swift; sourceTree = "<group>"; };
+		B52E9DB66494031F849B95E3 /* CaptureTabView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CaptureTabView.swift; sourceTree = "<group>"; };
+		BDF189C6E3C88E049A529341 /* SessionMatchSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SessionMatchSheet.swift; sourceTree = "<group>"; };
 		C4D0E7E71FA8737DB86B7129 /* RunLabCore */ = {isa = PBXFileReference; lastKnownFileType = folder; name = RunLabCore; path = Packages/RunLabCore; sourceTree = SOURCE_ROOT; };
 		CF5E7CC3010895EEB6092B73 /* RunLabApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RunLabApp.swift; sourceTree = "<group>"; };
 		E7C5171F4779A61A4E88C8A2 /* ProvenanceBadge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProvenanceBadge.swift; sourceTree = "<group>"; };
+		F902D484B4198396C8DDCD9D /* MethodologyView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MethodologyView.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -46,6 +78,28 @@
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
+		0C8BEDF15755DC56680886FF /* Capture */ = {
+			isa = PBXGroup;
+			children = (
+				1B1271EC98BE968C7B462496 /* BLEProbeSheet.swift */,
+				B52E9DB66494031F849B95E3 /* CaptureTabView.swift */,
+			);
+			path = Capture;
+			sourceTree = "<group>";
+		};
+		1B7064282A517E781F044AB0 /* Views */ = {
+			isa = PBXGroup;
+			children = (
+				0C8BEDF15755DC56680886FF /* Capture */,
+				D55CD2CC97850F385919946C /* Lab */,
+				58E4B67A0C70D7305ACFBE31 /* Overview */,
+				916B35A8B9A656CDCCBC7F5E /* Root */,
+				FF94647BB3A34953E2BE69CD /* Settings */,
+				FB02B0E256E7E0D00197BB42 /* Workouts */,
+			);
+			path = Views;
+			sourceTree = "<group>";
+		};
 		4F92C71302EB4C366D09252A = {
 			isa = PBXGroup;
 			children = (
@@ -53,6 +107,14 @@
 				90FB8B7837F1057B580D02D1 /* RunLab */,
 				8BCC9354B0CF5A1A991FF150 /* Products */,
 			);
+			sourceTree = "<group>";
+		};
+		58E4B67A0C70D7305ACFBE31 /* Overview */ = {
+			isa = PBXGroup;
+			children = (
+				4C97FED7200AC24665D7966A /* OverviewTabView.swift */,
+			);
+			path = Overview;
 			sourceTree = "<group>";
 		};
 		8A45466911FC7A02FAA5B833 /* Packages */ = {
@@ -79,8 +141,17 @@
 				B20464FDA95F55CC46D0D5D4 /* Components */,
 				9775CD18985DA313F8287892 /* Services */,
 				FD7EB353D9DDC32A34049815 /* Theme */,
+				1B7064282A517E781F044AB0 /* Views */,
 			);
 			path = RunLab;
+			sourceTree = "<group>";
+		};
+		916B35A8B9A656CDCCBC7F5E /* Root */ = {
+			isa = PBXGroup;
+			children = (
+				81D50043C754F90E98B8CEA8 /* RootTabView.swift */,
+			);
+			path = Root;
 			sourceTree = "<group>";
 		};
 		9775CD18985DA313F8287892 /* Services */ = {
@@ -104,12 +175,45 @@
 			path = Components;
 			sourceTree = "<group>";
 		};
+		D55CD2CC97850F385919946C /* Lab */ = {
+			isa = PBXGroup;
+			children = (
+				9E99CEAE1B9CABF7B34F9210 /* DeviceAgreementSectionView.swift */,
+				3B8B632DD7F0D957737B4FA6 /* LabTabView.swift */,
+				136660080E7295ACD4E2C06D /* PersonalRecordsSectionView.swift */,
+				73668D0627A4DCEB086CB4CF /* TrendsAndComparisonSectionView.swift */,
+			);
+			path = Lab;
+			sourceTree = "<group>";
+		};
+		FB02B0E256E7E0D00197BB42 /* Workouts */ = {
+			isa = PBXGroup;
+			children = (
+				6AEB2A0D3101157880F5404B /* ManualConsoleEntrySheet.swift */,
+				24A4FFDF47A4EF53FE5156F0 /* RunCalendarView.swift */,
+				BDF189C6E3C88E049A529341 /* SessionMatchSheet.swift */,
+				8523830002C45A8313CE9CB5 /* SynchronizedChartsView.swift */,
+				AFF9C70F720AD72B00C89E04 /* WorkoutDetailView.swift */,
+				57F0529041A558FB3ABD77A1 /* WorkoutsTabView.swift */,
+			);
+			path = Workouts;
+			sourceTree = "<group>";
+		};
 		FD7EB353D9DDC32A34049815 /* Theme */ = {
 			isa = PBXGroup;
 			children = (
 				58DD55392C567C9FFAFF838D /* RunLabTheme.swift */,
 			);
 			path = Theme;
+			sourceTree = "<group>";
+		};
+		FF94647BB3A34953E2BE69CD /* Settings */ = {
+			isa = PBXGroup;
+			children = (
+				F902D484B4198396C8DDCD9D /* MethodologyView.swift */,
+				06B352FCB89AE3A17C5C9F41 /* SettingsSheetView.swift */,
+			);
+			path = Settings;
 			sourceTree = "<group>";
 		};
 /* End PBXGroup section */
@@ -172,15 +276,31 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				62013FBCD4E3B96E2960A8F5 /* BLEProbeSheet.swift in Sources */,
+				916D0E7085E5A07876B12619 /* CaptureTabView.swift in Sources */,
 				1527F68809888493A613E40D /* DemoModeBanner.swift in Sources */,
+				78FF0C2989E020BF99DAAF78 /* DeviceAgreementSectionView.swift in Sources */,
 				BCA3DC1942C04EABB6519FA1 /* FTMSTreadmillManager.swift in Sources */,
 				A77A381E8D3132F4FF3996C1 /* FlatEquivalentDeltaBanner.swift in Sources */,
 				2477035C2CCC542BF91F98C3 /* HealthKitService.swift in Sources */,
+				2C3D21BBB29538E6DA6B70CF /* LabTabView.swift in Sources */,
+				31F2ED977C55A9FC7B4AE677 /* ManualConsoleEntrySheet.swift in Sources */,
+				6F6C5ACA32986EB557AE0BD5 /* MethodologyView.swift in Sources */,
 				A8C4CDA86AAB39EDE5214510 /* MetricCard.swift in Sources */,
+				52D4C7BC1AA2F5326AAC8F60 /* OverviewTabView.swift in Sources */,
+				98FCA0235362F24D07AB4137 /* PersonalRecordsSectionView.swift in Sources */,
 				407F94D25B5EBC73B24EBF1B /* ProvenanceBadge.swift in Sources */,
+				20FC7F974F0F1786A0265FAB /* RootTabView.swift in Sources */,
+				3CF88B53E040D4E14872F449 /* RunCalendarView.swift in Sources */,
 				FFC85CAD98D4BDF94AA6B614 /* RunLabApp.swift in Sources */,
 				2592AD69CFD5499792A2BDED /* RunLabTheme.swift in Sources */,
+				546D5360FE90BFCC40BE3376 /* SessionMatchSheet.swift in Sources */,
+				5726C50934C7F431113FEB2E /* SettingsSheetView.swift in Sources */,
 				9A38255E31E73FF60CC692EF /* StateBannerViews.swift in Sources */,
+				E6E4D431FD1C5FD9E21E81BD /* SynchronizedChartsView.swift in Sources */,
+				4C98A0AEC9F3739EB3CE6BA2 /* TrendsAndComparisonSectionView.swift in Sources */,
+				E95CC434FE6FFE406C76CFF9 /* WorkoutDetailView.swift in Sources */,
+				E125B681FF4F96586C6C3ACE /* WorkoutsTabView.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
