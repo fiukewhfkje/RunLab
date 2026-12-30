@@ -1,17 +1,31 @@
 name: RunLab
+options:
+  minimumXcodeGenVersion: "2.38.0"
+packages:
+  RunLabCore:
+    path: Packages/RunLabCore
 targets:
   RunLab:
     type: application
     platform: iOS
     deploymentTarget: "17.0"
-    sources: [RunLab]
+    sources:
+      - path: RunLab
+    dependencies:
+      - package: RunLabCore
+    entitlements:
+      path: RunLab/RunLab.entitlements
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.ashtonchang.RunLab
         TARGETED_DEVICE_FAMILY: "1"
         SWIFT_VERSION: "6.0"
         GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_CFBundleDisplayName: RunLab
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
         INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
-        MARKETING_VERSION: "0.1.0"
-        CURRENT_PROJECT_VERSION: 1
+        INFOPLIST_KEY_UISupportedInterfaceOrientations: UIInterfaceOrientationPortrait
+        INFOPLIST_KEY_NSHealthShareUsageDescription: "RunLab reads your indoor running workouts, heart rate, distance, steps, and outdoor cardio fitness locally on your iPhone to compare Watch and treadmill telemetry. RunLab never writes to Apple Health or uploads your data."
+        INFOPLIST_KEY_NSBluetoothAlwaysUsageDescription: "RunLab connects read-only to FTMS Bluetooth treadmills to record speed, incline, and distance during your indoor run. RunLab never sends commands to control your treadmill."
+        MARKETING_VERSION: "0.2.0"
+        CURRENT_PROJECT_VERSION: 2

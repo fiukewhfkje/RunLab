@@ -7,21 +7,44 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		BE1B7F48F2726B423CF5E03D /* RunLabCore in Frameworks */ = {isa = PBXBuildFile; productRef = 3E5E0230C1135048CAEB6EF0 /* RunLabCore */; };
 		FFC85CAD98D4BDF94AA6B614 /* RunLabApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = CF5E7CC3010895EEB6092B73 /* RunLabApp.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
 		2A475E6F8EA4C4B25F854BA8 /* RunLab.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = RunLab.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		3D2A8E13BDEF5571E4AF00F4 /* RunLab.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = RunLab.entitlements; sourceTree = "<group>"; };
+		C4D0E7E71FA8737DB86B7129 /* RunLabCore */ = {isa = PBXFileReference; lastKnownFileType = folder; name = RunLabCore; path = Packages/RunLabCore; sourceTree = SOURCE_ROOT; };
 		CF5E7CC3010895EEB6092B73 /* RunLabApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RunLabApp.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		9A3B8FB4E0D9FE5714A35406 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				BE1B7F48F2726B423CF5E03D /* RunLabCore in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
 		4F92C71302EB4C366D09252A = {
 			isa = PBXGroup;
 			children = (
+				8A45466911FC7A02FAA5B833 /* Packages */,
 				90FB8B7837F1057B580D02D1 /* RunLab */,
 				8BCC9354B0CF5A1A991FF150 /* Products */,
 			);
+			sourceTree = "<group>";
+		};
+		8A45466911FC7A02FAA5B833 /* Packages */ = {
+			isa = PBXGroup;
+			children = (
+				C4D0E7E71FA8737DB86B7129 /* RunLabCore */,
+			);
+			path = Packages;
 			sourceTree = "<group>";
 		};
 		8BCC9354B0CF5A1A991FF150 /* Products */ = {
@@ -35,6 +58,7 @@
 		90FB8B7837F1057B580D02D1 /* RunLab */ = {
 			isa = PBXGroup;
 			children = (
+				3D2A8E13BDEF5571E4AF00F4 /* RunLab.entitlements */,
 				CF5E7CC3010895EEB6092B73 /* RunLabApp.swift */,
 			);
 			path = RunLab;
@@ -48,6 +72,7 @@
 			buildConfigurationList = 911DF3C2E474E59E83965B73 /* Build configuration list for PBXNativeTarget "RunLab" */;
 			buildPhases = (
 				2092EDD0171E98DD48984AA5 /* Sources */,
+				9A3B8FB4E0D9FE5714A35406 /* Frameworks */,
 			);
 			buildRules = (
 			);
@@ -55,6 +80,7 @@
 			);
 			name = RunLab;
 			packageProductDependencies = (
+				3E5E0230C1135048CAEB6EF0 /* RunLabCore */,
 			);
 			productName = RunLab;
 			productReference = 2A475E6F8EA4C4B25F854BA8 /* RunLab.app */;
@@ -80,6 +106,9 @@
 			);
 			mainGroup = 4F92C71302EB4C366D09252A;
 			minimizedProjectReferenceProxies = 1;
+			packageReferences = (
+				9B39C5943E684A00189A2101 /* XCLocalSwiftPackageReference "Packages/RunLabCore" */,
+			);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = 8BCC9354B0CF5A1A991FF150 /* Products */;
 			projectDirPath = "";
@@ -106,17 +135,22 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = RunLab/RunLab.entitlements;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
-				CURRENT_PROJECT_VERSION = 1;
+				CURRENT_PROJECT_VERSION = 2;
 				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_CFBundleDisplayName = RunLab;
+				INFOPLIST_KEY_NSBluetoothAlwaysUsageDescription = "RunLab connects read-only to FTMS Bluetooth treadmills to record speed, incline, and distance during your indoor run. RunLab never sends commands to control your treadmill.";
+				INFOPLIST_KEY_NSHealthShareUsageDescription = "RunLab reads your indoor running workouts, heart rate, distance, steps, and outdoor cardio fitness locally on your iPhone to compare Watch and treadmill telemetry. RunLab never writes to Apple Health or uploads your data.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations = UIInterfaceOrientationPortrait;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 0.1.0;
+				MARKETING_VERSION = 0.2.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.ashtonchang.RunLab;
 				SDKROOT = iphoneos;
 				SWIFT_VERSION = 6.0;
@@ -245,17 +279,22 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = RunLab/RunLab.entitlements;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
-				CURRENT_PROJECT_VERSION = 1;
+				CURRENT_PROJECT_VERSION = 2;
 				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_CFBundleDisplayName = RunLab;
+				INFOPLIST_KEY_NSBluetoothAlwaysUsageDescription = "RunLab connects read-only to FTMS Bluetooth treadmills to record speed, incline, and distance during your indoor run. RunLab never sends commands to control your treadmill.";
+				INFOPLIST_KEY_NSHealthShareUsageDescription = "RunLab reads your indoor running workouts, heart rate, distance, steps, and outdoor cardio fitness locally on your iPhone to compare Watch and treadmill telemetry. RunLab never writes to Apple Health or uploads your data.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations = UIInterfaceOrientationPortrait;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 0.1.0;
+				MARKETING_VERSION = 0.2.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.ashtonchang.RunLab;
 				SDKROOT = iphoneos;
 				SWIFT_VERSION = 6.0;
@@ -285,6 +324,20 @@
 			defaultConfigurationName = Debug;
 		};
 /* End XCConfigurationList section */
+
+/* Begin XCLocalSwiftPackageReference section */
+		9B39C5943E684A00189A2101 /* XCLocalSwiftPackageReference "Packages/RunLabCore" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = Packages/RunLabCore;
+		};
+/* End XCLocalSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		3E5E0230C1135048CAEB6EF0 /* RunLabCore */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = RunLabCore;
+		};
+/* End XCSwiftPackageProductDependency section */
 	};
 	rootObject = 61D5C041A70383F84BE28CA1 /* Project object */;
 }
