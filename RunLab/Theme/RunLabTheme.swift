@@ -103,18 +103,6 @@ enum RunLabTheme {
         light: rgb(0x06, 0x5F, 0x46)
     )
 
-    static let provenanceManual = adaptiveColor(
-        dark: rgb(0xFC, 0xD3, 0x4D),
-        light: rgb(0x92, 0x40, 0x0E)
-    )
-
-    static let provenanceDerived = adaptiveColor(
-        dark: rgb(0xCB, 0xD5, 0xE1),
-        light: rgb(0x47, 0x55, 0x69)
-    )
-
-    static let provenanceExperimental = vo2
-
     // MARK: - Color Construction
 
     #if canImport(UIKit)
@@ -195,16 +183,6 @@ extension MeasurementProvenance {
         case .manualInput: "pencil.line"
         case .derived: "function"
         case .experimentalEstimate: "flask"
-        }
-    }
-
-    var badgeTint: Color {
-        switch self {
-        case .watchMeasured: RunLabTheme.provenanceWatch
-        case .treadmillMeasured: RunLabTheme.provenanceTreadmill
-        case .manualInput: RunLabTheme.provenanceManual
-        case .derived: RunLabTheme.provenanceDerived
-        case .experimentalEstimate: RunLabTheme.provenanceExperimental
         }
     }
 }

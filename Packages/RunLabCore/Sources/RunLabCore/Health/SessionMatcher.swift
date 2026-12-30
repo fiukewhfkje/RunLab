@@ -54,10 +54,32 @@ public struct SessionMatchCandidate: Sendable, Equatable, Identifiable {
 /// Aligns HealthKit workouts and treadmill sessions purely from absolute timestamps and explicit user offsets.
 /// Never shifts timestamps automatically to align HR peaks with speed peaks.
 public enum SessionMatcher: Sendable {
+    private static func gap(_ lhs: TimeIntervalWindow, _ rhs: TimeIntervalWindow) -> TimeInterval {
+        max(0, max(lhs.start, rhs.start).timeIntervalSince(min(lhs.end, rhs.end)))
+    }
+
+    static func matchableSessionIDs(in sessions: [MatchedRunSession]) -> Set<UUID> {
+        let treadmills = sessions.compactMap { session -> (UUID, TimeIntervalWindow)? in
+            guard session.healthKitWorkout == nil, let treadmill = session.treadmillSession else { return nil }
+            return (session.id, treadmill.window)
+        }
+        var ids = Set<UUID>()
+        for session in sessions where session.treadmillSession == nil {
+            guard let workout = session.healthKitWorkout else { continue }
+            for (id, window) in treadmills where gap(workout.window, window) <= defaultGapTolerance {
+                ids.insert(session.id)
+                ids.insert(id)
+            }
+        }
+        return ids
+    }
+
+    public static let defaultGapTolerance: TimeInterval = 300
+
     public static func findMatchCandidates(
         workout: HealthKitWorkoutRecord,
         treadmillSessions: [TreadmillSessionRecord],
-        maxGapToleranceSeconds: TimeInterval = 300
+        maxGapToleranceSeconds: TimeInterval = defaultGapTolerance
     ) -> [SessionMatchCandidate] {
         let tolerance = max(0, maxGapToleranceSeconds)
         let workoutWindow = workout.window
@@ -69,18 +91,8 @@ public enum SessionMatcher: Sendable {
         for treadmill in treadmillSessions {
             let treadmillWindow = treadmill.window
             let overlapSeconds = workoutWindow.overlapDuration(with: treadmillWindow)
-            let gapSeconds: TimeInterval
-            if overlapSeconds > 0 {
-                gapSeconds = 0
-            } else {
-                let latestStart = max(workoutWindow.start, treadmillWindow.start)
-                let earliestEnd = min(workoutWindow.end, treadmillWindow.end)
-                gapSeconds = max(0, latestStart.timeIntervalSince(earliestEnd))
-            }
-
-            guard overlapSeconds > 0 || gapSeconds <= tolerance else {
-                continue
-            }
+            let gapSeconds = gap(workoutWindow, treadmillWindow)
+            guard gapSeconds <= tolerance else { continue }
 
             let maxDuration = max(workoutWindow.duration, treadmillWindow.duration)
             let overlapRatio = maxDuration > 0 ? overlapSeconds / maxDuration : 0
@@ -176,14 +188,7 @@ public enum SessionMatcher: Sendable {
         let maxDuration = max(workout.window.duration, adjustedTreadmillWindow.duration)
         let overlapRatio = maxDuration > 0 ? overlapSeconds / maxDuration : 0
 
-        let gapSeconds: TimeInterval
-        if overlapSeconds > 0 {
-            gapSeconds = 0
-        } else {
-            let latestStart = max(workout.window.start, adjustedTreadmillWindow.start)
-            let earliestEnd = min(workout.window.end, adjustedTreadmillWindow.end)
-            gapSeconds = max(0, latestStart.timeIntervalSince(earliestEnd))
-        }
+        let gapSeconds = gap(workout.window, adjustedTreadmillWindow)
 
         let workoutPauses = clampedMergedWindows(workout.pauseIntervals, inside: workout.window)
         let workoutPauseSeconds = workoutPauses.reduce(0.0) { $0 + $1.duration }

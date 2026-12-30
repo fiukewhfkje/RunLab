@@ -39,7 +39,7 @@ struct CaptureTabView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ScaledMetric(relativeTo: .largeTitle) private var elapsedHeroSize: CGFloat = 60
     @ScaledMetric(relativeTo: .title) private var telemetryValueSize: CGFloat = 30
-    @State private var showingProbe = false
+    @State private var showingDiagnostics = false
     @State private var showingEndConfirmation = false
     @State private var saving = false
     @State private var pendingRecord: TreadmillSessionRecord?
@@ -82,26 +82,26 @@ struct CaptureTabView: View {
                     bottomControlsBar
                 }
             }
-            .navigationTitle("Capture")
+            .navigationTitle("Treadmill")
             #if os(iOS)
-            .navigationBarTitleDisplayMode(.large)
+            .navigationBarTitleDisplayMode(showLiveTelemetry ? .inline : .large)
             #endif
             .toolbar {
                 ToolbarItemGroup(placement: .topBarTrailing) {
                     Menu {
                         Button(action: onOpenManualEntry) {
-                            Label("Log Manually", systemImage: "pencil.line")
+                            Label("Log Run", systemImage: "pencil.line")
                         }
                         Button {
-                            showingProbe = true
+                            showingDiagnostics = true
                         } label: {
-                            Label("BLE Probe", systemImage: "antenna.radiowaves.left.and.right")
+                            Label("BLE Diagnostics", systemImage: "antenna.radiowaves.left.and.right")
                         }
                         .disabled(saving || pendingRecord != nil)
                     } label: {
                         Image(systemName: "ellipsis.circle")
                     }
-                    .accessibilityLabel("More capture options")
+                    .accessibilityLabel("More treadmill options")
 
                     Button(action: onOpenSettings) {
                         Image(systemName: "gearshape")
@@ -109,7 +109,7 @@ struct CaptureTabView: View {
                     .accessibilityLabel("Settings")
                 }
             }
-            .sheet(isPresented: $showingProbe) {
+            .sheet(isPresented: $showingDiagnostics) {
                 BLEProbeSheet(captureVM: captureVM, units: units)
             }
             .confirmationDialog(
@@ -117,7 +117,7 @@ struct CaptureTabView: View {
                 isPresented: $showingEndConfirmation,
                 titleVisibility: .visible
             ) {
-                Button("End & Save", role: .destructive) {
+                Button("End & Save") {
                     Task {
                         guard let record = await captureVM.stopAndFinalize(), record.captureMode == .ftmsLive else {
                             return
@@ -125,9 +125,10 @@ struct CaptureTabView: View {
                         await save(record)
                     }
                 }
+                Button("Discard Run", role: .destructive) {
+                    Task { _ = await captureVM.stopAndFinalize() }
+                }
                 Button("Cancel", role: .cancel) {}
-            } message: {
-                Text("Saves this run to RunLab.")
             }
             .onAppear {
                 updateIdleTimer()
@@ -230,22 +231,13 @@ struct CaptureTabView: View {
             }
 
             if !captureVM.isReplayMode && !state.hasActivePeripheral && canScan {
-                if state == .scanning || !captureVM.discoveredDevices.isEmpty {
+                if !captureVM.discoveredDevices.isEmpty {
                     Divider()
-
-                    if captureVM.discoveredDevices.isEmpty {
-                        Text("Searching…")
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(.vertical, RunLabSpacing.xs)
-                    } else {
-                        VStack(spacing: 0) {
-                            ForEach(Array(captureVM.discoveredDevices.enumerated()), id: \.element.id) { index, device in
-                                discoveredDeviceRow(device)
-                                if index < captureVM.discoveredDevices.count - 1 {
-                                    Divider()
-                                }
+                    VStack(spacing: 0) {
+                        ForEach(Array(captureVM.discoveredDevices.enumerated()), id: \.element.id) { index, device in
+                            discoveredDeviceRow(device)
+                            if index < captureVM.discoveredDevices.count - 1 {
+                                Divider()
                             }
                         }
                     }
@@ -313,7 +305,7 @@ struct CaptureTabView: View {
                             .font(.headline)
                             .foregroundStyle(.primary)
 
-                        Text(activeStatusText)
+                        Text(state.captureStatus)
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
@@ -335,7 +327,7 @@ struct CaptureTabView: View {
             }
 
             if captureVM.isSignalStale {
-                Label("Signal paused · Last readings shown", systemImage: "exclamationmark.triangle")
+                Label("Signal paused. Showing last readings.", systemImage: "exclamationmark.triangle")
                     .font(.footnote)
                     .foregroundStyle(RunLabTheme.warning)
             }
@@ -369,12 +361,12 @@ struct CaptureTabView: View {
                     .minimumScaleFactor(0.65)
             }
             .frame(maxWidth: .infinity)
-            .padding(.vertical, RunLabSpacing.xl)
+            .padding(.vertical, RunLabSpacing.sm)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("Elapsed Time, \(liveStatusLabel)")
             .accessibilityValue(RunLabFormatting.formatDuration(seconds: captureVM.elapsedSeconds))
 
-            if typeSize.isAccessibilitySize {
+            if typeSize >= .xxLarge {
                 VStack(spacing: RunLabSpacing.md) {
                     telemetryTile("Speed", speedText, color: RunLabTheme.speed, symbol: "gauge.with.dots.needle.67percent")
                     telemetryTile("Pace", paceText, color: .primary, symbol: "timer")
@@ -496,7 +488,7 @@ struct CaptureTabView: View {
 
             VStack(spacing: RunLabSpacing.sm) {
                 if saving {
-                    ProgressView("Saving recording…")
+                    ProgressView("Saving run…")
                         .frame(maxWidth: .infinity, minHeight: 48)
                 } else if let pendingRecord {
                     SyncStatusBanner(
@@ -507,43 +499,27 @@ struct CaptureTabView: View {
                         action: { Task { await save(pendingRecord) } }
                     )
                 } else if captureVM.isRecording {
-                    if captureVM.isPaused {
-                        controlsLayout {
-                            Button {
+                    controlsLayout {
+                        Button {
+                            if captureVM.isPaused {
                                 captureVM.resumeRecording()
-                            } label: {
-                                Label("Resume", systemImage: "play.fill")
-                                    .frame(maxWidth: .infinity)
-                            }
-                            .buttonStyle(RunLabPrimaryButtonStyle())
-
-                            Button(role: .destructive) {
-                                showingEndConfirmation = true
-                            } label: {
-                                Label("End & Save", systemImage: "stop.fill")
-                                    .foregroundStyle(RunLabTheme.critical)
-                                    .frame(maxWidth: .infinity)
-                            }
-                            .buttonStyle(RunLabSecondaryButtonStyle())
-                        }
-                    } else {
-                        controlsLayout {
-                            Button {
+                            } else {
                                 captureVM.pauseRecording()
-                            } label: {
-                                Label("Pause", systemImage: "pause.fill")
-                                    .frame(maxWidth: .infinity)
                             }
-                            .buttonStyle(RunLabPrimaryButtonStyle())
-
-                            Button {
-                                showingEndConfirmation = true
-                            } label: {
-                                Label("End", systemImage: "stop.fill")
-                                    .frame(maxWidth: .infinity)
-                            }
-                            .buttonStyle(RunLabSecondaryButtonStyle())
+                        } label: {
+                            Label(captureVM.isPaused ? "Resume" : "Pause",
+                                  systemImage: captureVM.isPaused ? "play.fill" : "pause.fill")
+                                .frame(maxWidth: .infinity)
                         }
+                        .buttonStyle(RunLabPrimaryButtonStyle())
+
+                        Button {
+                            showingEndConfirmation = true
+                        } label: {
+                            Label("End", systemImage: "stop.fill")
+                                .frame(maxWidth: .infinity)
+                        }
+                        .buttonStyle(RunLabSecondaryButtonStyle())
                     }
                 } else if captureVM.isConnected {
                     Button {
@@ -554,30 +530,24 @@ struct CaptureTabView: View {
                     }
                     .buttonStyle(RunLabPrimaryButtonStyle())
                     .disabled(captureVM.isSignalStale)
-
-                    if captureVM.isSignalStale {
-                        Text("Signal paused")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
                 }
             }
             .padding(.horizontal, RunLabSpacing.lg)
             .padding(.vertical, RunLabSpacing.md)
         }
-        .background(.ultraThinMaterial)
+        .background(RunLabTheme.canvasBackground)
     }
 
     // MARK: - Helpers
 
     private var rowLayout: AnyLayout {
-        typeSize.isAccessibilitySize
+        typeSize >= .xxLarge
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: RunLabSpacing.sm))
             : AnyLayout(HStackLayout(alignment: .center, spacing: RunLabSpacing.sm))
     }
 
     private var controlsLayout: AnyLayout {
-        typeSize.isAccessibilitySize
+        typeSize >= .xxLarge
             ? AnyLayout(VStackLayout(spacing: RunLabSpacing.sm))
             : AnyLayout(HStackLayout(spacing: RunLabSpacing.md))
     }
@@ -587,16 +557,6 @@ struct CaptureTabView: View {
         case .connecting, .reconnecting: true
         default: false
         }
-    }
-
-    private var activeStatusText: String {
-        if captureVM.isReplayMode {
-            return "Replay"
-        }
-        if captureVM.isRecording {
-            return captureVM.isPaused ? "Paused" : "Recording"
-        }
-        return state.captureStatus
     }
 
     private var liveStatusLabel: String {
@@ -625,12 +585,8 @@ struct CaptureTabView: View {
         switch state {
         case .poweredOff, .unauthorized, .unsupported:
             RunLabTheme.warning
-        case .scanning, .connecting, .reconnecting:
-            RunLabTheme.tint
-        case .connected:
-            RunLabTheme.positiveDelta
         default:
-            RunLabTheme.speed
+            RunLabTheme.tint
         }
     }
 
@@ -649,7 +605,7 @@ struct CaptureTabView: View {
             return RunLabTheme.critical
         }
         if captureVM.isConnected || captureVM.isReplayMode {
-            return RunLabTheme.positiveDelta
+            return RunLabTheme.tint
         }
         return .secondary
     }
@@ -748,7 +704,7 @@ private enum SignalStrength {
 
     var color: Color {
         switch self {
-        case .strong: RunLabTheme.positiveDelta
+        case .strong: RunLabTheme.tint
         case .fair: RunLabTheme.warning
         case .weak: .secondary
         }

@@ -145,6 +145,14 @@ struct ManualConsoleEntrySheet: View {
         return nil
     }
 
+    private var hasAnyInput: Bool {
+        !distance.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            || !minutes.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            || !seconds.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            || !grade.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            || !notes.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
     private var entry: ManualConsoleEntry? {
         guard duration != nil, let meters = distanceMeters, parsedIncline.valid else { return nil }
         let label = appStore.activeProfile.preferredTreadmillLabel
@@ -163,7 +171,7 @@ struct ManualConsoleEntrySheet: View {
     private var navigationTitleText: String {
         if existing == nil { return "Log Run" }
         if existing?.treadmillSession?.manualEntry == nil && focusIncline { return "Add Incline" }
-        return "Treadmill Data"
+        return "Edit Run"
     }
 
     var body: some View {
@@ -188,9 +196,14 @@ struct ManualConsoleEntrySheet: View {
                             .fontDesign(.rounded)
                             .foregroundStyle(impliedPaceText == "—" ? Color.secondary : RunLabTheme.speed)
                     }
+                } header: {
+                    Text("Run Totals")
                 } footer: {
                     if let message = validationMessage {
                         Text(message).foregroundStyle(RunLabTheme.warning)
+                    } else if entry == nil && (focusIncline || hasAnyInput) {
+                        Text("Enter distance and time to save.")
+                            .foregroundStyle(.secondary)
                     }
                 }
 
@@ -286,8 +299,10 @@ struct ManualConsoleEntrySheet: View {
             }
             if focusIncline {
                 Task { @MainActor in
-                    try? await Task.sleep(for: .milliseconds(100))
-                    focusedField = .grade
+                    try? await Task.sleep(for: .milliseconds(200))
+                    if focusedField == nil {
+                        focusedField = .grade
+                    }
                 }
             }
         }

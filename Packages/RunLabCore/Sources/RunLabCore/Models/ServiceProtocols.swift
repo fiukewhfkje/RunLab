@@ -11,6 +11,7 @@ public struct HealthSyncDelta: Sendable, Equatable {
     public var addedOrUpdatedWorkouts: [HealthKitWorkoutRecord]
     public var deletedWorkoutIDs: [UUID]
     public var outdoorVO2MaxSamples: [OutdoorVO2MaxSample]
+    public var didFetchOutdoorVO2Max: Bool
     public var detectedAgeYears: Int?
     public var detectedRestingHeartRateBPM: Double?
     public var newAnchorData: Data?
@@ -20,6 +21,7 @@ public struct HealthSyncDelta: Sendable, Equatable {
         addedOrUpdatedWorkouts: [HealthKitWorkoutRecord] = [],
         deletedWorkoutIDs: [UUID] = [],
         outdoorVO2MaxSamples: [OutdoorVO2MaxSample] = [],
+        didFetchOutdoorVO2Max: Bool = false,
         detectedAgeYears: Int? = nil,
         detectedRestingHeartRateBPM: Double? = nil,
         newAnchorData: Data? = nil,
@@ -28,6 +30,7 @@ public struct HealthSyncDelta: Sendable, Equatable {
         self.addedOrUpdatedWorkouts = addedOrUpdatedWorkouts
         self.deletedWorkoutIDs = deletedWorkoutIDs
         self.outdoorVO2MaxSamples = outdoorVO2MaxSamples
+        self.didFetchOutdoorVO2Max = didFetchOutdoorVO2Max
         self.detectedAgeYears = detectedAgeYears
         self.detectedRestingHeartRateBPM = detectedRestingHeartRateBPM
         self.newAnchorData = newAnchorData

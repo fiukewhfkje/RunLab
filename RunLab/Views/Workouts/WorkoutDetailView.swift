@@ -70,7 +70,7 @@ struct WorkoutDetailView: View {
                 ContentUnavailableView("Run Unavailable", systemImage: "figure.run")
             }
         }
-        .navigationTitle("Workout")
+        .navigationTitle("Run")
         .navigationBarTitleDisplayMode(.inline)
         .sheet(isPresented: $showSegmentInspector) {
             if let run, let analysis = appStore.analysis(for: run.id) {
@@ -158,13 +158,17 @@ struct WorkoutDetailView: View {
 
     @ViewBuilder
     private func actions(_ run: MatchedRunSession) -> some View {
-        if !run.isMatched && !appStore.matchCandidates(for: run).isEmpty {
+        if !run.isMatched && appStore.hasMatchCandidates(for: run.id) {
             Button(run.healthKitWorkout == nil ? "Match with Watch" : "Match with Treadmill",
                    systemImage: "link") { matching = true }
         }
-        if run.treadmillSession == nil || run.treadmillSession?.manualEntry != nil {
-            Button(run.treadmillSession == nil ? "Add Console Data" : "Edit Console Data",
-                   systemImage: "pencil.line") {
+        if run.treadmillSession == nil {
+            Button("Add Incline", systemImage: "arrow.up.right") {
+                focusInclineOnManual = true
+                manual = true
+            }
+        } else if run.treadmillSession?.manualEntry != nil {
+            Button("Edit Run", systemImage: "pencil.line") {
                 focusInclineOnManual = false
                 manual = true
             }
@@ -173,7 +177,7 @@ struct WorkoutDetailView: View {
 
     private func content(_ run: MatchedRunSession) -> some View {
         let analysis = appStore.analysis(for: run.id)
-        let canMatch = !run.isMatched && !appStore.matchCandidates(for: run).isEmpty
+        let canMatch = !run.isMatched && appStore.hasMatchCandidates(for: run.id)
         return ScrollView {
             VStack(alignment: .leading, spacing: RunLabSpacing.lg) {
                 heroSummary(run, analysis: analysis, canMatch: canMatch)
@@ -289,14 +293,13 @@ struct WorkoutDetailView: View {
     private func sourceLabel(_ run: MatchedRunSession) -> some View {
         let info: (symbol: String, text: String) = {
             if run.isMatched {
-                let beltText = run.treadmillSession?.manualEntry != nil ? "Manual" : "Belt"
-                return ("applewatch", "Watch + \(beltText)")
+                return ("applewatch", "Watch + Treadmill")
             } else if run.healthKitWorkout != nil {
                 return ("applewatch", "Watch")
             } else if run.treadmillSession?.manualEntry != nil {
                 return ("pencil.line", "Manual")
             } else {
-                return ("figure.run", "Belt")
+                return ("figure.run", "Treadmill")
             }
         }()
 
@@ -423,13 +426,11 @@ struct WorkoutDetailView: View {
     private func secondaryMetricRows(_ analysis: WorkoutAnalysisSnapshot, run: MatchedRunSession) -> [MetricRow] {
         var rows: [MetricRow] = []
 
-        let vo2Result = analysis.vo2Max.isAvailable
-            ? analysis.vo2Max
-            : VO2MaxEstimator.estimateSingleRun(session: run, profile: appStore.activeProfile)
+        let vo2Result = appStore.effectiveVO2Max(for: run.id)
         switch vo2Result {
         case .available(let v, _, _, _, _):
             let teen = v.isTeenExploratory || (appStore.activeProfile.ageYears ?? 18) < 18
-            let subtitle: String? = teen ? "Exploratory (<18)" : (v.stageCount == 1 ? "Single-run est." : nil)
+            let subtitle: String? = teen ? "Under 18" : nil
             rows.append(
                 MetricRow(
                     id: "vo2max",
@@ -460,8 +461,8 @@ struct WorkoutDetailView: View {
            run.treadmillSession == nil || run.treadmillSession?.manualEntry != nil {
             rows.append(
                 MetricRow(
-                    id: "flat_adj_add",
-                    title: "Flat-Adj Pace",
+                    id: "flat_pace_add",
+                    title: "Flat Pace",
                     value: "Add incline",
                     unit: nil,
                     subtitle: nil,
@@ -605,6 +606,7 @@ struct WorkoutDetailView: View {
                             .font(row.isPlaceholder ? .subheadline.weight(.medium) : .headline.weight(.bold))
                             .fontDesign(.rounded)
                             .foregroundStyle(row.accent ?? .primary)
+                            .multilineTextAlignment(.trailing)
                         if let unit = row.unit {
                             Text(unit)
                                 .font(.caption.weight(.medium))
@@ -620,6 +622,7 @@ struct WorkoutDetailView: View {
             }
         }
         .padding(.vertical, RunLabSpacing.md)
+        .frame(minHeight: 44)
         .contentShape(Rectangle())
 
         if let action = row.action {
@@ -675,7 +678,7 @@ struct WorkoutDetailView: View {
                         Text("Avg / Peak bpm")
                             .gridColumnAlignment(.trailing)
                         if showHRR {
-                            Text("HRR")
+                            Text("HRR 30/60s")
                                 .gridColumnAlignment(.trailing)
                         }
                     }

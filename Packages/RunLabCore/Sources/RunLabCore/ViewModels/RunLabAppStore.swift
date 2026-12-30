@@ -38,6 +38,8 @@ public final class RunLabAppStore {
     public private(set) var demoProfile: UserPhysiologyProfile = UserPhysiologyProfile(ageYears: 17, restingHeartRateBPM: 54)
 
     public private(set) var analysisBySessionID: [UUID: WorkoutAnalysisSnapshot] = [:]
+    private var effectiveVO2BySessionID: [UUID: MetricAvailability<VO2MaxEstimate>] = [:]
+    private var matchableSessionIDs: Set<UUID> = []
     public private(set) var longitudinalVO2Max: MetricAvailability<VO2MaxEstimate> = .unavailable(
         reason: "No workouts loaded yet.",
         guidance: nil,
@@ -89,13 +91,11 @@ public final class RunLabAppStore {
     }
 
     public var activeSessions: [MatchedRunSession] {
-        (isDemoMode ? demoSessions : realSessions)
-            .sorted { $0.startDate > $1.startDate }
+        isDemoMode ? demoSessions : realSessions
     }
 
     public var activeOutdoorVO2Samples: [OutdoorVO2MaxSample] {
-        (isDemoMode ? demoOutdoorVO2Samples : realOutdoorVO2Samples)
-            .sorted { $0.date > $1.date }
+        isDemoMode ? demoOutdoorVO2Samples : realOutdoorVO2Samples
     }
 
     public var activeProfile: UserPhysiologyProfile {
@@ -129,12 +129,29 @@ public final class RunLabAppStore {
         analysisBySessionID[sessionID]
     }
 
+    public func effectiveVO2Max(for sessionID: UUID) -> MetricAvailability<VO2MaxEstimate> {
+        if let cached = effectiveVO2BySessionID[sessionID] { return cached }
+        guard let session = session(byID: sessionID) else {
+            return .unavailable(reason: "Session unavailable.", guidance: nil, methodVersion: MethodVersion.vo2SubmaxLinear)
+        }
+        return VO2MaxEstimator.estimateSingleRun(session: session, profile: activeProfile)
+    }
+
+    public func hasMatchCandidates(for sessionID: UUID) -> Bool {
+        matchableSessionIDs.contains(sessionID)
+    }
+
+    private func reloadRealData() async throws {
+        let outdoorSamples = try await store.loadOutdoorVO2Samples()
+        realSessions = try await store.loadAllSessions().filter { !$0.isDemo }.sorted { $0.startDate > $1.startDate }
+        realOutdoorVO2Samples = outdoorSamples.sorted { $0.date > $1.date }
+    }
+
     public func bootstrap() async {
         csvExporter.sweepOrphanedTemporaryExports()
         do {
             preferences = try await store.loadPreferences()
-            realSessions = try await store.loadAllSessions().filter { !$0.isDemo }
-            realOutdoorVO2Samples = try await store.loadOutdoorVO2Samples()
+            try await reloadRealData()
             if preferences.isDemoModeEnabled {
                 populateDemoCohortIfNeeded()
             }
@@ -165,14 +182,18 @@ public final class RunLabAppStore {
             statusNotice = AppStatusNotice(
                 tone: .warning,
                 message: "Apple Health is unavailable on this device.",
-                detail: "You can still record Bluetooth FTMS treadmill sessions or log manual console totals."
+                detail: "You can still record Bluetooth FTMS treadmill sessions or log manual run totals."
             )
             return
         }
 
         do {
-            statusNotice = AppStatusNotice(tone: .syncing, message: "Requesting read-only Apple Health access…")
+            statusNotice = AppStatusNotice(tone: .syncing, message: "Requesting Apple Health access…")
             healthAuthState = try await healthService.requestReadAuthorization()
+            guard healthAuthState == .requested else {
+                statusNotice = AppStatusNotice(tone: .error, message: "Apple Health authorization failed.")
+                return
+            }
             await syncHealthKit(forceFullRefresh: true)
         } catch {
             healthAuthState = .failed
@@ -186,6 +207,20 @@ public final class RunLabAppStore {
 
     @ObservationIgnored private var pendingHealthSync = false
     @ObservationIgnored private var pendingFullRefresh = false
+
+    public func markHealthAuthorizationAlreadyRequested() {
+        if healthAuthState == .notRequested { healthAuthState = .requested }
+    }
+
+    public func syncIfStale(minimumInterval: TimeInterval = 60) async {
+        guard !isDemoMode, !isSyncingHealth, healthService.isHealthDataAvailable,
+              healthAuthState == .requested else { return }
+        if let lastHealthSyncAt, nowProvider().timeIntervalSince(lastHealthSyncAt) < minimumInterval {
+            await exportIndoorVO2ToHealthIfEnabled()
+        } else {
+            await syncHealthKit(forceFullRefresh: false)
+        }
+    }
 
     public func syncHealthKit(forceFullRefresh: Bool = false) async {
         guard healthService.isHealthDataAvailable else {
@@ -217,13 +252,10 @@ public final class RunLabAppStore {
                 forceFullRefresh: forceFullRefresh,
                 now: nowProvider()
             )
-            realSessions = try await store.loadAllSessions().filter { !$0.isDemo }
-            realOutdoorVO2Samples = try await store.loadOutdoorVO2Samples()
+            try await reloadRealData()
             lastHealthSyncAt = summary.syncedAt
             reconciliationNotices = summary.reconciliation.notices
-            if healthAuthState == .notRequested {
-                healthAuthState = .requested
-            }
+            markHealthAuthorizationAlreadyRequested()
 
             let previousProfile = preferences.profile
             preferences.profile.fillMissingMeasurements(age: summary.detectedAgeYears,
@@ -279,10 +311,7 @@ public final class RunLabAppStore {
     }
 
     public func resetDemoData() {
-        let cohort = demoGenerator.generateCohort(referenceDate: nowProvider())
-        demoSessions = cohort.sessions
-        demoOutdoorVO2Samples = cohort.outdoorVO2Samples
-        demoProfile = cohort.demoProfile
+        populateDemoCohort()
         Task { await recomputeAnalytics() }
     }
 
@@ -301,7 +330,9 @@ public final class RunLabAppStore {
         preferences.syncIndoorVO2ToHealth = enabled
         try? await store.savePreferences(preferences)
         if enabled {
-            _ = try? await healthService.requestReadAuthorization()
+            guard healthService.isHealthDataAvailable, !isDemoMode else { return }
+            healthAuthState = (try? await healthService.requestReadAuthorization()) ?? .failed
+            guard healthAuthState == .requested else { return }
             await exportIndoorVO2ToHealthIfEnabled()
         }
     }
@@ -332,7 +363,7 @@ public final class RunLabAppStore {
             captureMode: .manualConsole,
             machineLabel: entry.machineLabel?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false
                 ? entry.machineLabel!.trimmingCharacters(in: .whitespacesAndNewlines)
-                : (preferences.profile.preferredTreadmillLabel ?? "Manual Console"),
+                : (preferences.profile.preferredTreadmillLabel ?? "Manual Run"),
             manualEntry: entry,
             totalDistanceMeters: entry.totalDistanceMeters,
             totalDistanceProvenance: .manualInput
@@ -512,29 +543,29 @@ public final class RunLabAppStore {
     // MARK: - Private helpers
 
     private func upsertSession(_ session: MatchedRunSession) async throws {
+        func insertOrReplace(in sessions: inout [MatchedRunSession]) {
+            sessions.removeAll { $0.id == session.id }
+            let index = sessions.firstIndex { $0.startDate <= session.startDate } ?? sessions.endIndex
+            sessions.insert(session, at: index)
+        }
         if session.isDemo {
-            if let idx = demoSessions.firstIndex(where: { $0.id == session.id }) {
-                demoSessions[idx] = session
-            } else {
-                demoSessions.insert(session, at: 0)
-            }
+            insertOrReplace(in: &demoSessions)
         } else {
             try await store.saveSession(session)
-            if let idx = realSessions.firstIndex(where: { $0.id == session.id }) {
-                realSessions[idx] = session
-            } else {
-                realSessions.insert(session, at: 0)
-            }
+            insertOrReplace(in: &realSessions)
             await refreshStorageSummary()
         }
         await recomputeAnalytics()
     }
 
     private func populateDemoCohortIfNeeded() {
-        guard demoSessions.isEmpty else { return }
+        if demoSessions.isEmpty { populateDemoCohort() }
+    }
+
+    private func populateDemoCohort() {
         let cohort = demoGenerator.generateCohort(referenceDate: nowProvider())
-        demoSessions = cohort.sessions
-        demoOutdoorVO2Samples = cohort.outdoorVO2Samples
+        demoSessions = cohort.sessions.sorted { $0.startDate > $1.startDate }
+        demoOutdoorVO2Samples = cohort.outdoorVO2Samples.sorted { $0.date > $1.date }
         demoProfile = cohort.demoProfile
     }
 
@@ -552,6 +583,8 @@ public final class RunLabAppStore {
 
     private struct CohortAnalytics: Sendable {
         let analyses: [UUID: WorkoutAnalysisSnapshot]
+        let effectiveVO2: [UUID: MetricAvailability<VO2MaxEstimate>]
+        let matchableIDs: Set<UUID>
         let vo2: MetricAvailability<VO2MaxEstimate>
         let predictions: MetricAvailability<RacePredictionSet>
         let agreement: MetricAvailability<DeviceAgreementSummary>
@@ -559,10 +592,16 @@ public final class RunLabAppStore {
 
         init(sessions: [MatchedRunSession], profile: UserPhysiologyProfile, units: UnitPreference, now: Date) {
             var snapshots: [UUID: WorkoutAnalysisSnapshot] = [:]
+            var estimates: [UUID: MetricAvailability<VO2MaxEstimate>] = [:]
             for session in sessions {
-                snapshots[session.id] = WorkoutAnalyzer.analyze(session: session, profile: profile)
+                let snapshot = WorkoutAnalyzer.analyze(session: session, profile: profile)
+                snapshots[session.id] = snapshot
+                estimates[session.id] = snapshot.vo2Max.isAvailable
+                    ? snapshot.vo2Max : VO2MaxEstimator.estimateSingleRun(session: session, profile: profile)
             }
             analyses = snapshots
+            effectiveVO2 = estimates
+            matchableIDs = SessionMatcher.matchableSessionIDs(in: sessions)
             let pooled = VO2MaxEstimator.estimateLongitudinal(sessions: sessions, profile: profile, referenceDate: now)
             let recent = sessions.filter { (0...56 * 86400).contains(now.timeIntervalSince($0.startDate)) }
             vo2 = pooled.isAvailable ? pooled : recent.compactMap { snapshots[$0.id]?.vo2Max }.first(where: \.isAvailable) ?? pooled
@@ -578,6 +617,7 @@ public final class RunLabAppStore {
         let task: Task<CohortAnalytics, Never>
     }
 
+    @ObservationIgnored private var publishedAnalyticsJobID: UUID?
     @ObservationIgnored private var analyticsJobs: [Bool: AnalyticsJob] = [:]
 
     private func recomputeAnalytics() async {
@@ -594,28 +634,29 @@ public final class RunLabAppStore {
         let result = await job.task.value
         guard demo == isDemoMode, analyticsJobs[demo]?.id == job.id,
               key.profile == activeProfile, key.units == preferences.units else { return }
+        publishedAnalyticsJobID = job.id
         analysisBySessionID = result.analyses
+        effectiveVO2BySessionID = result.effectiveVO2
+        matchableSessionIDs = result.matchableIDs
         longitudinalVO2Max = result.vo2
         racePredictions = result.predictions
         deviceAgreementSummary = result.agreement
         runningStats = result.stats
-        if !demo {
-            await exportIndoorVO2ToHealthIfEnabled()
-        }
+        await exportIndoorVO2ToHealthIfEnabled()
     }
 
     private func exportIndoorVO2ToHealthIfEnabled() async {
-        guard !isDemoMode, preferences.syncIndoorVO2ToHealth else { return }
-        let profile = preferences.profile
+        guard !isDemoMode, preferences.syncIndoorVO2ToHealth, healthService.isHealthDataAvailable,
+              let job = analyticsJobs[false], job.id == publishedAnalyticsJobID,
+              job.key.profile == preferences.profile else { return }
         let samples: [IndoorVO2HealthSample] = realSessions.compactMap { session in
-            guard !session.isDemo else { return nil }
-            let estimate = analysisBySessionID[session.id]?.vo2Max.value
-                ?? VO2MaxEstimator.estimateSingleRun(session: session, profile: profile).value
-            guard let estimate, estimate.vo2MaxMLKgMin.isFinite, (20...90).contains(estimate.vo2MaxMLKgMin) else {
+            guard !session.isDemo, session.healthKitWorkout?.indoorClassification != .ambiguousNeedsReview else { return nil }
+            guard let estimate = effectiveVO2BySessionID[session.id]?.value,
+                  estimate.vo2MaxMLKgMin.isFinite, (20...90).contains(estimate.vo2MaxMLKgMin) else {
                 return nil
             }
             return IndoorVO2HealthSample(
-                sessionID: session.id,
+                sessionID: session.healthKitWorkout?.id ?? session.id,
                 startDate: session.startDate,
                 endDate: session.endDate,
                 vo2MaxMLKgMin: estimate.vo2MaxMLKgMin

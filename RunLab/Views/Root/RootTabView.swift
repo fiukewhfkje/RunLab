@@ -16,6 +16,8 @@ struct RootTabView: View {
         case overview, workouts, capture, lab
     }
 
+    @Environment(\.scenePhase) private var scenePhase
+
     @State private var launchStage: LaunchStage = .loading
     @State private var selectedTab: RootTab = .overview
     @State private var labSection: LabSection = .trends
@@ -41,6 +43,10 @@ struct RootTabView: View {
         }
         .tint(RunLabTheme.tint)
         .preferredColorScheme(appStore.preferences.appearance.preferredColorScheme)
+        .onChange(of: scenePhase) { _, newPhase in
+            guard newPhase == .active, launchStage == .ready else { return }
+            Task { await appStore.syncIfStale() }
+        }
         .task {
             guard launchStage == .loading else { return }
             await appStore.bootstrap()
@@ -51,6 +57,7 @@ struct RootTabView: View {
             case .shouldRequest, .unknown:
                 launchStage = .needsHealthAccess
             case .alreadyRequested:
+                appStore.markHealthAuthorizationAlreadyRequested()
                 openAndSync()
             case .unavailable:
                 launchStage = .ready
@@ -85,7 +92,7 @@ struct RootTabView: View {
                 onOpenCapture: { selectedTab = .capture },
                 onOpenSettings: { showingSettings = true }
             )
-            .tabItem { Label("Workouts", systemImage: "figure.run") }
+            .tabItem { Label("Runs", systemImage: "figure.run") }
             .tag(RootTab.workouts)
 
             CaptureTabView(
@@ -95,13 +102,12 @@ struct RootTabView: View {
                 onOpenManualEntry: { showingManualEntry = true },
                 onOpenSettings: { showingSettings = true }
             )
-            .tabItem { Label("Capture", systemImage: "dot.radiowaves.left.and.right") }
+            .tabItem { Label("Treadmill", systemImage: "dot.radiowaves.left.and.right") }
             .tag(RootTab.capture)
 
             LabTabView(
                 appStore: appStore,
                 selectedSection: $labSection,
-                onSelectSession: selectSession,
                 onOpenSettings: { showingSettings = true }
             )
             .tabItem { Label("Lab", systemImage: "waveform.path.ecg") }

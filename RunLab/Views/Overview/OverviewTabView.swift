@@ -97,12 +97,12 @@ struct OverviewTabView: View {
                 Button {
                     onOpenManualEntry()
                 } label: {
-                    Label("Log Manually", systemImage: "pencil.line")
+                    Label("Log Run", systemImage: "pencil.line")
                 }
             } label: {
                 Image(systemName: "plus")
             }
-            .accessibilityLabel("Add workout")
+            .accessibilityLabel("Add run")
             .accessibilityHint("Connect a treadmill or log a run.")
 
             Button(action: onOpenSettings) {
@@ -155,7 +155,7 @@ struct OverviewTabView: View {
                     .buttonStyle(RunLabSecondaryButtonStyle())
 
                     Button(action: onOpenManualEntry) {
-                        Label("Log Manually", systemImage: "pencil.line")
+                        Label("Log Run", systemImage: "pencil.line")
                             .frame(minHeight: 44)
                     }
                     .font(.subheadline.weight(.medium))
@@ -167,7 +167,7 @@ struct OverviewTabView: View {
             ContentUnavailableView {
                 Label("No Indoor Runs Yet", systemImage: "figure.run")
             } description: {
-                Text("Connect a treadmill or log a run manually.")
+                Text("Connect a treadmill or log a run.")
             } actions: {
                 VStack(spacing: RunLabSpacing.sm) {
                     Button(action: onOpenCapture) {
@@ -177,7 +177,7 @@ struct OverviewTabView: View {
                     .buttonStyle(RunLabPrimaryButtonStyle())
 
                     Button(action: onOpenManualEntry) {
-                        Label("Log Manually", systemImage: "pencil.line")
+                        Label("Log Run", systemImage: "pencil.line")
                             .frame(maxWidth: .infinity)
                     }
                     .buttonStyle(RunLabSecondaryButtonStyle())
@@ -211,7 +211,7 @@ struct OverviewTabView: View {
         let analysis = appStore.analysis(for: session.id)
 
         return VStack(alignment: .leading, spacing: RunLabSpacing.sm) {
-            sectionHeading("Latest")
+            sectionHeading("Latest Indoor")
 
             NavigationLink(value: session.id) {
                 VStack(alignment: .leading, spacing: RunLabSpacing.md) {
@@ -282,7 +282,7 @@ struct OverviewTabView: View {
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(latestRunAccessibilityLabel(session: session, analysis: analysis))
             .accessibilityAddTraits(.isButton)
-            .accessibilityHint("Opens workout details.")
+            .accessibilityHint("Opens run details.")
         }
     }
 
@@ -305,9 +305,9 @@ struct OverviewTabView: View {
         )
 
         return adaptiveRow {
-            HStack(spacing: RunLabSpacing.sm) {
-                HStack(spacing: 5) {
-                    Text("Flat-adj. pace")
+            HStack(alignment: .firstTextBaseline, spacing: RunLabSpacing.sm) {
+                HStack(alignment: .firstTextBaseline, spacing: 5) {
+                    Text("Flat Pace")
                         .foregroundStyle(.secondary)
                     Text(flatPace)
                         .foregroundStyle(.primary)
@@ -381,10 +381,7 @@ struct OverviewTabView: View {
         }
         guard appStore.activeProfile.resolvedMaxHeartRate() != nil else { return nil }
         for session in appStore.activeSessions.prefix(10) {
-            if let single = VO2MaxEstimator.estimateSingleRun(
-                session: session,
-                profile: appStore.activeProfile
-            ).value {
+            if let single = appStore.effectiveVO2Max(for: session.id).value {
                 return ResolvedVO2Max(estimate: single, isSingleRunFallback: true)
             }
         }
@@ -429,19 +426,20 @@ struct OverviewTabView: View {
             let range = String(format: "%.0f–%.0f", estimate.lowerBoundMLKgMin, estimate.upperBoundMLKgMin)
             let subtitle: String = {
                 if let outdoor {
-                    return "Watch \(String(format: "%.1f", outdoor.vo2MaxMLKgMin))"
+                    let outdoorText = "Outdoor \(String(format: "%.1f", outdoor.vo2MaxMLKgMin))"
+                    return estimate.isTeenExploratory ? "\(outdoorText) · <18" : outdoorText
                 }
                 return estimate.isTeenExploratory ? "Under 18" : range
             }()
             let accessibilityParts: [String] = {
-                var parts = ["Indoor VO2 Max \(valueText) mL/kg/min"]
+                var parts = ["Indoor VO2 Max \(valueText)"]
                 if let outdoor {
-                    parts.append("Apple Watch \(String(format: "%.1f", outdoor.vo2MaxMLKgMin))")
+                    parts.append("Outdoor \(String(format: "%.1f", outdoor.vo2MaxMLKgMin))")
                 } else {
                     parts.append("Range \(range)")
-                    if estimate.isTeenExploratory {
-                        parts.append("Under 18")
-                    }
+                }
+                if estimate.isTeenExploratory {
+                    parts.append("Under 18")
                 }
                 return parts
             }()
@@ -477,7 +475,7 @@ struct OverviewTabView: View {
                 iconColor: RunLabTheme.provenanceWatch,
                 title: "VO₂ Max",
                 action: { onOpenLabSection(.trends) },
-                accessibilityLabel: "VO2 Max \(valueText) mL/kg/min, Apple Watch",
+                accessibilityLabel: "VO2 Max \(valueText), Outdoor",
                 accessibilityHint: "Opens Trends in Lab."
             ) {
                 Text(valueText)
@@ -487,7 +485,7 @@ struct OverviewTabView: View {
                     .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
                     .minimumScaleFactor(0.75)
 
-                Text("Apple Watch")
+                Text("Outdoor")
                     .font(.caption.weight(.medium))
                     .foregroundStyle(.secondary)
                     .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
@@ -526,7 +524,7 @@ struct OverviewTabView: View {
 
         if stats.last7DaysDistanceMeters > 0 {
             let monthDistance = RunLabFormatting.formatDistance(meters: stats.last30DaysDistanceMeters, units: units)
-            title = "7-Day Volume"
+            title = "7-Day Indoor"
             value = RunLabFormatting.formatDistance(meters: stats.last7DaysDistanceMeters, units: units)
             if fullWidth && !dynamicTypeSize.isAccessibilitySize {
                 primarySubtitle = "30d · \(monthDistance) · \(runLabel)"
@@ -536,7 +534,7 @@ struct OverviewTabView: View {
                 secondarySubtitle = runLabel
             }
         } else if stats.last30DaysDistanceMeters > 0 {
-            title = "30-Day Volume"
+            title = "30-Day Indoor"
             value = RunLabFormatting.formatDistance(meters: stats.last30DaysDistanceMeters, units: units)
             if fullWidth && !dynamicTypeSize.isAccessibilitySize {
                 primarySubtitle = "0 this week · \(runLabel)"
@@ -612,7 +610,7 @@ struct OverviewTabView: View {
         @ViewBuilder content: () -> Content
     ) -> some View {
         Button(action: action) {
-            VStack(alignment: .leading, spacing: RunLabSpacing.xs) {
+            VStack(alignment: .leading, spacing: RunLabSpacing.sm) {
                 HStack(spacing: 6) {
                     Image(systemName: icon)
                         .font(.caption.weight(.semibold))
@@ -623,7 +621,7 @@ struct OverviewTabView: View {
                         .font(.subheadline.weight(.medium))
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
-                        .minimumScaleFactor(0.85)
+                        .minimumScaleFactor(0.8)
 
                     Spacer(minLength: RunLabSpacing.xs)
 
@@ -633,9 +631,11 @@ struct OverviewTabView: View {
                         .accessibilityHidden(true)
                 }
 
-                Spacer(minLength: RunLabSpacing.xs)
+                VStack(alignment: .leading, spacing: RunLabSpacing.xs) {
+                    content()
+                }
 
-                content()
+                Spacer(minLength: 0)
             }
             .padding(RunLabSpacing.lg)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -749,7 +749,7 @@ struct OverviewTabView: View {
             sectionHeaderLink(
                 "Recent",
                 actionLabel: "See All",
-                hint: "Opens all workouts.",
+                hint: "Opens all runs.",
                 action: onOpenWorkouts
             )
 
@@ -824,7 +824,7 @@ struct OverviewTabView: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(recentRunAccessibilityLabel(session: session, analysis: analysis))
         .accessibilityAddTraits(.isButton)
-        .accessibilityHint("Opens workout details.")
+        .accessibilityHint("Opens run details.")
     }
 
     // MARK: - Helpers
@@ -901,7 +901,7 @@ struct OverviewTabView: View {
                         .accessibilityHidden(true)
                 }
                 .foregroundStyle(RunLabTheme.tint)
-                .frame(minHeight: 44)
+                .frame(minWidth: 44, minHeight: 44, alignment: .trailing)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -924,7 +924,7 @@ struct OverviewTabView: View {
         analysis: WorkoutAnalysisSnapshot?
     ) -> String {
         var parts: [String] = [
-            "Latest run: \(session.title)",
+            "Latest indoor run: \(session.title)",
             session.startDate.formatted(date: .abbreviated, time: .shortened)
         ]
         if let distance = session.primaryDistanceMeters {
@@ -947,9 +947,9 @@ struct OverviewTabView: View {
             let delta = flatPaceDeltaSeconds(for: result).map { formatPaceDelta($0) }
             let elevation = RunLabFormatting.formatElevation(meters: result.equivalentElevationGainMeters, units: units)
             if let delta {
-                parts.append("Flat-adjusted pace \(flatPace), delta \(delta), climb plus \(elevation)")
+                parts.append("Flat pace \(flatPace), delta \(delta), climb plus \(elevation)")
             } else {
-                parts.append("Flat-adjusted pace \(flatPace), climb plus \(elevation)")
+                parts.append("Flat pace \(flatPace), climb plus \(elevation)")
             }
             if quality.showsWarningPill {
                 parts.append("Quality: \(quality.displayLabel)")

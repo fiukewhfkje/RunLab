@@ -214,46 +214,65 @@ struct RunShareCardPoster: View {
         }
     }
 
-    private var secondaryPhysiologyItem: (label: String, value: String, provenance: MeasurementProvenance?) {
+    private var averageGroundContactTimeMS: Double? {
+        guard let watch = session.healthKitWorkout else { return nil }
+        let samples = watch.watchGroundContactTimeSamples
+            .map(\.value)
+            .filter { $0.isFinite && $0 >= 100 && $0 <= 500 }
+        guard !samples.isEmpty else { return nil }
+        return samples.reduce(0, +) / Double(samples.count)
+    }
+
+    private var secondaryPhysiologyItem: (label: String, value: String) {
         if let stepLength = analysis.biomechanics.value?.averageStepLengthMeters {
             let scaled = stepLength * (units == .imperial ? RunLabFormatting.feetPerMeter : 1.0)
             return (
                 "Step Length",
-                "\(scaled.formatted(.number.precision(.fractionLength(2)))) \(units.stepLengthUnitShort)",
-                .derived
+                "\(scaled.formatted(.number.precision(.fractionLength(2)))) \(units.stepLengthUnitShort)"
             )
         }
         if let cadence = analysis.biomechanics.value?.cadenceStepsPerMinute {
             return (
                 "Cadence",
-                "\(Int(cadence.rounded())) spm",
-                .derived
+                "\(Int(cadence.rounded())) spm"
             )
         }
         if let incline = analysis.averageInclinePercent {
             return (
                 "Avg Grade",
-                RunLabFormatting.formatGrade(percent: incline),
-                .treadmillMeasured
+                RunLabFormatting.formatGrade(percent: incline)
             )
         }
-        return ("Avg Grade", "—", nil)
+        return ("Avg Grade", "—")
     }
 
-    private var thirdPhysiologyItem: (label: String, value: String, accent: Color, provenance: MeasurementProvenance?) {
-        if let agreement = analysis.deviceAgreement.value {
-            let signText = agreement.signedDisagreementPercent
-                .formatted(.number.sign(strategy: .always()).precision(.fractionLength(1))) + "%"
-            let accent = abs(agreement.signedDisagreementPercent) <= 3.0
-                ? RunShareCardPalette.positiveDelta
-                : RunShareCardPalette.warning
-            return ("Watch vs Belt", signText, accent, analysis.deviceAgreement.provenance ?? .derived)
+    private var thirdPhysiologyItem: (label: String, value: String, accent: Color)? {
+        if let avgGCT = averageGroundContactTimeMS {
+            return ("Ground Contact", "\(Int(avgGCT.rounded())) ms", RunShareCardPalette.textPrimary)
         }
         if session.healthKitWorkout != nil {
             let pct = Int((min(1, max(0, analysis.heartRateCoverageRatio)) * 100).rounded())
-            return ("HR Coverage", "\(pct)%", RunShareCardPalette.textPrimary, .derived)
+            return ("HR Coverage", "\(pct)%", RunShareCardPalette.textPrimary)
         }
-        return ("Watch vs Belt", "—", RunShareCardPalette.textSecondary, nil)
+        let secondaryLabel = secondaryPhysiologyItem.label
+        if secondaryLabel != "Step Length",
+           let stepLength = analysis.biomechanics.value?.averageStepLengthMeters {
+            let scaled = stepLength * (units == .imperial ? RunLabFormatting.feetPerMeter : 1.0)
+            return (
+                "Step Length",
+                "\(scaled.formatted(.number.precision(.fractionLength(2)))) \(units.stepLengthUnitShort)",
+                RunShareCardPalette.textPrimary
+            )
+        }
+        if secondaryLabel != "Cadence",
+           let cadence = analysis.biomechanics.value?.cadenceStepsPerMinute {
+            return ("Cadence", "\(Int(cadence.rounded())) spm", RunShareCardPalette.textPrimary)
+        }
+        if secondaryLabel != "Avg Grade",
+           let incline = analysis.averageInclinePercent {
+            return ("Avg Grade", RunLabFormatting.formatGrade(percent: incline), RunShareCardPalette.textPrimary)
+        }
+        return nil
     }
 
     var body: some View {
@@ -324,7 +343,7 @@ struct RunShareCardPoster: View {
             HStack(alignment: .firstTextBaseline, spacing: 10) {
                 if let primary = session.primaryDistanceMeters {
                     Text(RunLabFormatting.formatDistance(meters: primary.value, units: units))
-                        .font(.system(size: 44, weight: .bold))
+                        .font(.system(size: 44, weight: .bold, design: .rounded))
                         .foregroundStyle(RunShareCardPalette.textPrimary)
                         .lineLimit(1)
                         .minimumScaleFactor(0.75)
@@ -332,7 +351,7 @@ struct RunShareCardPoster: View {
                     provenancePill(primary.provenance)
                 } else {
                     Text("—")
-                        .font(.system(size: 44, weight: .bold))
+                        .font(.system(size: 44, weight: .bold, design: .rounded))
                         .foregroundStyle(RunShareCardPalette.textSecondary)
                 }
             }
@@ -369,7 +388,7 @@ struct RunShareCardPoster: View {
                 .tracking(0.5)
                 .foregroundStyle(RunShareCardPalette.textTertiary)
             Text(value)
-                .font(.system(size: 16, weight: .semibold))
+                .font(.system(size: 16, weight: .semibold, design: .rounded))
                 .foregroundStyle(RunShareCardPalette.textPrimary)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -400,7 +419,7 @@ struct RunShareCardPoster: View {
 
         return VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .center, spacing: 6) {
-                Text("FLAT-ADJUSTED PACE")
+                Text("FLAT PACE")
                     .font(.system(size: 10, weight: .bold))
                     .tracking(0.55)
                     .foregroundStyle(RunShareCardPalette.textSecondary)
@@ -410,14 +429,14 @@ struct RunShareCardPoster: View {
                         .font(.system(size: 10))
                         .foregroundStyle(RunShareCardPalette.incline)
                     Text("+\(RunLabFormatting.formatElevation(meters: result.equivalentElevationGainMeters, units: units))")
-                        .font(.system(size: 11, weight: .semibold))
+                        .font(.system(size: 11, weight: .semibold, design: .rounded))
                         .foregroundStyle(RunShareCardPalette.textSecondary)
                 }
             }
 
             HStack(alignment: .center, spacing: 8) {
                 Text(actualPaceText)
-                    .font(.system(size: 18, weight: .semibold))
+                    .font(.system(size: 18, weight: .semibold, design: .rounded))
                     .foregroundStyle(RunShareCardPalette.textSecondary)
 
                 Image(systemName: "arrow.right")
@@ -425,13 +444,13 @@ struct RunShareCardPoster: View {
                     .foregroundStyle(RunShareCardPalette.textTertiary)
 
                 Text(flatPaceText)
-                    .font(.system(size: 18, weight: .bold))
+                    .font(.system(size: 18, weight: .bold, design: .rounded))
                     .foregroundStyle(RunShareCardPalette.textPrimary)
 
                 Spacer(minLength: 4)
 
                 Text(deltaText)
-                    .font(.system(size: 12.5, weight: .bold))
+                    .font(.system(size: 12.5, weight: .bold, design: .rounded))
                     .foregroundStyle(deltaColor)
                     .padding(.horizontal, 8)
                     .padding(.vertical, 3)
@@ -627,11 +646,13 @@ struct RunShareCardPoster: View {
                     value: secondary.value,
                     accent: RunShareCardPalette.textPrimary
                 )
-                physiologyTile(
-                    label: third.label,
-                    value: third.value,
-                    accent: third.accent
-                )
+                if let third {
+                    physiologyTile(
+                        label: third.label,
+                        value: third.value,
+                        accent: third.accent
+                    )
+                }
             }
 
             if let vo2 = analysis.vo2Max.value {
@@ -639,8 +660,8 @@ struct RunShareCardPoster: View {
                     HStack(spacing: 5) {
                         Text("VO₂ Max")
                             .font(.system(size: 11, weight: .bold))
-                        Text("\(vo2.vo2MaxMLKgMin.formatted(.number.precision(.fractionLength(1)))) mL/kg/min")
-                            .font(.system(size: 11, weight: .semibold))
+                        Text(vo2.vo2MaxMLKgMin.formatted(.number.precision(.fractionLength(1))))
+                            .font(.system(size: 11, weight: .bold, design: .rounded))
                     }
                     .foregroundStyle(RunShareCardPalette.vo2)
                     .padding(.horizontal, 10)
@@ -648,7 +669,7 @@ struct RunShareCardPoster: View {
                     .background(RunShareCardPalette.vo2.opacity(0.14), in: Capsule())
 
                     if vo2.isTeenExploratory {
-                        Text("Exploratory (<18)")
+                        Text("Under 18")
                             .font(.system(size: 10, weight: .semibold))
                             .foregroundStyle(RunShareCardPalette.warning)
                             .padding(.horizontal, 8)
@@ -669,7 +690,7 @@ struct RunShareCardPoster: View {
                 .lineLimit(1)
                 .minimumScaleFactor(0.85)
             Text(value)
-                .font(.system(size: 12.5, weight: .semibold))
+                .font(.system(size: 12.5, weight: .semibold, design: .rounded))
                 .foregroundStyle(accent)
                 .lineLimit(1)
                 .minimumScaleFactor(0.75)

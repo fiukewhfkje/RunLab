@@ -438,10 +438,9 @@ public enum HealthSyncCoordinator: Sendable {
             try await store.saveSession(session)
         }
 
-        // Merge outdoor VO2max samples by UUID.
         var mergedVO2Count = 0
-        if !delta.outdoorVO2MaxSamples.isEmpty {
-            let existingVO2 = try await store.loadOutdoorVO2Samples()
+        if delta.didFetchOutdoorVO2Max || !delta.outdoorVO2MaxSamples.isEmpty {
+            let existingVO2 = delta.didFetchOutdoorVO2Max ? [] : try await store.loadOutdoorVO2Samples()
             var byID: [UUID: OutdoorVO2MaxSample] = [:]
             for sample in existingVO2 {
                 byID[sample.id] = sample

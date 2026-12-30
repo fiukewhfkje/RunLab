@@ -6,6 +6,7 @@ struct SessionMatchSheet: View {
     let sessionID: UUID
 
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var selected: UUID?
     @State private var offset = 0
     @State private var saving = false
@@ -73,32 +74,7 @@ struct SessionMatchSheet: View {
                                 in: -60...60
                             )
 
-                            HStack(spacing: RunLabSpacing.xs) {
-                                ForEach(Self.quickOffsets, id: \.self) { value in
-                                    let isActive = offset == value
-                                    Button {
-                                        offset = value
-                                    } label: {
-                                        Text(value == 0 ? "0s" : "\(value.formatted(.number.sign(strategy: .always())))s")
-                                            .font(.caption.weight(.semibold))
-                                            .foregroundStyle(isActive ? RunLabTheme.onTint : Color.primary)
-                                            .frame(maxWidth: .infinity, minHeight: 34)
-                                            .background(
-                                                isActive ? RunLabTheme.tint : RunLabTheme.surfaceElevated,
-                                                in: Capsule()
-                                            )
-                                            .overlay {
-                                                if !isActive {
-                                                    Capsule().strokeBorder(RunLabTheme.hairlineBorder, lineWidth: 1)
-                                                }
-                                            }
-                                    }
-                                    .buttonStyle(.plain)
-                                    .accessibilityLabel("Set clock offset to \(value) seconds")
-                                    .accessibilityAddTraits(isActive ? .isSelected : [])
-                                }
-                            }
-                            .padding(.vertical, 2)
+                            quickOffsetStrip
 
                             LabeledContent("Overlap") {
                                 Text(activeOverlap >= 1 ? time(activeOverlap) : "None")
@@ -143,6 +119,51 @@ struct SessionMatchSheet: View {
             .alert("Match Failed", isPresented: .init(
                 get: { failure != nil }, set: { if !$0 { failure = nil } }
             )) {} message: { Text(failure ?? "") }
+        }
+    }
+
+    @ViewBuilder
+    private var quickOffsetStrip: some View {
+        let isAX = dynamicTypeSize.isAccessibilitySize
+        let buttons = HStack(spacing: RunLabSpacing.xs) {
+            ForEach(Self.quickOffsets, id: \.self) { value in
+                let isActive = offset == value
+                Button {
+                    offset = value
+                } label: {
+                    Text(value == 0 ? "0s" : "\(value.formatted(.number.sign(strategy: .always())))s")
+                        .font(.caption.weight(.semibold))
+                        .fontDesign(.rounded)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                        .foregroundStyle(isActive ? RunLabTheme.onTint : Color.primary)
+                        .padding(.horizontal, isAX ? RunLabSpacing.md : 0)
+                        .frame(maxWidth: isAX ? nil : .infinity, minHeight: 34)
+                        .background(
+                            isActive ? RunLabTheme.tint : RunLabTheme.surfaceElevated,
+                            in: Capsule()
+                        )
+                        .overlay {
+                            if !isActive {
+                                Capsule().strokeBorder(RunLabTheme.hairlineBorder, lineWidth: 1)
+                            }
+                        }
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Set clock offset to \(value) seconds")
+                .accessibilityAddTraits(isActive ? .isSelected : [])
+            }
+        }
+        .padding(.vertical, 2)
+
+        if isAX {
+            ScrollView(.horizontal, showsIndicators: false) {
+                buttons
+            }
+        } else {
+            buttons
         }
     }
 
@@ -237,7 +258,7 @@ struct SessionMatchSheet: View {
                 Label("Watch", systemImage: "circle.fill")
                     .font(.caption2)
                     .foregroundStyle(RunLabTheme.provenanceWatch)
-                Label("Belt", systemImage: "circle.fill")
+                Label("Treadmill", systemImage: "circle.fill")
                     .font(.caption2)
                     .foregroundStyle(RunLabTheme.provenanceTreadmill)
                 Spacer()
@@ -259,7 +280,7 @@ struct SessionMatchSheet: View {
             return "Same start"
         }
         let amount = time(abs(delta))
-        return delta > 0 ? "Watch started \(amount) earlier" : "Belt started \(amount) earlier"
+        return delta > 0 ? "Watch started \(amount) earlier" : "Treadmill started \(amount) earlier"
     }
 
     private func candidateRow(_ pair: Pair) -> some View {
@@ -330,7 +351,7 @@ struct SessionMatchSheet: View {
     private func shortStartDelta(_ seconds: Double) -> String {
         guard abs(seconds) >= 0.5 else { return "Same start" }
         let magnitude = time(abs(seconds))
-        return seconds > 0 ? "Watch started \(magnitude) earlier" : "Belt started \(magnitude) earlier"
+        return seconds > 0 ? "Watch started \(magnitude) earlier" : "Treadmill started \(magnitude) earlier"
     }
 
     private func time(_ seconds: Double) -> String { RunLabFormatting.formatDuration(seconds: seconds) }

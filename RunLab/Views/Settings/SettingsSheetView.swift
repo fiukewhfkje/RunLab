@@ -229,20 +229,34 @@ struct SettingsSheetView: View {
 
     private var displayAndUnitsSection: some View {
         Section("Display & Units") {
-            Picker("Units", selection: unitsBinding) {
-                Text("Miles").tag(UnitPreference.imperial)
-                Text("Kilometers").tag(UnitPreference.metric)
+            VStack(alignment: .leading, spacing: RunLabSpacing.xs) {
+                Text("Units")
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(.secondary)
+                Picker("Units", selection: unitsBinding) {
+                    Text("Miles").tag(UnitPreference.imperial)
+                    Text("Kilometers").tag(UnitPreference.metric)
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .accessibilityLabel("Measurement units")
             }
-            .pickerStyle(.segmented)
-            .accessibilityLabel("Measurement units")
+            .padding(.vertical, 2)
 
-            Picker("Appearance", selection: appearanceBinding) {
-                Text("Dark").tag(AppearancePreference.dark)
-                Text("Light").tag(AppearancePreference.light)
-                Text("Auto").tag(AppearancePreference.system)
+            VStack(alignment: .leading, spacing: RunLabSpacing.xs) {
+                Text("Appearance")
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(.secondary)
+                Picker("Appearance", selection: appearanceBinding) {
+                    Text("Dark").tag(AppearancePreference.dark)
+                    Text("Light").tag(AppearancePreference.light)
+                    Text("Auto").tag(AppearancePreference.system)
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .accessibilityLabel("Appearance")
             }
-            .pickerStyle(.segmented)
-            .accessibilityLabel("Appearance")
+            .padding(.vertical, 2)
         }
     }
 
@@ -258,22 +272,31 @@ struct SettingsSheetView: View {
         }
     }
 
+    private var maxHeartRatePlaceholder: String {
+        let ageText = value(.age).trimmingCharacters(in: .whitespacesAndNewlines)
+        let age = Int(ageText).flatMap { (10...95).contains($0) ? $0 : nil }
+            ?? (ageText.isEmpty ? nil : appStore.preferences.profile.ageYears)
+        guard let age else { return "Auto" }
+        return "Auto (\(Int((208.0 - 0.7 * Double(age)).rounded())))"
+    }
+
     private var physiologyProfileSection: some View {
         Section("Profile") {
             profileRow("Age") {
-                HStack {
+                HStack(spacing: RunLabSpacing.sm) {
                     TextField("—", text: binding(.age))
                         .keyboardType(.numberPad)
                         .focused($focusedField, equals: .age)
                         .monospacedDigit()
+                        .frame(minWidth: 48)
                         .accessibilityLabel("Age in years")
                     Stepper("Adjust age", value: ageStepperBinding, in: 10...95)
                         .labelsHidden()
                         .accessibilityValue(value(.age))
                 }
             }
-            profileRow("Max HR (optional)") {
-                TextField("Auto", text: binding(.maximum))
+            profileRow("Max HR") {
+                TextField(maxHeartRatePlaceholder, text: binding(.maximum))
                     .keyboardType(.decimalPad)
                     .focused($focusedField, equals: .maximum)
                     .monospacedDigit()
@@ -304,6 +327,10 @@ struct SettingsSheetView: View {
 
     private var appleHealthSection: some View {
         Section("Apple Health") {
+            if healthAvailable {
+                Toggle("Sync Indoor VO₂ to Health", isOn: syncVO2Binding)
+            }
+
             LabeledContent("Last Sync") {
                 if let lastSync = appStore.lastHealthSyncAt {
                     Text(lastSync.formatted(date: .abbreviated, time: .shortened))
@@ -317,8 +344,6 @@ struct SettingsSheetView: View {
             }
 
             if healthAvailable {
-                Toggle("Sync Indoor VO₂ to Health", isOn: syncVO2Binding)
-
                 Button {
                     Task { await appStore.syncHealthKit(forceFullRefresh: false) }
                 } label: {
@@ -333,6 +358,7 @@ struct SettingsSheetView: View {
                     }
                 }
                 .disabled(appStore.isSyncingHealth)
+                .accessibilityValue(appStore.isSyncingHealth ? "Syncing" : "")
             }
 
             #if canImport(UIKit)

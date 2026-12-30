@@ -148,9 +148,19 @@ struct RunCompareView: View {
                     tint: RunLabTheme.speed,
                     selection: Binding(
                         get: { sessionAID ?? sessionA.id },
-                        set: { sessionAID = $0 }
+                        set: { newID in
+                            let currentA = sessionAID ?? sessionA.id
+                            let currentB = sessionBID ?? sessionB.id
+                            guard newID != currentA else { return }
+                            if newID == currentB {
+                                sessionAID = currentB
+                                sessionBID = currentA
+                            } else {
+                                sessionAID = newID
+                            }
+                        }
                     ),
-                    selectedSession: sessionA, excluding: sessionB.id
+                    selectedSession: sessionA
                 )
 
                 Divider()
@@ -162,9 +172,19 @@ struct RunCompareView: View {
                     tint: RunLabTheme.heartRate,
                     selection: Binding(
                         get: { sessionBID ?? sessionB.id },
-                        set: { sessionBID = $0 }
+                        set: { newID in
+                            let currentA = sessionAID ?? sessionA.id
+                            let currentB = sessionBID ?? sessionB.id
+                            guard newID != currentB else { return }
+                            if newID == currentA {
+                                sessionBID = currentA
+                                sessionAID = currentB
+                            } else {
+                                sessionBID = newID
+                            }
+                        }
                     ),
-                    selectedSession: sessionB, excluding: sessionA.id
+                    selectedSession: sessionB
                 )
             }
 
@@ -196,8 +216,7 @@ struct RunCompareView: View {
         accessibilityName: String,
         tint: Color,
         selection: Binding<UUID>,
-        selectedSession: MatchedRunSession,
-        excluding otherID: UUID
+        selectedSession: MatchedRunSession
     ) -> some View {
         HStack(alignment: .center, spacing: RunLabSpacing.md) {
             Circle()
@@ -212,12 +231,14 @@ struct RunCompareView: View {
             Spacer(minLength: RunLabSpacing.xs)
 
             Picker(accessibilityName, selection: selection) {
-                ForEach(sessions.filter { $0.id != otherID }) { session in
+                ForEach(sessions) { session in
                     Text(sessionDisplayLabel(session))
                         .tag(session.id)
                 }
             }
             .pickerStyle(.menu)
+            .fontDesign(.rounded)
+            .monospacedDigit()
             .labelsHidden()
             .frame(minHeight: 44)
             .accessibilityLabel("Select \(accessibilityName)")
@@ -439,27 +460,28 @@ private struct HeartRateOverlayChartCard: View {
                     HStack(alignment: .top) {
                         let layout = dynamicTypeSize >= .xxLarge
                             ? AnyLayout(VStackLayout(alignment: .leading, spacing: RunLabSpacing.md))
-                            : AnyLayout(HStackLayout(spacing: RunLabSpacing.xl))
+                            : AnyLayout(HStackLayout(spacing: RunLabSpacing.sm))
                         layout {
-                            LabReadout(labelA, value: valueA).foregroundStyle(RunLabTheme.speed)
-                            LabReadout(labelB, value: valueB).foregroundStyle(RunLabTheme.heartRate)
+                            heartRateReadout(labelA, value: valueA, color: RunLabTheme.speed)
+                            heartRateReadout(labelB, value: valueB, color: RunLabTheme.heartRate)
                         }
-                        Spacer(minLength: 0)
-                        if selectedPercent != nil {
-                            Button {
-                                selectedPercent = nil
-                            } label: {
-                                Image(systemName: "xmark.circle.fill")
-                                    .font(.subheadline)
-                                    .foregroundStyle(.secondary)
-                                    .frame(minWidth: 44, minHeight: 44)
-                                    .contentShape(Rectangle())
-                            }
-                            .buttonStyle(.plain)
-                            .accessibilityLabel("Clear selection")
+                        Button {
+                            selectedPercent = nil
+                        } label: {
+                            Image(systemName: "xmark.circle.fill")
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
+                                .frame(minWidth: 44, minHeight: 44)
+                                .contentShape(Rectangle())
                         }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Clear selection")
+                        .opacity(selectedPercent == nil ? 0 : 1)
+                        .disabled(selectedPercent == nil)
+                        .accessibilityHidden(selectedPercent == nil)
                     }
-                    .accessibilityHidden(true)
+                    .frame(maxWidth: .infinity, minHeight: 56, alignment: .topLeading)
+
                     Chart {
                         ForEach(combinedSamples) { sample in
                             if sample.runLabel == "Run A" && !sample.isSingleton {
@@ -551,14 +573,16 @@ private struct HeartRateOverlayChartCard: View {
                     .chartGesture { proxy in
                         SpatialTapGesture()
                             .onEnded { tap in
-                                guard let pct = proxy.value(atX: tap.location.x, as: Double.self) else { return }
-                                let clamped = min(100, max(0, pct))
-                                if let current = selectedPercent, abs(current - clamped) < 4 {
-                                    selectedPercent = nil
-                                } else {
-                                    selectedPercent = clamped
-                                }
+                                updateSelection(at: tap.location.x, proxy: proxy, toggleIfClose: true)
                             }
+                            .exclusively(
+                                before: LongPressGesture(minimumDuration: 0.20)
+                                    .sequenced(before: DragGesture(minimumDistance: 0))
+                                    .onChanged { value in
+                                        guard case let .second(true, drag?) = value else { return }
+                                        updateSelection(at: drag.location.x, proxy: proxy, toggleIfClose: false)
+                                    }
+                            )
                     }
                     .sensoryFeedback(.selection, trigger: selectedPercent.map { Int($0.rounded()) }) { _, new in new != nil }
                     .frame(height: 184)
@@ -570,6 +594,26 @@ private struct HeartRateOverlayChartCard: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .runLabSurface()
         }
+    }
+
+    private func updateSelection(at x: CGFloat, proxy: ChartProxy, toggleIfClose: Bool) {
+        guard let pct = proxy.value(atX: x, as: Double.self) else { return }
+        let clamped = min(100, max(0, pct))
+        if toggleIfClose, let current = selectedPercent, abs(current - clamped) < 4 {
+            selectedPercent = nil
+        } else if let current = selectedPercent, abs(current - clamped) < 0.1 {
+            return
+        } else {
+            selectedPercent = clamped
+        }
+    }
+
+    private func heartRateReadout(_ label: String, value: String, color: Color) -> some View {
+        LabReadout(label, value: value)
+            .foregroundStyle(color)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .minimumScaleFactor(0.75)
+            .lineLimit(1, reservesSpace: true)
     }
 
     private func legendSwatch(label: String, color: Color) -> some View {

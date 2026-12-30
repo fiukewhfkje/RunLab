@@ -7,11 +7,28 @@ struct SegmentInspectorView: View {
     let profile: UserPhysiologyProfile
     let units: UnitPreference
 
+    private let hrSeries: (segments: [[TimelinePoint]], range: ClosedRange<Double>?)
+    private let spdSeries: (segments: [[TimelinePoint]], range: ClosedRange<Double>?)
+
     @Environment(\.dynamicTypeSize) private var typeSize
     @State private var startSeconds: Double = 0
     @State private var endSeconds: Double = 60
     @State private var didInitializeRange = false
     @State private var cachedResult: SegmentAnalysisResult?
+
+    init(
+        session: MatchedRunSession,
+        analysis: WorkoutAnalysisSnapshot,
+        profile: UserPhysiologyProfile,
+        units: UnitPreference
+    ) {
+        self.session = session
+        self.analysis = analysis
+        self.profile = profile
+        self.units = units
+        self.hrSeries = Self.buildTimelineSegments(trace: analysis.synchronizedTrace) { $0.heartRateBPM }
+        self.spdSeries = Self.buildTimelineSegments(trace: analysis.synchronizedTrace) { $0.speedMetersPerSecond }
+    }
 
     private struct SegmentPreset: Identifiable {
         let id: String
@@ -239,8 +256,8 @@ struct SegmentInspectorView: View {
                                     Capsule().strokeBorder(RunLabTheme.hairlineBorder, lineWidth: 1)
                                 }
                             }
-                            .frame(minHeight: 36)
-                            .contentShape(Capsule())
+                            .frame(minHeight: 44)
+                            .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("\(preset.title), \(formatTime(preset.start)) to \(formatTime(preset.end))")
@@ -251,10 +268,7 @@ struct SegmentInspectorView: View {
     }
 
     private var rangeTimeline: some View {
-        let trace = analysis.synchronizedTrace
         let duration = max(1.0, totalDuration)
-        let hrSeries = buildTimelineSegments(trace: trace) { $0.heartRateBPM }
-        let spdSeries = buildTimelineSegments(trace: trace) { $0.speedMetersPerSecond }
 
         return VStack(spacing: 4) {
             Canvas { context, size in
@@ -340,7 +354,7 @@ struct SegmentInspectorView: View {
         }
     }
 
-    private func buildTimelineSegments(
+    private static func buildTimelineSegments(
         trace: [SynchronizedTracePoint],
         value: (SynchronizedTracePoint) -> Double?
     ) -> (segments: [[TimelinePoint]], range: ClosedRange<Double>?) {
@@ -616,7 +630,7 @@ struct SegmentInspectorView: View {
                 )
 
                 tile(
-                    title: "Flat-Adj Pace",
+                    title: "Flat Pace",
                     value: flatAdjustedPace(result) ?? "—",
                     subtitle: flatAdjustedPaceDelta(result),
                     accent: nil

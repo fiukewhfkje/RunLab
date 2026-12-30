@@ -18,7 +18,6 @@ enum LabSection: String, CaseIterable, Identifiable {
 struct LabTabView: View {
     @Bindable var appStore: RunLabAppStore
     @Binding var selectedSection: LabSection
-    let onSelectSession: (UUID) -> Void
     let onOpenSettings: () -> Void
 
     @State private var showCompareSheet = false
@@ -41,6 +40,9 @@ struct LabTabView: View {
                 }
                 .padding(.horizontal, RunLabSpacing.lg)
                 .padding(.vertical, RunLabSpacing.md)
+            }
+            .refreshable {
+                await appStore.syncHealthKit(forceFullRefresh: false)
             }
             .background(RunLabTheme.canvasBackground.ignoresSafeArea())
             .navigationDestination(for: UUID.self) { id in
@@ -87,13 +89,18 @@ struct LabTabView: View {
                     description: Text("Add an indoor run to see trends.")
                 )
             } else {
-                TrendsAndComparisonSectionView(
-                    appStore: appStore,
-                    onSelectSession: onSelectSession
-                )
+                TrendsAndComparisonSectionView(appStore: appStore)
             }
         case .records:
-            PersonalRecordsSectionView(appStore: appStore, onSelectSession: onSelectSession)
+            if appStore.activeSessions.isEmpty {
+                ContentUnavailableView(
+                    "No Indoor PRs Yet",
+                    systemImage: "trophy",
+                    description: Text("Add an indoor run to see personal records.")
+                )
+            } else {
+                PersonalRecordsSectionView(appStore: appStore)
+            }
         }
     }
 }

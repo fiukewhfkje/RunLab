@@ -4,7 +4,6 @@ import SwiftUI
 
 struct TrendsAndComparisonSectionView: View {
     @Bindable var appStore: RunLabAppStore
-    let onSelectSession: (UUID) -> Void
 
     @State private var showClimb = false
 
@@ -17,8 +16,7 @@ struct TrendsAndComparisonSectionView: View {
         let hasClimb = buckets.contains { $0.elevationGainMeters > 0 }
         let sessions = appStore.activeSessions.reversed()
         let indoor = sessions.compactMap { session -> TrendPoint? in
-            guard let estimate = appStore.analysis(for: session.id)?.vo2Max.value
-                ?? VO2MaxEstimator.estimateSingleRun(session: session, profile: appStore.activeProfile).value
+            guard let estimate = appStore.effectiveVO2Max(for: session.id).value
             else { return nil }
             return TrendPoint(
                 id: session.id,
@@ -35,7 +33,7 @@ struct TrendsAndComparisonSectionView: View {
                 sessionID: nil,
                 date: $0.date,
                 value: $0.vo2MaxMLKgMin,
-                source: "Apple Watch",
+                source: "Outdoor",
                 color: RunLabTheme.provenanceWatch
             )
         }
@@ -53,7 +51,7 @@ struct TrendsAndComparisonSectionView: View {
 
             if hasDistance || hasClimb {
                 let climb = hasClimb && (showClimb || !hasDistance)
-                section(climb ? "Weekly Climb" : "Weekly Distance") {
+                section(climb ? "Indoor Climb" : "Indoor Distance") {
                     if hasDistance && hasClimb {
                         Picker("Weekly metric", selection: $showClimb) {
                             Text("Distance").tag(false)
@@ -72,7 +70,7 @@ struct TrendsAndComparisonSectionView: View {
 
             if !hasDistance && !hasClimb && indoor.isEmpty && outdoor.isEmpty {
                 ContentUnavailableView("No Trends Yet", systemImage: "chart.xyaxis.line",
-                                       description: Text("Add a run with distance or heart rate data."))
+                                       description: Text("Add an indoor run with distance or heart rate data."))
             }
         }
     }
@@ -125,18 +123,46 @@ private struct WeeklyTrendCardContent: View {
             } else {
                 val = 0
             }
-            result.append(.init(id: cursor.description, sessionID: nil, date: cursor, value: val, color: color))
+            result.append(.init(id: cursor.description, date: cursor, value: val, color: color))
             guard let next = calendar.date(byAdding: .weekOfYear, value: 1, to: cursor) else { break }
             cursor = next
         }
         return result
     }
 
+    @ViewBuilder
+    private var weeklySummary: some View {
+        if climb {
+            LabReadout("Total climb", value: RunLabFormatting.formatElevation(
+                meters: stats.totalEquivalentElevationGainMeters, units: units))
+        } else {
+            let showTotal = stats.last7DaysDistanceMeters == 0 && stats.last30DaysDistanceMeters > 0
+            let first = LabReadout(showTotal ? "Last 30 days" : "Last 7 days", value: RunLabFormatting.formatDistance(
+                meters: showTotal ? stats.last30DaysDistanceMeters : stats.last7DaysDistanceMeters, units: units))
+            let second = LabReadout(showTotal ? "Total" : "Last 30 days", value: RunLabFormatting.formatDistance(
+                meters: showTotal ? stats.totalDistanceMeters : stats.last30DaysDistanceMeters, units: units))
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: RunLabSpacing.xl) {
+                    first
+                    second
+                }
+                VStack(alignment: .leading, spacing: RunLabSpacing.md) {
+                    first
+                    second
+                }
+            }
+        }
+    }
+
     var body: some View {
         let bars = continuousWeeks
         let selectedBar = selectedWeek.flatMap { date in bars.first { $0.date == date } }
 
-        Group {
+        ZStack(alignment: .topLeading) {
+            weeklySummary
+                .opacity(selectedBar == nil ? 1 : 0)
+                .accessibilityHidden(selectedBar != nil)
+
             if let bar = selectedBar {
                 HStack(alignment: .center, spacing: RunLabSpacing.sm) {
                     let valueText = climb
@@ -157,30 +183,14 @@ private struct WeeklyTrendCardContent: View {
                     .buttonStyle(.plain)
                     .accessibilityLabel("Clear selection")
                 }
-            } else if climb {
-                LabReadout("Total climb", value: RunLabFormatting.formatElevation(
-                    meters: stats.totalEquivalentElevationGainMeters, units: units))
-            } else {
-                let week = RunLabFormatting.formatDistance(meters: stats.last7DaysDistanceMeters, units: units)
-                let month = RunLabFormatting.formatDistance(meters: stats.last30DaysDistanceMeters, units: units)
-                ViewThatFits(in: .horizontal) {
-                    HStack(spacing: RunLabSpacing.xl) {
-                        LabReadout("Last 7 days", value: week)
-                        LabReadout("Last 30 days", value: month)
-                    }
-                    VStack(alignment: .leading, spacing: RunLabSpacing.md) {
-                        LabReadout("Last 7 days", value: week)
-                        LabReadout("Last 30 days", value: month)
-                    }
-                }
             }
         }
+        .frame(maxWidth: .infinity, minHeight: 56, alignment: .topLeading)
         .onChange(of: climb) { selectedWeek = nil }
 
         TrendBarChart(
             bars: bars,
             unit: unit,
-            weekly: true,
             selectedID: Binding(
                 get: { selectedWeek?.description },
                 set: { newID in
@@ -219,50 +229,13 @@ private struct VO2TrendCardContent: View {
         (indoor + outdoor).sorted { $0.date < $1.date }
     }
 
-    private var totalSpanSeconds: TimeInterval {
-        guard let first = allPoints.first?.date, let last = allPoints.last?.date else { return 0 }
-        return last.timeIntervalSince(first)
-    }
-
-    private var activePoint: TrendPoint? {
-        guard let id = selectedPointID else { return nil }
-        return allPoints.first { $0.id == id }
-    }
-
     var body: some View {
         let points = allPoints
+        let span = points.first.flatMap { first in points.last?.date.timeIntervalSince(first.date) } ?? 0
+        let showsRange = span > TrendHistoryRange.threeMonths.windowSeconds
+        let activePoint = points.first { $0.id == selectedPointID }
 
-        if let point = activePoint {
-            HStack(alignment: .center, spacing: RunLabSpacing.sm) {
-                let dateText = point.date.formatted(.dateTime.month(.abbreviated).day().year())
-                LabReadout("\(point.source) · \(dateText)", value: String(format: "%.1f", point.value))
-                    .foregroundStyle(point.color)
-                Spacer(minLength: 0)
-                if let sessionID = point.sessionID {
-                    NavigationLink(value: sessionID) {
-                        HStack(spacing: 3) {
-                            Text("View")
-                            Image(systemName: "chevron.right")
-                        }
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(RunLabTheme.tint)
-                        .frame(minWidth: 44, minHeight: 44)
-                        .contentShape(Rectangle())
-                    }
-                }
-                Button {
-                    selectedPointID = nil
-                } label: {
-                    Image(systemName: "xmark.circle.fill")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                        .frame(minWidth: 44, minHeight: 44)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Clear selection")
-            }
-        } else {
+        ZStack(alignment: .topLeading) {
             ViewThatFits(in: .horizontal) {
                 HStack(alignment: .top, spacing: RunLabSpacing.xl) {
                     indoorSummary
@@ -273,28 +246,66 @@ private struct VO2TrendCardContent: View {
                     outdoorSummary
                 }
             }
-        }
+            .opacity(activePoint == nil ? 1 : 0)
+            .accessibilityHidden(activePoint != nil)
 
-        if totalSpanSeconds > 90 * 86400 {
+            if let point = activePoint {
+                HStack(alignment: .center, spacing: RunLabSpacing.sm) {
+                    let dateText = point.date.formatted(.dateTime.month(.abbreviated).day().year())
+                    LabReadout("\(point.source) · \(dateText)", value: String(format: "%.1f", point.value))
+                        .foregroundStyle(point.color)
+                    Spacer(minLength: 0)
+                    if let sessionID = point.sessionID {
+                        NavigationLink(value: sessionID) {
+                            HStack(spacing: 3) {
+                                Text("View")
+                                Image(systemName: "chevron.right")
+                            }
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(RunLabTheme.tint)
+                            .frame(minWidth: 44, minHeight: 44)
+                            .contentShape(Rectangle())
+                        }
+                    }
+                    Button {
+                        selectedPointID = nil
+                    } label: {
+                        Image(systemName: "xmark.circle.fill")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                            .frame(minWidth: 44, minHeight: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Clear selection")
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, minHeight: 56, alignment: .topLeading)
+
+        if showsRange {
             Picker("Range", selection: $range) {
                 ForEach(TrendHistoryRange.allCases) { item in
                     Text(item.rawValue).tag(item)
                 }
             }
             .pickerStyle(.segmented)
+            .onChange(of: range) { selectedPointID = nil }
         }
 
         VO2HistoryChart(
             points: points,
-            range: range,
+            range: showsRange ? range : .threeMonths,
             selectedPointID: $selectedPointID,
             activePoint: activePoint
         )
 
-        if !indoor.isEmpty && !outdoor.isEmpty {
-            HStack(spacing: RunLabSpacing.lg) {
-                legendDot(label: "Indoor", color: RunLabTheme.vo2)
-                legendDot(label: "Apple Watch", color: RunLabTheme.provenanceWatch)
+        if !outdoor.isEmpty {
+            HStack(spacing: RunLabSpacing.md) {
+                if !indoor.isEmpty {
+                    legendDot(label: "Indoor", color: RunLabTheme.vo2)
+                }
+                legendDot(label: "Outdoor", color: RunLabTheme.provenanceWatch)
                 Spacer(minLength: 0)
                 Button {
                     RunLabTheme.openAppleHealth()
@@ -302,22 +313,11 @@ private struct VO2TrendCardContent: View {
                     Label("Health", systemImage: "heart.text.square")
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(RunLabTheme.tint)
-                        .frame(minHeight: 36)
+                        .frame(minWidth: 44, minHeight: 44)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-            }
-        } else if !outdoor.isEmpty {
-            HStack {
-                Spacer(minLength: 0)
-                Button {
-                    RunLabTheme.openAppleHealth()
-                } label: {
-                    Label("Open Apple Health", systemImage: "heart.text.square")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(RunLabTheme.tint)
-                        .frame(minHeight: 36)
-                }
-                .buttonStyle(.plain)
+                .accessibilityLabel("Open Apple Health")
             }
         }
 
@@ -347,7 +347,7 @@ private struct VO2TrendCardContent: View {
     private var outdoorSummary: some View {
         if let latest = outdoor.last {
             let date = latest.date.formatted(.dateTime.month(.abbreviated).day())
-            LabReadout("Watch · \(date)", value: String(format: "%.1f", latest.value))
+            LabReadout("Outdoor · \(date)", value: String(format: "%.1f", latest.value))
                 .foregroundStyle(latest.color)
         }
     }
@@ -375,7 +375,7 @@ private struct VO2TrendCardContent: View {
                 .frame(minHeight: 44)
                 .contentShape(Rectangle())
             }
-            .accessibilityHint("Opens workout detail.")
+            .accessibilityHint("Opens run details.")
         }
     }
 }
@@ -434,11 +434,22 @@ private struct VO2HistoryChart: View {
         return totalSpanSeconds > window ? window : nil
     }
 
+    private var dateTicks: AxisMarkValues {
+        let days = min(totalSpanSeconds, range.windowSeconds) / 86400
+        if days > 180 {
+            return .stride(by: .month, count: days > 270 ? 3 : 2)
+        }
+        if days >= 60 {
+            return .stride(by: .month)
+        }
+        return .stride(by: .day, count: max(1, Int(ceil((days + 4) / 4))))
+    }
+
     private var initialScrollDate: Date {
-        guard let last = points.last?.date, let window = scrollableWindowSeconds else {
+        guard let window = scrollableWindowSeconds else {
             return points.first?.date ?? Date()
         }
-        return last.addingTimeInterval(-window * 0.90)
+        return xDomain.upperBound.addingTimeInterval(-window)
     }
 
     private var xDomain: ClosedRange<Date> {
@@ -446,7 +457,7 @@ private struct VO2HistoryChart: View {
             let now = Date()
             return now.addingTimeInterval(-86400)...now
         }
-        let span = max(7 * 86400, last.timeIntervalSince(first))
+        let span = min(totalSpanSeconds, range.windowSeconds)
         let pad = max(2 * 86400, span * 0.06)
         return first.addingTimeInterval(-pad)...last.addingTimeInterval(pad)
     }
@@ -464,7 +475,7 @@ private struct VO2HistoryChart: View {
                 .interpolationMethod(.linear)
                 .foregroundStyle(
                     LinearGradient(
-                        colors: [RunLabTheme.provenanceWatch.opacity(0.20), RunLabTheme.provenanceWatch.opacity(0)],
+                        colors: [Color.primary.opacity(0.09), Color.primary.opacity(0)],
                         startPoint: .top,
                         endPoint: .bottom
                     )
@@ -491,7 +502,6 @@ private struct VO2HistoryChart: View {
                 .accessibilityLabel("\(point.source), \(point.date.formatted(date: .abbreviated, time: .omitted)), \(String(format: "%.1f", point.value))")
             }
 
-            // Hairline and glow locked directly onto the selected dot
             if let point = activePoint {
                 RuleMark(x: .value("Date", point.date))
                     .foregroundStyle(point.color.opacity(0.35))
@@ -524,10 +534,10 @@ private struct VO2HistoryChart: View {
             plotArea.clipped()
         }
         .chartXAxis {
-            let fmt: Date.FormatStyle = range == .oneYear
+            let fmt: Date.FormatStyle = min(totalSpanSeconds, range.windowSeconds) > 180 * 86400
                 ? .dateTime.month(.abbreviated)
                 : .dateTime.month(.abbreviated).day()
-            AxisMarks(values: .automatic(desiredCount: 4)) {
+            AxisMarks(values: dateTicks) {
                 AxisValueLabel(format: fmt)
                     .font(.caption2)
                     .foregroundStyle(Color.secondary)
@@ -535,18 +545,15 @@ private struct VO2HistoryChart: View {
         }
         .trendAxes()
         .chartGesture { proxy in
-            SpatialTapGesture()
-                .onEnded { tap in
-                    selectNearestDot(at: tap.location.x, proxy: proxy, toggleSame: true)
+            LongPressGesture(minimumDuration: 0.20)
+                .sequenced(before: DragGesture(minimumDistance: 0))
+                .onChanged { value in
+                    guard case let .second(true, drag?) = value else { return }
+                    selectNearestDot(at: drag.location.x, proxy: proxy, toggleSame: false)
                 }
-                .exclusively(before:
-                    LongPressGesture(minimumDuration: 0.20)
-                        .sequenced(before: DragGesture(minimumDistance: 0))
-                        .onChanged { value in
-                            guard case let .second(true, drag) = value, let loc = drag?.location else { return }
-                            selectNearestDot(at: loc.x, proxy: proxy, toggleSame: false)
-                        }
-                )
+                .exclusively(before: SpatialTapGesture().onEnded { tap in
+                    selectNearestDot(at: tap.location.x, proxy: proxy, toggleSame: true)
+                })
         }
         .sensoryFeedback(.selection, trigger: selectedPointID) { _, new in new != nil }
         .accessibilityLabel("VO₂ Max history, \(points.count) readings")
@@ -566,13 +573,26 @@ private struct VO2HistoryChart: View {
     }
 
     private func selectNearestDot(at x: CGFloat, proxy: ChartProxy, toggleSame: Bool) {
-        guard let date = proxy.value(atX: x, as: Date.self) else { return }
-        guard let nearest = points.min(by: {
-            abs($0.date.timeIntervalSince(date)) < abs($1.date.timeIntervalSince(date))
-        }) else { return }
+        guard !points.isEmpty, let date = proxy.value(atX: x, as: Date.self) else { return }
+        var low = 0
+        var high = points.count - 1
+        while low < high {
+            let mid = (low + high) / 2
+            if points[mid].date < date {
+                low = mid + 1
+            } else {
+                high = mid
+            }
+        }
+        let nearest: TrendPoint
+        if low > 0 && abs(points[low - 1].date.timeIntervalSince(date)) <= abs(points[low].date.timeIntervalSince(date)) {
+            nearest = points[low - 1]
+        } else {
+            nearest = points[low]
+        }
         if toggleSame && selectedPointID == nearest.id {
             selectedPointID = nil
-        } else {
+        } else if selectedPointID != nearest.id {
             selectedPointID = nearest.id
         }
     }
@@ -581,7 +601,6 @@ private struct VO2HistoryChart: View {
 private struct TrendBarChart: View {
     struct Bar: Identifiable {
         let id: String
-        let sessionID: UUID?
         let date: Date
         let value: Double
         let color: Color
@@ -589,21 +608,14 @@ private struct TrendBarChart: View {
 
     let bars: [Bar]
     let unit: String
-    let weekly: Bool
     @Binding var selectedID: String?
 
     private var domain: ClosedRange<Double> {
-        let values = bars.map(\.value)
-        let low = min(0, values.min() ?? 0)
-        let high = max(0, values.max() ?? 0)
-        if weekly { return 0...max(1, high * 1.15) }
-        let padding = max(0.8, (high - low) * 0.15)
-        return (low - padding)...(high + padding)
+        let high = max(0, bars.map(\.value).max() ?? 0)
+        return 0...max(1, high * 1.15)
     }
 
-    private var visibleCount: Double {
-        weekly ? 12.0 : 10.0
-    }
+    private let visibleCount: Double = 12.0
 
     private var isScrollable: Bool {
         Double(bars.count) > visibleCount
@@ -619,9 +631,9 @@ private struct TrendBarChart: View {
     }
 
     private func description(_ bar: Bar) -> String {
-        let date = bar.date.formatted(date: .abbreviated, time: weekly ? .omitted : .shortened)
-        let value = String(format: weekly ? "%.2f" : "%+.1f", bar.value)
-        return "\(weekly ? "Week of " : "")\(date) · \(value) \(unit)"
+        let date = bar.date.formatted(date: .abbreviated, time: .omitted)
+        let value = String(format: "%.2f", bar.value)
+        return "Week of \(date) · \(value) \(unit)"
     }
 
     var body: some View {
@@ -629,10 +641,6 @@ private struct TrendBarChart: View {
         let halfWidth = 0.34
 
         let chart = Chart {
-            if !weekly {
-                RuleMark(y: .value("Zero", 0)).foregroundStyle(Color.primary.opacity(0.06))
-                    .accessibilityHidden(true)
-            }
             ForEach(bars.indices, id: \.self) { index in
                 let bar = bars[index]
                 let slot = Double(index + startOffset)
@@ -649,8 +657,8 @@ private struct TrendBarChart: View {
                         bar.color.opacity(dimmed ? 0.3 : 1.0),
                         bar.color.opacity(dimmed ? 0.15 : 0.55)
                     ],
-                    startPoint: bar.value < 0 ? .bottom : .top,
-                    endPoint: bar.value < 0 ? .top : .bottom
+                    startPoint: .top,
+                    endPoint: .bottom
                 ))
                 .cornerRadius(6)
                 .accessibilityLabel(description(bar))
@@ -677,21 +685,18 @@ private struct TrendBarChart: View {
         }
         .trendAxes()
         .chartGesture { proxy in
-            SpatialTapGesture()
-                .onEnded { tap in
-                    selectBar(at: tap.location.x, proxy: proxy, toggleSame: true)
+            LongPressGesture(minimumDuration: 0.20)
+                .sequenced(before: DragGesture(minimumDistance: 0))
+                .onChanged { value in
+                    guard case let .second(true, drag?) = value else { return }
+                    selectBar(at: drag.location.x, proxy: proxy, toggleSame: false)
                 }
-                .exclusively(before:
-                    LongPressGesture(minimumDuration: 0.22)
-                        .sequenced(before: DragGesture(minimumDistance: 0))
-                        .onChanged { value in
-                            guard case let .second(true, drag) = value, let loc = drag?.location else { return }
-                            selectBar(at: loc.x, proxy: proxy, toggleSame: false)
-                        }
-                )
+                .exclusively(before: SpatialTapGesture().onEnded { tap in
+                    selectBar(at: tap.location.x, proxy: proxy, toggleSame: true)
+                })
         }
         .sensoryFeedback(.selection, trigger: selectedID)
-        .accessibilityLabel(weekly ? "Weekly totals, \(bars.count) weeks" : "Cardiac drift, \(bars.count) runs")
+        .accessibilityLabel("Weekly totals, \(bars.count) weeks")
 
         if isScrollable {
             chart

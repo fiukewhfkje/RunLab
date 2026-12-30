@@ -21,9 +21,10 @@ final class FTMSTreadmillManager: NSObject, TreadmillBLEClientProtocol,
     private var staleTask: Task<Void, Never>?
     private var flushTask: Task<Void, Never>?
     private var isStale = false
-    private var reconnecting = false
+    private var reconnectTask: Task<Void, Never>?
 
     deinit {
+        reconnectTask?.cancel()
         staleTask?.cancel()
         flushTask?.cancel()
         channel.continuation.finish()
@@ -112,7 +113,6 @@ final class FTMSTreadmillManager: NSObject, TreadmillBLEClientProtocol,
         assembler = .init()
         features = nil
         isStale = false
-        reconnecting = false
         emit(.stateChanged(.connecting(deviceName: label)))
         central.connect(device)
     }
@@ -129,6 +129,8 @@ final class FTMSTreadmillManager: NSObject, TreadmillBLEClientProtocol,
     }
 
     private func finish(_ reason: String?) {
+        reconnectTask?.cancel()
+        reconnectTask = nil
         staleTask?.cancel()
         staleTask = nil
         flush()
@@ -162,9 +164,15 @@ final class FTMSTreadmillManager: NSObject, TreadmillBLEClientProtocol,
 
     func centralManager(_ central: CBCentralManager, didDisconnectPeripheral peripheral: CBPeripheral, error: Error?) {
         guard peripheral === selected else { return }
+        staleTask?.cancel()
+        staleTask = nil
         flush()
-        guard central.state == .poweredOn, !reconnecting else { return finish("Connection lost") }
-        reconnecting = true
+        guard central.state == .poweredOn, reconnectTask == nil else { return finish("Connection lost") }
+        reconnectTask = Task { [weak self] in
+            do { try await Task.sleep(for: .seconds(20)) } catch { return }
+            guard !Task.isCancelled else { return }
+            self?.finish("Connection lost")
+        }
         emit(.stateChanged(.reconnecting(deviceName: label)))
         central.connect(peripheral)
     }
@@ -192,7 +200,8 @@ final class FTMSTreadmillManager: NSObject, TreadmillBLEClientProtocol,
                     error: Error?) {
         guard peripheral === selected, characteristic.uuid == telemetry else { return }
         guard error == nil, characteristic.isNotifying else { return finish("Subscription failed") }
-        reconnecting = false
+        reconnectTask?.cancel()
+        reconnectTask = nil
         emit(.stateChanged(.connected(deviceName: label)))
         if staleTask == nil { watchSignal(since: Date()) }
     }

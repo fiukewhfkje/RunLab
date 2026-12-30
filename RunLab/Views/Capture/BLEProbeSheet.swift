@@ -73,7 +73,7 @@ struct BLEProbeSheet: View {
                             } ?? "—"
                         )
                         if captureVM.isSignalStale {
-                            Label("Signal Stale", systemImage: "exclamationmark.triangle")
+                            Label("Signal paused", systemImage: "exclamationmark.triangle")
                                 .foregroundStyle(RunLabTheme.warning)
                         }
                     }
@@ -93,7 +93,7 @@ struct BLEProbeSheet: View {
                         capability("Step Count", flags.supportsStepCount)
                         capability("Expended Energy", flags.supportsExpendedEnergy)
                     } else {
-                        Text(captureVM.isConnected ? "No flags received" : "Connect or replay to see flags.")
+                        Text(captureVM.isConnected || captureVM.isReplayMode ? "No flags received" : "Connect or start a replay.")
                             .foregroundStyle(.secondary)
                     }
                 }
@@ -122,7 +122,7 @@ struct BLEProbeSheet: View {
                     Button {
                         exportAndShareLog()
                     } label: {
-                        Label("Export Raw BLE Log", systemImage: "square.and.arrow.up")
+                        Label("Export BLE Log", systemImage: "square.and.arrow.up")
                             .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                     }
                     .tint(RunLabTheme.tint)
@@ -156,15 +156,18 @@ struct BLEProbeSheet: View {
                     Text("Raw Frames")
                 } footer: {
                     if captureVM.diagnosticPackets.count > 100 {
-                        Text("Showing latest 100 of \(captureVM.diagnosticPackets.count) frames")
+                        Text("Latest 100 of \(captureVM.diagnosticPackets.count) frames")
                     }
                 }
             }
+            .scrollContentBackground(.hidden)
+            .background(RunLabTheme.canvasBackground.ignoresSafeArea())
+            .fontDesign(.rounded)
             .monospacedDigit()
             #if os(iOS)
             .listStyle(.insetGrouped)
             #endif
-            .navigationTitle("BLE Probe")
+            .navigationTitle("BLE Diagnostics")
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
             #endif
@@ -184,7 +187,7 @@ struct BLEProbeSheet: View {
                 }
                 Button("Cancel", role: .cancel) {}
             } message: {
-                Text("This removes captured frames and parser warnings from the current log.")
+                Text("Remove all frames and parser warnings?")
             }
             #if canImport(UIKit)
             .sheet(item: $exportedLogItem, onDismiss: clearExportFile) { item in
@@ -247,7 +250,7 @@ struct BLEProbeSheet: View {
             Text(name)
             Spacer()
             Image(systemName: supported ? "checkmark.circle.fill" : "xmark.circle")
-                .foregroundStyle(supported ? RunLabTheme.positiveDelta : Color.secondary)
+                .foregroundStyle(supported ? RunLabTheme.tint : Color.secondary)
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(name)

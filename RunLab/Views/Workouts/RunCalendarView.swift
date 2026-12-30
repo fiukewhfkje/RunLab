@@ -7,8 +7,21 @@ struct RunCalendarView<Row: View>: View {
     @ViewBuilder let row: (MatchedRunSession) -> Row
 
     @Environment(\.calendar) private var calendar
-    @State private var month = Date.now
+    @State private var month: Date
     @State private var selection: Date?
+
+    init(
+        sessions: [MatchedRunSession],
+        units: UnitPreference,
+        @ViewBuilder row: @escaping (MatchedRunSession) -> Row
+    ) {
+        self.sessions = sessions
+        self.units = units
+        self.row = row
+        let anchor = sessions.map(\.startDate).max() ?? .now
+        let startOfMonth = Calendar.current.dateInterval(of: .month, for: anchor)?.start ?? anchor
+        _month = State(initialValue: startOfMonth)
+    }
 
     var body: some View {
         if let interval = calendar.dateInterval(of: .month, for: month) {
@@ -47,6 +60,7 @@ struct RunCalendarView<Row: View>: View {
                                 .buttonStyle(.bordered)
                                 .buttonBorderShape(.capsule)
                                 .controlSize(.small)
+                                .frame(minHeight: 44)
                             }
                         }
                         .padding(.top, RunLabSpacing.xs)
@@ -80,6 +94,7 @@ struct RunCalendarView<Row: View>: View {
             ForEach(0..<7, id: \.self) { index in
                 Text(calendar.veryShortStandaloneWeekdaySymbols[(calendar.firstWeekday - 1 + index) % 7])
                     .font(.caption2.weight(.semibold))
+                    .fontDesign(.rounded)
                     .foregroundStyle(.secondary)
                     .padding(.bottom, 4)
                     .accessibilityHidden(true)

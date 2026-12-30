@@ -5,7 +5,6 @@ struct PersonalRecordsSectionView: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     @Bindable var appStore: RunLabAppStore
-    let onSelectSession: (UUID) -> Void
 
     private var stats: RunningStatsSummary {
         appStore.runningStats
@@ -23,7 +22,7 @@ struct PersonalRecordsSectionView: View {
         VStack(alignment: .leading, spacing: RunLabSpacing.xl) {
             recordsListCard
             VStack(alignment: .leading, spacing: RunLabSpacing.md) {
-                Text("Totals").font(.headline).accessibilityAddTraits(.isHeader)
+                Text("Indoor Totals").font(.headline).accessibilityAddTraits(.isHeader)
                 totalsCard
             }
         }
@@ -31,7 +30,7 @@ struct PersonalRecordsSectionView: View {
 
     private var totalsCard: some View {
         VStack(alignment: .leading, spacing: RunLabSpacing.md) {
-            Text("Total Distance").font(.subheadline).foregroundStyle(.secondary)
+            Text("Distance").font(.subheadline).foregroundStyle(.secondary)
             Text(RunLabFormatting.formatDistance(meters: stats.totalDistanceMeters, units: units))
                 .font(.title.bold().monospacedDigit())
                 .fontDesign(.rounded)
@@ -77,10 +76,10 @@ struct PersonalRecordsSectionView: View {
             .fastestMile, .fastest5K, .fastest10K, .longestDistance, .greatestElevationGain
         ]
         return VStack(alignment: .leading, spacing: RunLabSpacing.md) {
-            Text("Personal Records").font(.headline).accessibilityAddTraits(.isHeader)
+            Text("Indoor PRs").font(.headline).accessibilityAddTraits(.isHeader)
             VStack(spacing: 0) {
                 ForEach(categories) { category in
-                    if category != categories.first { Divider() }
+                    if category != categories.first { Divider().padding(.horizontal, RunLabSpacing.lg) }
                     if let record = records[category] {
                         achievedRecordRow(record)
                     } else {
@@ -88,7 +87,6 @@ struct PersonalRecordsSectionView: View {
                     }
                 }
             }
-            .padding(.horizontal, RunLabSpacing.lg)
             .runLabSurface()
         }
     }
@@ -105,7 +103,7 @@ struct PersonalRecordsSectionView: View {
             HStack(spacing: RunLabSpacing.md) {
                 Image(systemName: symbolName(for: record.category))
                     .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(record.category == .greatestElevationGain ? RunLabTheme.incline : RunLabTheme.speed)
+                    .foregroundStyle(RunLabTheme.tint)
                     .frame(width: 24)
                 layout {
                     VStack(alignment: .leading, spacing: 2) {
@@ -127,6 +125,7 @@ struct PersonalRecordsSectionView: View {
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(.tertiary)
             }
+            .padding(.horizontal, RunLabSpacing.lg)
             .padding(.vertical, RunLabSpacing.md)
             .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
             .contentShape(Rectangle())
@@ -137,7 +136,7 @@ struct PersonalRecordsSectionView: View {
             "\(record.category.displayName): \(record.formattedPrimary)\(pace.map { ", pace \($0)" } ?? ""). \(formattedDate). Source: \(record.provenance.displayName)."
         )
         .accessibilityAddTraits(.isButton)
-        .accessibilityHint("Opens the workout where this record was set.")
+        .accessibilityHint("Opens run details.")
     }
 
     private func unachievedRecordRow(for category: PersonalRecordCategory) -> some View {
@@ -158,6 +157,7 @@ struct PersonalRecordsSectionView: View {
                 .font(.headline.monospacedDigit())
                 .foregroundStyle(.tertiary)
         }
+        .padding(.horizontal, RunLabSpacing.lg)
         .padding(.vertical, RunLabSpacing.md)
         .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
         .accessibilityElement(children: .ignore)

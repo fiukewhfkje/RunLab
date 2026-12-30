@@ -360,7 +360,7 @@ public enum VO2MaxEstimator: Sendable {
             guard speed >= minimumRunningSpeed else { return refused("Needs running pace") }
             cost = runningCost(speed: speed, grade: data.grade ?? 0)
             let readings = activeWindows(data, skipping: 60).flatMap { data.readings($0.start, $0.end) }
-            guard let mean = readings.map(\.bpm).runMean else { return refused("Needs heart rate") }
+            guard readings.count >= 10, let mean = readings.map(\.bpm).runMean else { return refused("Needs heart rate") }
             avgHR = mean
         }
 

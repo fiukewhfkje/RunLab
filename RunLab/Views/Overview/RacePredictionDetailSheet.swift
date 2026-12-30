@@ -9,6 +9,7 @@ struct RacePredictionDetailSheet: View {
 
     @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @ScaledMetric(relativeTo: .caption) private var paceColumnWidth: CGFloat = 56
 
     var body: some View {
         NavigationStack {
@@ -25,7 +26,7 @@ struct RacePredictionDetailSheet: View {
                             .font(.footnote)
                             .foregroundStyle(.secondary)
                     } else {
-                        Text("Fast to conservative range.")
+                        Text("Fast to conservative.")
                             .font(.footnote)
                             .foregroundStyle(.secondary)
                     }
@@ -73,6 +74,7 @@ struct RacePredictionDetailSheet: View {
                     Button("Done") {
                         dismiss()
                     }
+                    .fontWeight(.semibold)
                 }
             }
         }
@@ -101,6 +103,8 @@ struct RacePredictionDetailSheet: View {
                         .fontDesign(.rounded)
                         .monospacedDigit()
                         .foregroundStyle(RunLabTheme.speed)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.85)
                 }
             } else {
                 HStack(alignment: .firstTextBaseline, spacing: RunLabSpacing.sm) {
@@ -121,6 +125,9 @@ struct RacePredictionDetailSheet: View {
                         .fontDesign(.rounded)
                         .monospacedDigit()
                         .foregroundStyle(RunLabTheme.speed)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.85)
+                        .frame(minWidth: paceColumnWidth, alignment: .trailing)
                 }
             }
 

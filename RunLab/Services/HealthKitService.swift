@@ -112,13 +112,7 @@ public actor HealthKitService: HealthKitServiceProtocol {
             workoutRecords.append(record)
         }
 
-        let vo2Samples: [OutdoorVO2MaxSample]
-        do {
-            vo2Samples = try await fetchOutdoorVO2Max(limit: HKObjectQueryNoLimit)
-        } catch {
-            vo2Samples = []
-        }
-
+        let vo2Samples = try? await fetchOutdoorVO2Max(limit: HKObjectQueryNoLimit)
         let restingSamples = try? await executeQuantitySampleQuery(
             quantityType: HKQuantityType(.restingHeartRate),
             predicate: HKQuery.predicateForSamples(withStart: syncedAt.addingTimeInterval(-30 * 86400),
@@ -136,7 +130,8 @@ public actor HealthKitService: HealthKitServiceProtocol {
         return HealthSyncDelta(
             addedOrUpdatedWorkouts: workoutRecords,
             deletedWorkoutIDs: anchorBatch.deletedWorkoutIDs,
-            outdoorVO2MaxSamples: vo2Samples,
+            outdoorVO2MaxSamples: vo2Samples ?? [],
+            didFetchOutdoorVO2Max: vo2Samples != nil,
             detectedAgeYears: detectedAgeYears,
             detectedRestingHeartRateBPM: restingSamples?.first?.quantity.doubleValue(for: .count().unitDivided(by: .minute())),
             newAnchorData: archivedAnchor,
@@ -205,20 +200,39 @@ public actor HealthKitService: HealthKitServiceProtocol {
         }
     }
 
+    private var lastVO2Save: Task<Void, Never>?
+
     public func saveIndoorVO2MaxSamples(_ samples: [IndoorVO2HealthSample]) async {
         guard isHealthDataAvailable, !samples.isEmpty else { return }
+        let previous = lastVO2Save
+        let save = Task {
+            await previous?.value
+            await persistIndoorVO2MaxSamples(samples)
+        }
+        lastVO2Save = save
+        await save.value
+    }
+
+    private func persistIndoorVO2MaxSamples(_ samples: [IndoorVO2HealthSample]) async {
         let vo2Type = HKQuantityType(.vo2Max)
         guard healthStore.authorizationStatus(for: vo2Type) == .sharingAuthorized else { return }
 
         let vo2Unit = HKUnit.literUnit(with: .milli)
             .unitDivided(by: HKUnit.gramUnit(with: .kilo).unitMultiplied(by: .minute()))
         var syncedMap = UserDefaults.standard.dictionary(forKey: Self.syncedVO2DefaultsKey) as? [String: Double] ?? [:]
-        let version = Int(Date().timeIntervalSince1970)
+        let versionKey = "runlab.indoorVO2SyncVersion"
+        let previousVersion = UserDefaults.standard.integer(forKey: versionKey)
+        guard previousVersion < Int.max else { return }
+        let version = max(previousVersion + 1, Int(Date().timeIntervalSince1970 * 1000))
         var toSave: [HKQuantitySample] = []
         var pendingUpdates: [(key: String, value: Double)] = []
 
-        for item in samples {
-            guard item.vo2MaxMLKgMin.isFinite, (20...90).contains(item.vo2MaxMLKgMin) else { continue }
+        var seen = Set<UUID>()
+        for item in samples.reversed() {
+            guard item.startDate.timeIntervalSinceReferenceDate.isFinite,
+                  item.endDate.timeIntervalSinceReferenceDate.isFinite,
+                  item.vo2MaxMLKgMin.isFinite, (20...90).contains(item.vo2MaxMLKgMin),
+                  seen.insert(item.sessionID).inserted else { continue }
             let rounded = (item.vo2MaxMLKgMin * 10).rounded() / 10
             let key = item.sessionID.uuidString
             if let existing = syncedMap[key], abs(existing - rounded) < 0.05 {
@@ -241,6 +255,7 @@ public actor HealthKitService: HealthKitServiceProtocol {
         }
 
         guard !toSave.isEmpty else { return }
+        UserDefaults.standard.set(version, forKey: versionKey)
         do {
             try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, any Error>) in
                 healthStore.save(toSave) { success, error in
