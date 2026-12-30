@@ -12,7 +12,8 @@ public enum FlatEquivalentPaceEngine: Sendable {
         var peak = -Double.infinity
         func add(_ dt: Double, _ meters: Double, _ incline: Double?) {
             moving += dt
-            guard let grade = incline, grade.isFinite else { return }
+            guard let incline, incline.isFinite else { return }
+            let grade = min(30, max(-15, incline))
             known += dt
             distance += meters
             flat += dt / costRatio(inclinePercent: grade)

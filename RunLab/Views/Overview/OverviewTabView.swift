@@ -235,14 +235,26 @@ struct OverviewTabView: View {
             .accessibilityAddTraits(.isButton)
             .accessibilityHint("Opens full workout telemetry and charts.")
 
-            if case .available(let flatResult, _, let quality, _, _) = analysis?.flatEquivalent {
-                FlatEquivalentDeltaBanner(
-                    result: flatResult,
-                    units: units,
-                    quality: quality,
-                    showsDisclosure: true,
-                    action: { onSelectSession(session.id) }
-                )
+            if let flatEquivalent = analysis?.flatEquivalent {
+                switch flatEquivalent {
+                case .available(let flatResult, _, let quality, _, _):
+                    FlatEquivalentDeltaBanner(
+                        result: flatResult,
+                        units: units,
+                        quality: quality,
+                        showsDisclosure: true,
+                        action: { onSelectSession(session.id) }
+                    )
+                case .unavailable(let reason, let guidance, let version):
+                    UnavailableMetricRow(
+                        title: "Flat-Equivalent Time",
+                        reason: reason,
+                        guidance: guidance,
+                        methodVersion: version,
+                        showsSurface: false
+                    )
+                    .padding(.horizontal, RunLabSpacing.xs)
+                }
             }
         }
     }
@@ -285,7 +297,8 @@ struct OverviewTabView: View {
                 id: "duration",
                 label: "Duration",
                 value: RunLabFormatting.formatDuration(seconds: session.activeDurationSeconds),
-                tint: .primary
+                tint: .primary,
+                sourceTag: nil
             )
         ]
 
@@ -295,7 +308,8 @@ struct OverviewTabView: View {
                     id: "pace",
                     label: "Avg Pace",
                     value: RunLabFormatting.formatPace(metersPerSecond: speed, units: units),
-                    tint: RunLabTheme.speed
+                    tint: RunLabTheme.speed,
+                    sourceTag: "Derived"
                 )
             )
         } else if let distance = session.primaryDistanceMeters, session.activeDurationSeconds > 0 {
@@ -305,7 +319,8 @@ struct OverviewTabView: View {
                     id: "pace",
                     label: "Avg Pace",
                     value: RunLabFormatting.formatPace(metersPerSecond: speed, units: units),
-                    tint: RunLabTheme.speed
+                    tint: RunLabTheme.speed,
+                    sourceTag: "Derived"
                 )
             )
         }
@@ -316,7 +331,8 @@ struct OverviewTabView: View {
                     id: "hr",
                     label: "Avg HR",
                     value: String(format: "%.0f bpm", hr),
-                    tint: RunLabTheme.heartRate
+                    tint: RunLabTheme.heartRate,
+                    sourceTag: "Watch"
                 )
             )
         }
@@ -331,7 +347,8 @@ struct OverviewTabView: View {
                     id: "agreement",
                     label: "Watch vs Belt",
                     value: value,
-                    tint: color
+                    tint: color,
+                    sourceTag: "Derived"
                 )
             )
         } else if let stepMeters = analysis?.biomechanics.value?.averageStepLengthMeters {
@@ -343,7 +360,8 @@ struct OverviewTabView: View {
                     id: "step_length",
                     label: "Step Length",
                     value: formatted,
-                    tint: .primary
+                    tint: .primary,
+                    sourceTag: "Derived"
                 )
             )
         }
@@ -363,6 +381,13 @@ struct OverviewTabView: View {
                 .foregroundStyle(item.tint)
                 .lineLimit(1)
                 .minimumScaleFactor(0.8)
+
+            if let sourceTag = item.sourceTag {
+                Text(sourceTag)
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
         }
     }
 
@@ -614,7 +639,10 @@ struct OverviewTabView: View {
         }
         .padding(RunLabSpacing.md)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .runLabSurface(elevated: true, cornerRadius: RunLabRadius.compact)
+        .background(
+            RunLabTheme.surfaceElevated,
+            in: RoundedRectangle(cornerRadius: RunLabRadius.compact, style: .continuous)
+        )
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(
             "\(prediction.distance.displayName) predicted time \(primaryTime), range \(optimistic) to \(conservative), pace \(pace). Experimental estimate from sustained pace."
@@ -659,7 +687,8 @@ struct OverviewTabView: View {
                             units: units
                         ),
                         symbol: "mountain.2",
-                        tint: RunLabTheme.incline
+                        tint: RunLabTheme.incline,
+                        provenance: .derived
                     )
 
                     volumeMetricCell(
@@ -699,7 +728,8 @@ struct OverviewTabView: View {
         label: String,
         value: String,
         symbol: String,
-        tint: Color
+        tint: Color,
+        provenance: MeasurementProvenance? = nil
     ) -> some View {
         VStack(alignment: .leading, spacing: RunLabSpacing.xs) {
             Label {
@@ -715,6 +745,10 @@ struct OverviewTabView: View {
             Text(value)
                 .font(.headline.weight(.semibold).monospacedDigit())
                 .foregroundStyle(.primary)
+
+            if let provenance {
+                ProvenanceBadge(provenance: provenance, compact: true)
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .combine)
@@ -836,18 +870,29 @@ struct OverviewTabView: View {
             )
         }
         parts.append("Duration \(RunLabFormatting.formatDuration(seconds: session.activeDurationSeconds))")
+        if let speed = analysis?.averageSpeedMetersPerSecond, speed > 0.1 {
+            parts.append("Average pace \(RunLabFormatting.formatPace(metersPerSecond: speed, units: units)), source Derived")
+        } else if let distance = session.primaryDistanceMeters, session.activeDurationSeconds > 0 {
+            let speed = distance.value / session.activeDurationSeconds
+            parts.append("Average pace \(RunLabFormatting.formatPace(metersPerSecond: speed, units: units)), source Derived")
+        }
         if let hr = analysis?.averageHeartRateBPM {
-            parts.append(String(format: "Average heart rate %.0f beats per minute", hr))
+            parts.append(String(format: "Average heart rate %.0f beats per minute, source Watch", hr))
         }
         if let agreement = analysis?.deviceAgreement.value {
             let sign = agreement.signedDisagreementPercent >= 0 ? "plus" : "minus"
             parts.append(
                 String(
-                    format: "Watch versus treadmill disagreement %@ %.1f percent",
+                    format: "Watch versus treadmill disagreement %@ %.1f percent, source Derived",
                     sign,
                     abs(agreement.signedDisagreementPercent)
                 )
             )
+        } else if let stepMeters = analysis?.biomechanics.value?.averageStepLengthMeters {
+            let formatted: String = units == .imperial
+                ? String(format: "%.2f feet", stepMeters * RunLabFormatting.feetPerMeter)
+                : String(format: "%.2f meters", stepMeters)
+            parts.append("Step length \(formatted), source Derived")
         }
         return parts.joined(separator: ". ")
     }
@@ -879,4 +924,5 @@ private struct SpotlightMetricItem: Identifiable {
     let label: String
     let value: String
     let tint: Color
+    let sourceTag: String?
 }

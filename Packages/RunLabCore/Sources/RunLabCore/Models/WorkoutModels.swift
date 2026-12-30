@@ -279,6 +279,10 @@ public struct TreadmillSessionRecord: Codable, Sendable, Equatable, Identifiable
     public var machineLabel: String
     public var featureFlags: TreadmillFeatureFlags?
     public var samples: [TreadmillSample]
+    var uninterruptedDuration: TimeInterval {
+        SourceDeduplicator.subtractWindows(from: [window], removing: interruptionIntervals).reduce(0) { $0 + $1.duration }
+    }
+
     public var interruptionIntervals: [TimeIntervalWindow]
     public var counterResetTimestamps: [Date]
     public var manualEntry: ManualConsoleEntry?
@@ -408,8 +412,7 @@ public struct MatchedRunSession: Codable, Sendable, Equatable, Identifiable {
             return hk.activeDurationSeconds
         }
         if let tm = treadmillSession {
-            let interrupted = tm.interruptionIntervals.reduce(0.0) { $0 + $1.duration }
-            return max(0, tm.endDate.timeIntervalSince(tm.startDate) - interrupted)
+            return tm.uninterruptedDuration
         }
         return 0
     }

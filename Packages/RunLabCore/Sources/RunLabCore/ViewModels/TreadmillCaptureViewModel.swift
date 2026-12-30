@@ -29,8 +29,8 @@ public final class TreadmillCaptureViewModel {
 
     private let liveClient: any TreadmillBLEClientProtocol
     private var activeReplayClient: FTMSReplayClient?
-    private var liveEventsTask: Task<Void, Never>?
-    private var replayEventsTask: Task<Void, Never>?
+    @ObservationIgnored private var liveEventsTask: Task<Void, Never>?
+    @ObservationIgnored private var replayEventsTask: Task<Void, Never>?
 
     private var recordedSamples: [TreadmillSample] = []
     private var pauseIntervals: [TimeIntervalWindow] = []
@@ -44,13 +44,19 @@ public final class TreadmillCaptureViewModel {
         attachLiveStream()
     }
 
+    deinit {
+        liveEventsTask?.cancel()
+        replayEventsTask?.cancel()
+    }
+
     public var isConnected: Bool {
         if case .connected = connectionState { return true }
         return false
     }
 
     public func startScanning() async {
-        stopReplayIfActive()
+        if isReplayMode { await stopReplay() }
+        resetTelemetryCounters()
         await liveClient.startScanning(includeAllDevices: includeAllBluetoothDevices)
     }
 
@@ -59,7 +65,8 @@ public final class TreadmillCaptureViewModel {
     }
 
     public func connect(to device: DiscoveredTreadmill) async {
-        stopReplayIfActive()
+        if isReplayMode { await stopReplay() }
+        resetTelemetryCounters()
         connectedDeviceName = device.name
         await liveClient.connect(to: device.id)
     }
@@ -76,10 +83,11 @@ public final class TreadmillCaptureViewModel {
 
     public func startRecording() {
         let now = Date()
+        if !isReplayMode { liveClient.beginSession() }
         recordedSamples = []
         pauseIntervals = []
         pauseStartedAt = nil
-        staleStartedAt = nil
+        staleStartedAt = isSignalStale ? now : nil
         recordingStartedAt = now
         elapsedSeconds = 0
         recordedSampleCount = 0
@@ -113,33 +121,37 @@ public final class TreadmillCaptureViewModel {
         isRecording = false
         isPaused = false
 
-        let resolvedLabel = machineLabel?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false
-            ? machineLabel!.trimmingCharacters(in: .whitespacesAndNewlines)
-            : (connectedDeviceName ?? "FTMS Treadmill")
-
-        if isReplayMode, let replay = activeReplayClient {
-            let record = await replay.sessionRecord()
-            lastFinalizedSession = record
-            return record
+        if let staleStartedAt, !isReplayMode {
+            pauseIntervals.append(.init(start: staleStartedAt, end: now))
         }
-
-        let startDate = recordedSamples.first?.timestamp ?? recordingStartedAt ?? now
-        let endDate = recordedSamples.last?.timestamp ?? now
-        let totalDistance = recordedSamples.last(where: { $0.cumulativeDistanceMeters != nil })?.cumulativeDistanceMeters
-
-        let record = TreadmillSessionRecord(
-            startDate: startDate,
-            endDate: max(startDate, endDate),
+        staleStartedAt = nil
+        let trimmed = machineLabel?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let label = trimmed?.isEmpty == false ? trimmed : connectedDeviceName
+        let client: any TreadmillBLEClientProtocol = activeReplayClient ?? liveClient
+        let pauses = pauseIntervals
+        let start = recordedSamples.first?.timestamp ?? recordingStartedAt ?? now
+        let fallback = TreadmillSessionRecord(
+            startDate: start, endDate: max(start, recordedSamples.last?.timestamp ?? now),
             captureMode: isReplayMode ? .syntheticDemo : .ftmsLive,
-            machineLabel: resolvedLabel,
-            featureFlags: featureFlags,
-            samples: recordedSamples,
-            interruptionIntervals: pauseIntervals,
-            counterResetTimestamps: [],
-            totalDistanceMeters: totalDistance,
-            totalDistanceProvenance: distanceProvenance,
-            parserWarnings: parserWarnings
+            machineLabel: label ?? "FTMS Treadmill", featureFlags: featureFlags, samples: recordedSamples,
+            totalDistanceMeters: recordedSamples.last { $0.cumulativeDistanceMeters != nil }?.cumulativeDistanceMeters,
+            totalDistanceProvenance: distanceProvenance, parserWarnings: parserWarnings
         )
+        var record = await client.finalizeSessionRecord(machineLabel: label) ?? fallback
+        record.featureFlags = record.featureFlags ?? fallback.featureFlags
+        for warning in fallback.parserWarnings where !record.parserWarnings.contains(warning) {
+            record.parserWarnings.append(warning)
+        }
+        if !pauses.isEmpty {
+            record.samples.removeAll { sample in
+                pauses.contains { $0.start < sample.timestamp && sample.timestamp < $0.end }
+            }
+        }
+        record.interruptionIntervals = SourceDeduplicator.mergedWindows(record.interruptionIntervals + pauses)
+        if let last = record.interruptionIntervals.last {
+            record.endDate = max(record.endDate, last.end)
+        }
+        recordedSampleCount = record.samples.count
         lastFinalizedSession = record
         return record
     }
@@ -159,19 +171,13 @@ public final class TreadmillCaptureViewModel {
         let stream = replay.events()
         replayEventsTask = Task { [weak self] in
             for await event in stream {
-                await MainActor.run {
-                    self?.handleEvent(event, fromReplay: true)
-                }
+                guard !Task.isCancelled, let self else { break }
+                self.handleEvent(event)
             }
         }
 
         await replay.startScanning(includeAllDevices: false)
-        // Wait briefly for deterministic discovered device emission, then connect.
-        try? await Task.sleep(for: .milliseconds(25))
-        if let device = discoveredDevices.first {
-            connectedDeviceName = device.name
-            await replay.connect(to: device.id)
-        }
+        await replay.connect(to: replay.deviceID)
     }
 
     public func stopReplay() async {
@@ -201,27 +207,15 @@ public final class TreadmillCaptureViewModel {
         let stream = liveClient.events()
         liveEventsTask = Task { [weak self] in
             for await event in stream {
-                await MainActor.run {
-                    guard let self, !self.isReplayMode else { return }
-                    self.handleEvent(event, fromReplay: false)
-                }
+                guard !Task.isCancelled, let self else { break }
+                if !self.isReplayMode { self.handleEvent(event) }
             }
         }
     }
 
-    private func stopReplayIfActive() {
-        guard isReplayMode else { return }
-        replayEventsTask?.cancel()
-        replayEventsTask = nil
-        let replay = activeReplayClient
-        activeReplayClient = nil
-        isReplayMode = false
-        if let replay {
-            Task { await replay.disconnect() }
-        }
-    }
-
     private func resetTelemetryCounters() {
+        recordingStartedAt = nil
+        staleStartedAt = nil
         latestSpeedMetersPerSecond = nil
         latestInclinePercent = nil
         cumulativeDistanceMeters = nil
@@ -235,7 +229,7 @@ public final class TreadmillCaptureViewModel {
         parserWarnings = []
     }
 
-    private func handleEvent(_ event: BLEClientEvent, fromReplay: Bool) {
+    private func handleEvent(_ event: BLEClientEvent) {
         switch event {
         case .stateChanged(let state):
             connectionState = state
@@ -280,7 +274,7 @@ public final class TreadmillCaptureViewModel {
             }
         case .signalStale(let since):
             isSignalStale = true
-            if isRecording && !isPaused && staleStartedAt == nil {
+            if isRecording && staleStartedAt == nil {
                 staleStartedAt = since
             }
         case .signalResumed(let at):
@@ -290,6 +284,5 @@ public final class TreadmillCaptureViewModel {
                 staleStartedAt = nil
             }
         }
-        _ = fromReplay
     }
 }

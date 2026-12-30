@@ -87,7 +87,9 @@ struct SessionMatchSheet: View {
                 Text("Overlap \(time(c.overlapSeconds)) · \(c.overlapRatio.formatted(.percent.precision(.fractionLength(1))))")
                     .font(.subheadline.bold())
                 Text("Treadmill − Watch")
+                    .accessibilityLabel("Treadmill relative to Watch")
                 Text("Start \(delta(c.startDeltaSeconds)) · End \(delta(c.endDeltaSeconds))")
+                    .accessibilityLabel("Start \(spokenDelta(c.startDeltaSeconds)), End \(spokenDelta(c.endDeltaSeconds))")
                 Text("Watch pauses \(c.workoutPauseCount) · \(time(c.workoutPauseSeconds))")
                 Text("Treadmill interruptions \(c.treadmillInterruptionCount) · \(time(c.treadmillInterruptionSeconds))")
                 if c.overlapRatio > 0 && c.overlapRatio < 1 {
@@ -122,6 +124,11 @@ struct SessionMatchSheet: View {
 
     private func time(_ seconds: Double) -> String { RunLabFormatting.formatDuration(seconds: seconds) }
     private func delta(_ seconds: Double) -> String { RunLabFormatting.formatSignedDurationDelta(seconds: seconds) }
+    private func spokenDelta(_ seconds: Double) -> String {
+        guard abs(seconds) >= 0.5 else { return "same time" }
+        let magnitude = Duration.seconds(abs(seconds)).formatted(.units())
+        return "\(magnitude) \(seconds < 0 ? "earlier" : "later")"
+    }
 
     private func confirm(_ pair: Pair) {
         guard !saving else { return }

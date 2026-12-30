@@ -12,6 +12,7 @@ public struct HealthSyncDelta: Sendable, Equatable {
     public var deletedWorkoutIDs: [UUID]
     public var outdoorVO2MaxSamples: [OutdoorVO2MaxSample]
     public var detectedAgeYears: Int?
+    public var detectedRestingHeartRateBPM: Double?
     public var newAnchorData: Data?
     public var syncedAt: Date
 
@@ -20,6 +21,7 @@ public struct HealthSyncDelta: Sendable, Equatable {
         deletedWorkoutIDs: [UUID] = [],
         outdoorVO2MaxSamples: [OutdoorVO2MaxSample] = [],
         detectedAgeYears: Int? = nil,
+        detectedRestingHeartRateBPM: Double? = nil,
         newAnchorData: Data? = nil,
         syncedAt: Date = Date()
     ) {
@@ -27,6 +29,7 @@ public struct HealthSyncDelta: Sendable, Equatable {
         self.deletedWorkoutIDs = deletedWorkoutIDs
         self.outdoorVO2MaxSamples = outdoorVO2MaxSamples
         self.detectedAgeYears = detectedAgeYears
+        self.detectedRestingHeartRateBPM = detectedRestingHeartRateBPM
         self.newAnchorData = newAnchorData
         self.syncedAt = syncedAt
     }
@@ -109,6 +112,13 @@ public protocol TreadmillBLEClientProtocol: Sendable {
     func stopScanning() async
     func connect(to deviceID: UUID) async
     func disconnect() async
+    @MainActor func beginSession()
+    func finalizeSessionRecord(machineLabel: String?) async -> TreadmillSessionRecord?
+}
+
+extension TreadmillBLEClientProtocol {
+    @MainActor public func beginSession() {}
+    public func finalizeSessionRecord(machineLabel: String?) async -> TreadmillSessionRecord? { nil }
 }
 
 public protocol SessionStoreProtocol: Sendable {

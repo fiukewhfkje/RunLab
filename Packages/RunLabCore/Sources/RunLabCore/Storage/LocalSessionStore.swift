@@ -97,7 +97,7 @@ public actor LocalSessionStore: SessionStoreProtocol {
             do {
                 let data = try Data(contentsOf: fileURL)
                 let session = try decoder.decode(MatchedRunSession.self, from: data)
-                if session.isDemo {
+                if session.isDemo || session.treadmillSession?.captureMode == .syntheticDemo {
                     quarantineFile(at: fileURL)
                     lastLoadWarnings.append("Quarantined demo-flagged session file: \(filename)")
                     continue
@@ -119,7 +119,7 @@ public actor LocalSessionStore: SessionStoreProtocol {
     }
 
     public func saveSession(_ session: MatchedRunSession) async throws {
-        guard !session.isDemo else {
+        guard !session.isDemo, session.treadmillSession?.captureMode != .syntheticDemo else {
             throw LocalStoreError.demoSessionRejected
         }
         let data = try encodePayload(session, label: "session")

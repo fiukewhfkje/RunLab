@@ -179,46 +179,112 @@ struct WorkoutDetailView: View {
         }
     }
 
+    private struct WithheldMetric: Identifiable {
+        let id: String
+        let title: String
+        let reason: String
+        let guidance: String?
+        let methodVersion: String?
+    }
+
+    private func withheldMetrics(from analysis: WorkoutAnalysisSnapshot) -> [WithheldMetric] {
+        var items: [WithheldMetric] = []
+        if case let .unavailable(reason, guidance, version) = analysis.vo2Max {
+            items.append(WithheldMetric(id: "vo2", title: "Indoor VO₂ max", reason: reason, guidance: guidance, methodVersion: version))
+        }
+        if case let .unavailable(reason, guidance, version) = analysis.cardiacDrift {
+            items.append(WithheldMetric(id: "drift", title: "Cardiac drift proxy", reason: reason, guidance: guidance, methodVersion: version))
+        }
+        if case let .unavailable(reason, guidance, version) = analysis.efficiency {
+            items.append(WithheldMetric(id: "efficiency", title: "Aerobic efficiency", reason: reason, guidance: guidance, methodVersion: version))
+        }
+        switch analysis.biomechanics {
+        case let .available(value, _, _, _, _):
+            if value.averageStepLengthMeters == nil {
+                items.append(WithheldMetric(
+                    id: "step_length",
+                    title: "Average step length",
+                    reason: "The step intervals or treadmill distance don’t cover the same active time.",
+                    guidance: nil,
+                    methodVersion: nil
+                ))
+            }
+        case let .unavailable(reason, guidance, version):
+            items.append(WithheldMetric(id: "biomechanics", title: "Cadence & step length", reason: reason, guidance: guidance, methodVersion: version))
+        }
+        if case let .unavailable(reason, guidance, version) = analysis.deviceAgreement {
+            items.append(WithheldMetric(id: "agreement", title: "Distance disagreement", reason: reason, guidance: guidance, methodVersion: version))
+        }
+        if case let .unavailable(reason, guidance, version) = analysis.lactateThreshold {
+            items.append(WithheldMetric(id: "lactate", title: "Experimental lactate threshold", reason: reason, guidance: guidance, methodVersion: version))
+        }
+        return items
+    }
+
+    private func hasShortKPIs(in analysis: WorkoutAnalysisSnapshot) -> Bool {
+        analysis.vo2Max.isAvailable
+            || analysis.cardiacDrift.isAvailable
+            || analysis.efficiency.isAvailable
+            || analysis.biomechanics.isAvailable
+            || analysis.deviceAgreement.isAvailable
+    }
+
     private func physiology(_ analysis: WorkoutAnalysisSnapshot) -> some View {
         let columns = Array(repeating: GridItem(.flexible(), spacing: 12, alignment: .topLeading),
                             count: typeSize.isAccessibilitySize ? 1 : 2)
-        return LazyVGrid(columns: columns, alignment: .leading, spacing: 12) {
-            metric("Indoor VO₂ max", analysis.vo2Max) { v, source, quality in
-                let teen = v.isTeenExploratory || (appStore.activeProfile.ageYears ?? 18) < 18
-                let range = "\(number(v.lowerBoundMLKgMin))–\(number(v.upperBoundMLKgMin)) mL/kg/min"
-                MetricReadoutCard(title: "Indoor VO₂ max", value: number(v.vo2MaxMLKgMin),
-                    subtitle: "mL/kg/min\nRange \(range)" + (teen ? "\nTeen exploratory estimate" : ""),
-                    accentColor: RunLabTheme.vo2, provenance: source, quality: teen ? .exploratoryTeen : quality)
-            }
-            metric("Cardiac drift proxy", analysis.cardiacDrift) { v, source, quality in
-                MetricReadoutCard(title: "Cardiac drift proxy", value: signed(v.driftPercent),
-                    subtitle: "Early \(number(v.earlyHalfMeanHRBPM, 0)) · Late \(number(v.lateHalfMeanHRBPM, 0)) bpm",
-                    accentColor: RunLabTheme.heartRate, provenance: source, quality: quality)
-            }
-            metric("Aerobic efficiency", analysis.efficiency) { v, source, quality in
-                MetricReadoutCard(title: "Aerobic efficiency", value: number(v.metersPerBeat, 2),
-                                  subtitle: "m/beat", provenance: source, quality: quality)
-            }
-            metric("Cadence & step length", analysis.biomechanics) { v, source, quality in
-                MetricReadoutCard(title: "Cadence", value: number(v.cadenceStepsPerMinute, 0),
-                                  subtitle: "steps/min · \(v.stepSourceName)", provenance: source, quality: quality)
-                if let length = v.averageStepLengthMeters {
-                    MetricReadoutCard(title: "Average step length",
-                        value: number(length * (units == .imperial ? RunLabFormatting.feetPerMeter : 1), 2),
-                        unit: units.stepLengthUnitShort, subtitle: "Treadmill distance per step",
-                        provenance: .derived, quality: quality)
-                } else {
-                    UnavailableMetricRow(title: "Average step length", reason: "The step intervals or treadmill distance don’t cover the same active time.")
+        let withheld = withheldMetrics(from: analysis)
+        return VStack(alignment: .leading, spacing: 12) {
+            if hasShortKPIs(in: analysis) {
+                LazyVGrid(columns: columns, alignment: .leading, spacing: 12) {
+                    if case let .available(v, source, quality, _, _) = analysis.vo2Max {
+                        let teen = v.isTeenExploratory || (appStore.activeProfile.ageYears ?? 18) < 18
+                        let range = "\(number(v.lowerBoundMLKgMin))–\(number(v.upperBoundMLKgMin)) mL/kg/min"
+                        MetricReadoutCard(title: "Indoor VO₂ max", value: number(v.vo2MaxMLKgMin),
+                            subtitle: "mL/kg/min\nRange \(range)" + (teen ? "\nTeen exploratory estimate" : ""),
+                            accentColor: RunLabTheme.vo2, provenance: source, quality: teen ? .exploratoryTeen : quality)
+                    }
+                    if case let .available(v, source, quality, _, _) = analysis.cardiacDrift {
+                        MetricReadoutCard(title: "Cardiac drift proxy", value: signed(v.driftPercent),
+                            subtitle: "Early \(number(v.earlyHalfMeanHRBPM, 0)) · Late \(number(v.lateHalfMeanHRBPM, 0)) bpm",
+                            accentColor: RunLabTheme.heartRate, provenance: source, quality: quality)
+                    }
+                    if case let .available(v, source, quality, _, _) = analysis.efficiency {
+                        MetricReadoutCard(title: "Aerobic efficiency", value: number(v.metersPerBeat, 2),
+                                          subtitle: "m/beat", provenance: source, quality: quality)
+                    }
+                    if case let .available(v, source, quality, _, _) = analysis.biomechanics {
+                        MetricReadoutCard(title: "Cadence", value: number(v.cadenceStepsPerMinute, 0),
+                                          subtitle: "steps/min · \(v.stepSourceName)", provenance: source, quality: quality)
+                        if let length = v.averageStepLengthMeters {
+                            MetricReadoutCard(title: "Average step length",
+                                value: number(length * (units == .imperial ? RunLabFormatting.feetPerMeter : 1), 2),
+                                unit: units.stepLengthUnitShort, subtitle: "Treadmill distance per step",
+                                provenance: .derived, quality: quality)
+                        }
+                    }
+                    if case let .available(v, source, quality, _, _) = analysis.deviceAgreement {
+                        MetricReadoutCard(title: "Distance disagreement", value: signed(v.signedDisagreementPercent),
+                            subtitle: "Watch relative to treadmill", provenance: source, quality: quality)
+                    }
                 }
             }
-            metric("Distance disagreement", analysis.deviceAgreement) { v, source, quality in
-                MetricReadoutCard(title: "Distance disagreement", value: signed(v.signedDisagreementPercent),
-                    subtitle: "Watch relative to treadmill", provenance: source, quality: quality)
-            }
-            metric("Experimental lactate threshold", analysis.lactateThreshold) { v, source, quality in
+            if case let .available(v, source, quality, _, _) = analysis.lactateThreshold {
                 MetricReadoutCard(title: "Lactate threshold", value: speed(v.thresholdSpeedMetersPerSecond),
                     subtitle: "HR deflection at \(number(v.thresholdHeartRateBPM, 0)) bpm. \(v.methodNote)",
                     provenance: source, quality: quality)
+            }
+            if !withheld.isEmpty {
+                VStack(alignment: .leading, spacing: 12) {
+                    heading("Withheld Metrics & Explanations")
+                    ForEach(withheld) { item in
+                        UnavailableMetricRow(
+                            title: item.title,
+                            reason: item.reason,
+                            guidance: item.guidance,
+                            methodVersion: item.methodVersion
+                        )
+                    }
+                }
             }
         }
     }

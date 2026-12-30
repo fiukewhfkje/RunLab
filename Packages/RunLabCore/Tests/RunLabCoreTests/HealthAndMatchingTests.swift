@@ -543,7 +543,6 @@ struct HealthAndMatchingTests {
 
         let mockHealth = MockHealthKitService(
             delta: HealthSyncDelta(
-                addedOrUpdatedWorkouts: [initialWorkout],
                 outdoorVO2MaxSamples: [vo2],
                 detectedAgeYears: 17,
                 newAnchorData: nextAnchor,
@@ -551,7 +550,7 @@ struct HealthAndMatchingTests {
             ),
             refreshedWorkouts: [refreshedWorkout]
         )
-        let mockStore = MockSessionStore(anchor: initialAnchor)
+        let mockStore = MockSessionStore(sessions: [.init(healthKitWorkout: initialWorkout)], anchor: initialAnchor)
 
         let summary = try await HealthSyncCoordinator.performSync(
             healthService: mockHealth,
@@ -584,10 +583,11 @@ struct HealthAndMatchingTests {
 
 // MARK: - Mocks
 
-private actor MockHealthKitService: HealthKitServiceProtocol {
+actor MockHealthKitService: HealthKitServiceProtocol {
     nonisolated let isHealthDataAvailable: Bool = true
     private let delta: HealthSyncDelta
     private let refreshedWorkouts: [HealthKitWorkoutRecord]
+    private(set) var fetchCount = 0
     private(set) var lastReceivedAnchor: Data?
     private(set) var refreshedWorkoutIDs: [UUID] = []
 
@@ -601,6 +601,7 @@ private actor MockHealthKitService: HealthKitServiceProtocol {
     }
 
     func fetchWorkoutDelta(anchorData: Data?) async throws -> HealthSyncDelta {
+        fetchCount += 1
         lastReceivedAnchor = anchorData
         return delta
     }
@@ -619,7 +620,13 @@ private actor MockHealthKitService: HealthKitServiceProtocol {
     func stopObservingWorkouts() async {}
 }
 
-private actor MockSessionStore: SessionStoreProtocol {
+actor MockSessionStore: SessionStoreProtocol {
+    private var beforeSave: (@Sendable () async -> Void)?
+
+    func onSave(_ action: @escaping @Sendable () async -> Void) {
+        beforeSave = action
+    }
+
     private var sessions: [UUID: MatchedRunSession] = [:]
     private var preferences: AppPreferences = AppPreferences()
     private var anchor: Data?
@@ -637,6 +644,7 @@ private actor MockSessionStore: SessionStoreProtocol {
     }
 
     func saveSession(_ session: MatchedRunSession) async throws {
+        await beforeSave?()
         sessions[session.id] = session
     }
 

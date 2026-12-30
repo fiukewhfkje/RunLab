@@ -53,10 +53,11 @@ struct RunData: Sendable {
             sample.bpm > 0 && sample.bpm.isFinite && ranges.contains { $0.start <= sample.timestamp && sample.timestamp < $0.end }
         }.sorted { $0.timestamp < $1.timestamp }
         let samples = (belt?.samples ?? []).sorted { $0.timestamp < $1.timestamp }
+        let resumptions = Set(belt?.interruptionIntervals.map(\.end) ?? [])
         var steps: [RunSpan] = []
         for (a, b) in zip(samples, samples.dropFirst()) {
             let dt = b.timestamp.timeIntervalSince(a.timestamp)
-            guard dt > 0, dt <= 5, ![.gap, .stale, .insufficientData].contains(a.qualityFlag),
+            guard dt > 0, dt <= 5, a.qualityFlag != .gap || resumptions.contains(a.timestamp), ![.stale, .insufficientData].contains(a.qualityFlag),
                   let speed = a.speedMetersPerSecond, speed.isFinite, speed >= 0 else { continue }
             let left = a.timestamp.addingTimeInterval(shift), right = b.timestamp.addingTimeInterval(shift)
             for range in ranges where range.start < right && range.end > left {
@@ -73,7 +74,7 @@ struct RunData: Sendable {
         return abs(a.startDate.timeIntervalSince(b.startDate) - offset) < 1 &&
             abs(a.endDate.timeIntervalSince(b.endDate) - offset) < 1 &&
             abs(seconds - a.activeDurationSeconds) < 1 &&
-            abs(seconds - (b.window.duration - b.interruptionIntervals.reduce(0) { $0 + $1.duration })) < 1
+            abs(seconds - (b.uninterruptedDuration)) < 1
     }
     var treadmillDistance: Double? {
         guard let belt = session.treadmillSession else { return nil }
@@ -141,7 +142,78 @@ struct RunData: Sendable {
     }
 }
 
+public struct SegmentAnalysisResult: Codable, Sendable, Equatable {
+    public let startOffsetSeconds: Double
+    public let endOffsetSeconds: Double
+    public let durationSeconds: Double
+    public let distanceMeters: Double?
+    public let averageSpeedMetersPerSecond: Double?
+    public let averageInclinePercent: Double?
+    public let flatEquivalentDurationSeconds: Double?
+    public let averageHeartRateBPM: Double?
+    public let peakHeartRateBPM: Double?
+    public let efficiencyMetersPerBeat: Double?
+    public let sampleCoverageRatio: Double
+    public let hasGap: Bool
+    public let provenance: MeasurementProvenance
+}
+
 public enum WorkoutAnalyzer: Sendable {
+    public static func analyzeSegment(session: MatchedRunSession, startElapsedSeconds: Double,
+                                      endElapsedSeconds: Double, profile: UserPhysiologyProfile = .init()) -> SegmentAnalysisResult {
+        let data = RunData(session)
+        let origin = session.healthKitWorkout?.startDate ?? session.startDate
+        let limit = max(0, (session.healthKitWorkout?.endDate ?? session.endDate).timeIntervalSince(origin))
+        let start = startElapsedSeconds.isFinite ? min(limit, max(0, startElapsedSeconds)) : 0
+        let end = endElapsedSeconds.isFinite ? max(start, min(limit, endElapsedSeconds)) : start
+        let window = TimeIntervalWindow(start: origin.addingTimeInterval(start), end: origin.addingTimeInterval(end))
+        let duration = window.duration
+        var meters = 0.0, speedTime = 0.0, gradeTime = 0.0, gradeSum = 0.0, flat = 0.0
+        for span in data.spans where span.end > window.start && span.start < window.end {
+            let slice = TimeIntervalWindow(start: max(span.start, window.start), end: min(span.end, window.end))
+            speedTime += slice.duration
+            meters += span.speed * slice.duration
+            if let grade = span.grade {
+                gradeTime += slice.duration
+                gradeSum += grade * slice.duration
+                flat += slice.duration / FlatEquivalentPaceEngine.costRatio(inclinePercent: grade)
+            }
+        }
+        let hasSpeed = session.treadmillSession?.samples.isEmpty == false
+        let ranges = hasSpeed ? data.groups().map { TimeIntervalWindow(start: $0[0].start, end: $0.last!.end) } : data.windows
+        var covered = 0.0, weightedHR = 0.0
+        var peak: Double?
+        for range in ranges where range.intersects(window) {
+            let left = max(window.start, range.start), right = min(window.end, range.end)
+            guard session.healthKitWorkout != nil else {
+                covered += right.timeIntervalSince(left)
+                continue
+            }
+            let rates = data.readings(max(range.start, left.addingTimeInterval(-5)), right)
+            var next = right
+            for rate in rates.reversed() {
+                let until = min(next, rate.timestamp.addingTimeInterval(5))
+                next = rate.timestamp
+                let dt = until.timeIntervalSince(max(left, rate.timestamp))
+                guard dt > 0 else { continue }
+                covered += dt
+                weightedHR += rate.bpm * dt
+                peak = max(peak ?? rate.bpm, rate.bpm)
+            }
+        }
+        let ratio = duration > 0 ? min(1, covered / duration) : 0
+        let hr = peak != nil ? weightedHR / covered : nil
+        let speed = duration > 0 && speedTime >= duration - 0.000001 && speedTime > 0 ? meters / duration : nil
+        let efficiency = hr.flatMap { bpm in speed.map { $0 * 60 / bpm } }
+        return .init(startOffsetSeconds: start, endOffsetSeconds: end, durationSeconds: duration,
+                     distanceMeters: speed == nil ? nil : meters, averageSpeedMetersPerSecond: speed,
+                     averageInclinePercent: gradeTime > 0 ? gradeSum / gradeTime : nil,
+                     flatEquivalentDurationSeconds: speed != nil && gradeTime >= duration - 0.000001 ? flat : nil,
+                     averageHeartRateBPM: hr, peakHeartRateBPM: peak,
+                     efficiencyMetersPerBeat: ratio >= 0.7 ? efficiency : nil,
+                     sampleCoverageRatio: ratio, hasGap: ratio < 0.999999, provenance: .derived)
+    }
+
     public static func synchronizedTrace(session: MatchedRunSession) -> [SynchronizedTracePoint] {
         let data = RunData(session)
         let start = session.healthKitWorkout?.startDate ?? session.startDate
@@ -156,7 +228,7 @@ public enum WorkoutAnalyzer: Sendable {
             let step = index < data.spans.count && data.spans[index].start <= time ? data.spans[index] : nil
             let hr = active ? data.readings(max(data.windows[window].start, time.addingTimeInterval(-4)),
                                            time.addingTimeInterval(1)).last?.bpm : nil
-            let gap = !active || (session.treadmillSession != nil && step == nil) || (session.healthKitWorkout != nil && hr == nil)
+            let gap = !active || (session.treadmillSession?.samples.isEmpty == false && step == nil) || (session.healthKitWorkout != nil && hr == nil)
             let cost = step.flatMap { ACSMMetabolicModel.runningVO2(speedMetersPerSecond: $0.speed, inclinePercent: $0.grade) }
             return SynchronizedTracePoint(id: id, elapsedSeconds: Double(id), timestamp: time, heartRateBPM: hr,
                 speedMetersPerSecond: step?.speed, inclinePercent: step?.grade, estimatedVO2MLKgMin: cost,

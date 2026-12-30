@@ -169,12 +169,23 @@ struct CaptureTabView: View {
         let layout = typeSize >= .xxLarge ? AnyLayout(VStackLayout(alignment: .leading)) : AnyLayout(HStackLayout(alignment: .top))
         return VStack(alignment: .leading, spacing: RunLabSpacing.md) {
             layout {
-                reading("Speed", speed.map { RunLabFormatting.formatSpeed(metersPerSecond: $0, units: units) } ?? "—", color: RunLabTheme.speed)
-                reading("Pace", speed.map { RunLabFormatting.formatPace(metersPerSecond: $0, units: units) } ?? "—")
+                VStack(alignment: .leading, spacing: RunLabSpacing.xs) {
+                    reading("Speed", speed.map { RunLabFormatting.formatSpeed(metersPerSecond: $0, units: units) } ?? "—", color: RunLabTheme.speed)
+                    provenanceCue(speed != nil ? .treadmillMeasured : nil)
+                }
+                VStack(alignment: .leading, spacing: RunLabSpacing.xs) {
+                    reading("Pace", speed.map { RunLabFormatting.formatPace(metersPerSecond: $0, units: units) } ?? "—")
+                    provenanceCue(speed != nil ? .derived : nil)
+                }
             }
             Divider()
             layout {
-                reading("Incline", incline.map { RunLabFormatting.formatGrade(percent: $0) } ?? "Not reported", color: RunLabTheme.incline)
+                VStack(alignment: .leading, spacing: RunLabSpacing.xs) {
+                    reading("Incline", incline.map { RunLabFormatting.formatGrade(percent: $0) } ?? "Not reported", color: RunLabTheme.incline)
+                    if incline != nil {
+                        ProvenanceBadge(provenance: .treadmillMeasured, compact: true)
+                    }
+                }
                 VStack(alignment: .leading, spacing: RunLabSpacing.xs) {
                     reading("Distance", distance.map { RunLabFormatting.formatDistance(meters: $0, units: units) } ?? "—")
                     if distance != nil {
@@ -182,18 +193,33 @@ struct CaptureTabView: View {
                         if captureVM.distanceProvenance == .derived {
                             Text("From speed").font(.caption).foregroundStyle(.secondary)
                         }
+                    } else {
+                        provenanceCue(nil)
                     }
                 }
             }
             Divider()
             layout {
-                reading("Elapsed time", RunLabFormatting.formatDuration(seconds: visible ? captureVM.elapsedSeconds : 0))
+                VStack(alignment: .leading, spacing: RunLabSpacing.xs) {
+                    reading("Elapsed time", RunLabFormatting.formatDuration(seconds: visible ? captureVM.elapsedSeconds : 0))
+                    provenanceCue(visible ? .derived : nil)
+                }
                 reading("Packets", visible ? captureVM.packetCount.formatted() : "0")
             }
         }
         .padding(RunLabSpacing.lg)
         .runLabSurface()
-        .environment(\.colorScheme, .dark)
+    }
+
+    @ViewBuilder
+    private func provenanceCue(_ provenance: MeasurementProvenance?) -> some View {
+        if let provenance {
+            ProvenanceBadge(provenance: provenance, compact: true)
+        } else {
+            Text("Not reported")
+                .font(.caption2.weight(.medium))
+                .foregroundStyle(.secondary)
+        }
     }
 
     private func reading(_ name: String, _ value: String, color: Color = .primary) -> some View {

@@ -63,7 +63,9 @@ public enum IntervalDetector: Sendable {
                           group[limit...].prefix(while: { $0.start < target }).allSatisfy({ $0.speed <= exit }),
                           let initial = data.readings(end.addingTimeInterval(-5), end.addingTimeInterval(0.001)).last else { return nil }
                     let readings = data.readings(initial.timestamp, target.addingTimeInterval(0.001))
-                    guard let last = readings.last, target.timeIntervalSince(last.timestamp) < 5,
+                    guard let last = readings.last, abs(target.timeIntervalSince(last.timestamp)) <= 2.5,
+                          abs(end.timeIntervalSince(initial.timestamp)) <= 2.5,
+                          abs(last.timestamp.timeIntervalSince(initial.timestamp) - seconds) <= 2.5,
                           zip(readings, readings.dropFirst()).allSatisfy({ $1.timestamp.timeIntervalSince($0.timestamp) <= 5 }) else { return nil }
                     return initial.bpm - last.bpm
                 }

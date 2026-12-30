@@ -4,12 +4,21 @@ import SwiftUI
 
 struct LabTabView: View {
     private enum LabSection: String, CaseIterable, Identifiable {
-        case records = "Records"
+        case records = "PRs"
         case trends = "Trends"
-        case agreement = "Agreement"
-        case validation = "Validation"
+        case agreement = "Agree"
+        case validation = "Bench"
 
         var id: String { rawValue }
+
+        var accessibilityName: String {
+            switch self {
+            case .records: "Personal Records"
+            case .trends: "Trends"
+            case .agreement: "Watch vs Treadmill Agreement"
+            case .validation: "Dublin Validation Benchmarks"
+            }
+        }
     }
 
     @Bindable var appStore: RunLabAppStore
@@ -31,6 +40,7 @@ struct LabTabView: View {
                     Picker("Lab Section", selection: $selectedSection) {
                         ForEach(LabSection.allCases) { section in
                             Text(section.rawValue)
+                                .accessibilityLabel(section.accessibilityName)
                                 .tag(section)
                         }
                     }
@@ -177,7 +187,17 @@ private struct DublinValidationSectionView: View {
             }
             .padding(.top, RunLabSpacing.xs)
 
-            ProvenanceBadge(provenance: .experimentalEstimate, compact: true)
+            Label("Published Lab Reference", systemImage: "books.vertical")
+                .font(.caption2.weight(.medium))
+                .foregroundStyle(RunLabTheme.provenanceDerived)
+                .padding(.horizontal, RunLabSpacing.sm)
+                .padding(.vertical, 3)
+                .background(RunLabTheme.provenanceDerived.opacity(0.13), in: Capsule())
+                .overlay {
+                    Capsule()
+                        .strokeBorder(RunLabTheme.provenanceDerived.opacity(0.28), lineWidth: 0.75)
+                }
+                .fixedSize(horizontal: true, vertical: false)
                 .padding(.top, 2)
         }
         .padding(RunLabSpacing.lg)
@@ -199,7 +219,10 @@ private struct DublinValidationSectionView: View {
         }
         .padding(RunLabSpacing.md)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .runLabSurface(elevated: true, cornerRadius: RunLabRadius.compact)
+        .background(
+            RunLabTheme.surfaceElevated,
+            in: RoundedRectangle(cornerRadius: RunLabRadius.compact, style: .continuous)
+        )
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(label): \(value), \(detail).")
     }
@@ -228,10 +251,10 @@ private struct DublinValidationSectionView: View {
                         .foregroundStyle(.primary)
                 }
             }
-            .chartXScale(domain: 0...13.5)
+            .chartXScale(domain: 0...max(1.0, (DublinBenchmarkReference.vo2Models.map(\.maeMLKgMin).max() ?? 10.76) * 1.18))
             .chartXAxisLabel("MAE (mL/kg/min)")
             .chartXAxis {
-                AxisMarks(values: [0, 3, 6, 9, 12]) { value in
+                AxisMarks(values: .automatic(desiredCount: 5)) { value in
                     AxisGridLine()
                     AxisTick()
                     AxisValueLabel {

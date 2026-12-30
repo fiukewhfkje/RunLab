@@ -81,10 +81,18 @@ struct BLEProbeSheet: View {
                     }
                 }
                 Section("Live Raw Frame Log") {
-                    Button("Clear Log") { captureVM.clearDiagnostics() }
-                        .frame(minHeight: 44)
-                        .disabled(captureVM.diagnosticPackets.isEmpty && captureVM.parserWarnings.isEmpty)
-                        .accessibilityHint("Clears frames and parser warnings.")
+                    if !captureVM.isReplayMode && !captureVM.isConnected
+                        && (!captureVM.diagnosticPackets.isEmpty || !captureVM.parserWarnings.isEmpty) {
+                        Text("Retained from the last session or replay until cleared.")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    }
+                    Button("Clear Log", systemImage: "trash", role: .destructive) {
+                        captureVM.clearDiagnostics()
+                    }
+                    .frame(minHeight: 44)
+                    .disabled(captureVM.diagnosticPackets.isEmpty && captureVM.parserWarnings.isEmpty)
+                    .accessibilityHint("Clears frames and parser warnings.")
                     if captureVM.diagnosticPackets.isEmpty {
                         Text("No frames received").foregroundStyle(.secondary)
                     }

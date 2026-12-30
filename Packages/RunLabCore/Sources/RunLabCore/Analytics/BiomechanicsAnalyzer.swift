@@ -21,7 +21,10 @@ public enum BiomechanicsAnalyzer: Sendable {
         guard selected.count == 1, let source = selected.first, let steps = sources[source] else { return failure }
         let count = steps.reduce(0) { $0 + $1.value }
         guard count.isFinite else { return failure }
-        let aligned = steps.allSatisfy { sample in
+        let intervals = steps.map { TimeIntervalWindow(start: $0.start, end: $0.end) }
+        let uncovered = SourceDeduplicator.subtractWindows(from: data.windows, removing: intervals)
+        let covered = data.seconds - uncovered.reduce(0) { $0 + $1.duration }
+        let aligned = covered >= 0.7 * session.activeDurationSeconds && steps.allSatisfy { sample in
             data.windows.contains { sample.start >= $0.start.addingTimeInterval(-15) && sample.end <= $0.end.addingTimeInterval(15) }
         }
         let distance = data.treadmillDistance
@@ -29,6 +32,6 @@ public enum BiomechanicsAnalyzer: Sendable {
             averageStepLengthMeters: aligned ? distance.map { $0 / count } : nil, totalSteps: count,
             stepSourceName: source.sourceName), provenance: .derived,
             quality: session.isDemo ? .syntheticDemo : aligned ? .good : .partial, methodVersion: version,
-            note: aligned ? nil : "Step counts cross a boundary. Cadence is approximate and step length is withheld.")
+            note: aligned ? nil : "Step coverage is incomplete or crosses a boundary. Cadence is approximate and step length is withheld.")
     }
 }

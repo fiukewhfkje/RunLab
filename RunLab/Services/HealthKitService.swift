@@ -22,6 +22,7 @@ public actor HealthKitService: HealthKitServiceProtocol {
 
         let quantityIdentifiers: [HKQuantityTypeIdentifier] = [
             .heartRate,
+            .restingHeartRate,
             .distanceWalkingRunning,
             .stepCount,
             .runningSpeed,
@@ -95,6 +96,13 @@ public actor HealthKitService: HealthKitServiceProtocol {
             vo2Samples = []
         }
 
+        let restingSamples = try? await executeQuantitySampleQuery(
+            quantityType: HKQuantityType(.restingHeartRate),
+            predicate: HKQuery.predicateForSamples(withStart: syncedAt.addingTimeInterval(-30 * 86400),
+                                                   end: syncedAt, options: [.strictStartDate, .strictEndDate]),
+            limit: 1,
+            sortDescriptors: [NSSortDescriptor(key: HKSampleSortIdentifierEndDate, ascending: false)]
+        )
         let detectedAgeYears = readAgeYearsSafely(referenceDate: syncedAt)
         let archivedAnchor = anchorBatch.newAnchor.flatMap(Self.archiveAnchor)
 
@@ -103,6 +111,7 @@ public actor HealthKitService: HealthKitServiceProtocol {
             deletedWorkoutIDs: anchorBatch.deletedWorkoutIDs,
             outdoorVO2MaxSamples: vo2Samples,
             detectedAgeYears: detectedAgeYears,
+            detectedRestingHeartRateBPM: restingSamples?.first?.quantity.doubleValue(for: .count().unitDivided(by: .minute())),
             newAnchorData: archivedAnchor,
             syncedAt: syncedAt
         )
@@ -465,11 +474,11 @@ public actor HealthKitService: HealthKitServiceProtocol {
 
         for event in sortedEvents {
             switch event.type {
-            case .pause:
+            case .pause, .motionPaused:
                 if activePauseStart == nil {
                     activePauseStart = event.dateInterval.start
                 }
-            case .resume:
+            case .resume, .motionResumed:
                 if let pauseStart = activePauseStart {
                     let pauseEnd = max(pauseStart, event.dateInterval.start)
                     if pauseEnd > pauseStart {

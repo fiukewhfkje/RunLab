@@ -12,10 +12,15 @@ public struct FTMSSessionAssembler: Sendable {
     private var origin: TimeInterval?
     private var lastTime: TimeInterval?
     public private(set) var lastDate: Date?
+    private var possibleReset: (index: Int, distance: Double)?
     private var previousCounter: Double?
     private var offset = 0.0
     private var measured: Double?
     private var derived: Double?
+
+    private mutating func warn(_ message: String) {
+        if !parserWarnings.contains(message) { parserWarnings.append(message) }
+    }
 
     public init(staleThresholdSeconds: TimeInterval = 5) {
         self.staleThresholdSeconds = staleThresholdSeconds
@@ -26,7 +31,7 @@ public struct FTMSSessionAssembler: Sendable {
         _ packet: FTMSParsedPacket, receivedAt: Date, monotonicSeconds: TimeInterval
     ) -> TreadmillSample? {
         guard monotonicSeconds.isFinite, monotonicSeconds >= (lastTime ?? monotonicSeconds) else {
-            parserWarnings.append("Ignored out-of-order timestamp.")
+            warn(monotonicSeconds.isFinite ? "Ignored out-of-order timestamp." : "Ignored nonfinite timestamp (\(monotonicSeconds)).")
             return nil
         }
         if origin == nil { origin = monotonicSeconds }
@@ -41,7 +46,7 @@ public struct FTMSSessionAssembler: Sendable {
         }
         lastDate = receivedAt
         lastTime = monotonicSeconds
-        parserWarnings.append(contentsOf: packet.warnings)
+        for warning in packet.warnings { warn(warning) }
         var sample = pending ?? TreadmillSample(
             timestamp: receivedAt, elapsedMonotonicSeconds: elapsed, qualityFlag: gap ? .gap : .good
         )
@@ -67,12 +72,26 @@ public struct FTMSSessionAssembler: Sendable {
         pendingFields = 0
         if let counter = sample.cumulativeDistanceMeters {
             if let previousCounter, previousCounter - counter > 5 {
-                offset = measured ?? 0
-                counterResetTimestamps.append(sample.timestamp)
-                parserWarnings.append("Distance counter reset at \(sample.elapsedMonotonicSeconds) s.")
+                if previousCounter > 20 && possibleReset == nil {
+                    possibleReset = (samples.count, counter)
+                } else {
+                    offset = measured ?? 0
+                    let first = possibleReset.map { samples[$0.index] } ?? sample
+                    if let reset = possibleReset {
+                        measured = offset + reset.distance
+                        samples[reset.index].cumulativeDistanceMeters = measured
+                    }
+                    counterResetTimestamps.append(first.timestamp)
+                    warn("Distance counter reset at \(first.elapsedMonotonicSeconds) s.")
+                    possibleReset = nil
+                }
+            } else {
+                possibleReset = nil
             }
-            previousCounter = counter
-            measured = max(measured ?? 0, offset + counter)
+            if possibleReset == nil {
+                previousCounter = counter
+                measured = max(measured ?? 0, offset + counter)
+            }
             sample.cumulativeDistanceMeters = measured
         } else if measured == nil, let speed = sample.speedMetersPerSecond {
             var distance = derived ?? 0
@@ -130,7 +149,7 @@ public struct FTMSSessionAssembler: Sendable {
             }
         } catch {
             diagnostic.warning = String(describing: error)
-            parserWarnings.append(String(describing: error))
+            warn(String(describing: error))
         }
         events.append(.diagnosticPacket(diagnostic))
         return events

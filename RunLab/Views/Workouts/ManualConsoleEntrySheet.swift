@@ -35,9 +35,43 @@ struct ManualConsoleEntrySheet: View {
     }
 
     private var duration: Double? {
-        guard let m = Int(minutes), m >= 0, let s = Int(seconds), (0..<60).contains(s) else { return nil }
+        let trimmedMinutes = minutes.trimmingCharacters(in: .whitespaces)
+        let trimmedSeconds = seconds.trimmingCharacters(in: .whitespaces)
+        guard let m = Int(trimmedMinutes), m >= 0,
+              let s = Int(trimmedSeconds), (0..<60).contains(s) else { return nil }
         let total = Double(m) * 60 + Double(s)
         return (60...604800).contains(total) ? total : nil
+    }
+
+    private var consoleTotalsValidationMessage: String? {
+        let trimmedMinutes = minutes.trimmingCharacters(in: .whitespaces)
+        let trimmedSeconds = seconds.trimmingCharacters(in: .whitespaces)
+        guard let m = Int(trimmedMinutes), m >= 0 else {
+            return "Enter a valid number of minutes (0 or greater)."
+        }
+        guard let s = Int(trimmedSeconds), (0..<60).contains(s) else {
+            return "Seconds must be between 0 and 59."
+        }
+        let total = Double(m) * 60 + Double(s)
+        if total < 60 {
+            return "Duration must be at least 1 minute."
+        }
+        if total > 604800 {
+            return "Duration must be 7 days or less."
+        }
+        guard let value = decimal(distance), value > 0 else {
+            return "Enter a distance greater than 0."
+        }
+        let meters = value * (units == .metric ? 1000 : RunLabFormatting.metersPerMile)
+        guard meters.isFinite else {
+            return "Enter a valid finite distance."
+        }
+        return nil
+    }
+
+    private var inclineValidationMessage: String? {
+        guard hasGrade, decimal(grade) == nil else { return nil }
+        return "Enter a valid incline percentage or turn off Average Incline."
     }
 
     private var entry: ManualConsoleEntry? {
@@ -71,14 +105,26 @@ struct ManualConsoleEntrySheet: View {
                 } header: {
                     Text("Console totals")
                 } footer: {
-                    Text("Enter 1 minute to 7 days, with seconds from 0 to 59, and a positive distance.")
+                    VStack(alignment: .leading, spacing: RunLabSpacing.xs) {
+                        if let message = consoleTotalsValidationMessage {
+                            Label(message, systemImage: "exclamationmark.circle")
+                                .foregroundStyle(RunLabTheme.warning)
+                        }
+                        Text("Enter 1 minute to 7 days, with seconds from 0 to 59, and a positive distance.")
+                    }
                 }
                 Section {
                     Toggle("Average incline recorded", isOn: $hasGrade)
                     if hasGrade { field("Incline (%)", text: $grade, keyboard: .numbersAndPunctuation) }
                     Toggle("Confirmed constant speed & grade", isOn: $constant)
                 } footer: {
-                    Text("Leave incline off if unknown — RunLab never assumes 0%. Confirm a constant workload only if both settings stayed fixed throughout the run.")
+                    VStack(alignment: .leading, spacing: RunLabSpacing.xs) {
+                        if let message = inclineValidationMessage {
+                            Label(message, systemImage: "exclamationmark.circle")
+                                .foregroundStyle(RunLabTheme.warning)
+                        }
+                        Text("Leave incline off if unknown — RunLab never assumes 0%. Confirm a constant workload only if both settings stayed fixed throughout the run.")
+                    }
                 }
                 Section("Experiment notes") {
                     condition("Fan on", value: $fan)

@@ -91,7 +91,10 @@ struct WorkoutsTabView: View {
             .sheet(isPresented: $adding) {
                 ManualConsoleEntrySheet(appStore: appStore, existingSessionID: nil)
             }
-            .refreshable { await appStore.syncHealthKit(forceFullRefresh: false) }
+            .refreshable {
+                guard !appStore.isDemoMode else { return }
+                await appStore.syncHealthKit(forceFullRefresh: false)
+            }
             .onChange(of: appStore.isDemoMode) { filter = .all }
             .alert("Delete run from RunLab?", isPresented: .init(
                 get: { deletion != nil }, set: { if !$0 { deletion = nil } }
@@ -169,7 +172,7 @@ struct WorkoutsTabView: View {
                             Text("Flat \(RunLabFormatting.formatSignedDurationDelta(seconds: flat.timeDeltaSeconds))")
                                 .font(.caption.bold()).padding(6)
                                 .background(RunLabTheme.surfaceElevated, in: Capsule())
-                                .accessibilityHint("Derived flat-equivalent time difference")
+                                .accessibilityHint("Experimental flat-equivalent time difference")
                         }
                     }
                     Spacer()
@@ -179,6 +182,7 @@ struct WorkoutsTabView: View {
             }
             .buttonStyle(.plain)
             .accessibilityElement(children: .combine)
+            .accessibilityHint("Opens workout details.")
             if run.healthKitWorkout?.indoorClassification == .ambiguousNeedsReview {
                 Divider()
                 Text("Apple Health didn’t specify whether this run was indoors.").font(.footnote)

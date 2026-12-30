@@ -101,7 +101,12 @@ public enum VO2MaxEstimator: Sendable {
     }
 
     public static func estimate(session: MatchedRunSession, profile: UserPhysiologyProfile) -> MetricAvailability<VO2MaxEstimate> {
-        estimateFromStages(extractSteadyStages(from: session), profile: profile, isDemo: session.isDemo)
+        var progression: [VO2MaxStagePoint] = []
+        for stage in extractSteadyStages(from: session) where stage.speedKmh > 8.04 && stage.meanHeartRateBPM >= 110 {
+            if let previous = progression.last, stage.estimatedVO2MLKgMin <= previous.estimatedVO2MLKgMin { break }
+            progression.append(stage)
+        }
+        return estimateFromStages(progression, profile: profile, isDemo: session.isDemo)
     }
 
     public static func estimateLongitudinal(sessions: [MatchedRunSession], profile: UserPhysiologyProfile,

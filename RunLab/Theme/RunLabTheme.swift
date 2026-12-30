@@ -51,12 +51,12 @@ enum RunLabTheme {
 
     static let speed = adaptiveColor(
         dark: rgb(0x38, 0xBD, 0xF8),
-        light: rgb(0x02, 0x84, 0xC7)
+        light: rgb(0x03, 0x69, 0xA1)
     )
 
     static let incline = adaptiveColor(
         dark: rgb(0xF5, 0x9E, 0x0B),
-        light: rgb(0xB4, 0x53, 0x09)
+        light: rgb(0x92, 0x40, 0x0E)
     )
 
     static let vo2 = adaptiveColor(
@@ -66,17 +66,17 @@ enum RunLabTheme {
 
     static let positiveDelta = adaptiveColor(
         dark: rgb(0x34, 0xD3, 0x99),
-        light: rgb(0x05, 0x96, 0x69)
+        light: rgb(0x04, 0x78, 0x57)
     )
 
     static let warning = adaptiveColor(
         dark: rgb(0xFB, 0xBF, 0x24),
-        light: rgb(0xB4, 0x53, 0x09)
+        light: rgb(0x92, 0x40, 0x0E)
     )
 
     static let critical = adaptiveColor(
         dark: rgb(0xF8, 0x71, 0x71),
-        light: rgb(0xDC, 0x26, 0x26)
+        light: rgb(0xB9, 0x1C, 0x1C)
     )
 
     // MARK: - Provenance Badge Palette
@@ -88,7 +88,7 @@ enum RunLabTheme {
 
     static let provenanceTreadmill = adaptiveColor(
         dark: rgb(0x6E, 0xE7, 0xB7),
-        light: rgb(0x04, 0x78, 0x57)
+        light: rgb(0x06, 0x5F, 0x46)
     )
 
     static let provenanceManual = adaptiveColor(
@@ -107,7 +107,7 @@ enum RunLabTheme {
 
     static let demoBannerBackground = adaptiveColor(
         dark: rgba(251.0 / 255.0, 191.0 / 255.0, 36.0 / 255.0, 0.12),
-        light: rgba(180.0 / 255.0, 83.0 / 255.0, 9.0 / 255.0, 0.08)
+        light: rgba(146.0 / 255.0, 64.0 / 255.0, 14.0 / 255.0, 0.08)
     )
 
     // MARK: - Color Construction

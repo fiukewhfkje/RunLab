@@ -70,6 +70,7 @@ public struct HealthSyncExecutionSummary: Sendable, Equatable {
     public let refreshedWorkoutCount: Int
     public let mergedVO2MaxCount: Int
     public let detectedAgeYears: Int?
+    public let detectedRestingHeartRateBPM: Double?
     public let syncedAt: Date
 
     public init(
@@ -77,13 +78,22 @@ public struct HealthSyncExecutionSummary: Sendable, Equatable {
         refreshedWorkoutCount: Int,
         mergedVO2MaxCount: Int,
         detectedAgeYears: Int?,
+        detectedRestingHeartRateBPM: Double? = nil,
         syncedAt: Date
     ) {
         self.reconciliation = reconciliation
         self.refreshedWorkoutCount = refreshedWorkoutCount
         self.mergedVO2MaxCount = mergedVO2MaxCount
         self.detectedAgeYears = detectedAgeYears
+        self.detectedRestingHeartRateBPM = detectedRestingHeartRateBPM
         self.syncedAt = syncedAt
+    }
+}
+
+extension UserPhysiologyProfile {
+    mutating func fillMissingMeasurements(age: Int?, restingHR: Double?) {
+        if ageYears == nil, let age, (10...95).contains(age) { ageYears = age }
+        if restingHeartRateBPM == nil, let restingHR, (30...110).contains(restingHR) { restingHeartRateBPM = restingHR }
     }
 }
 
@@ -171,7 +181,7 @@ public enum HealthSyncCoordinator: Sendable {
         }
 
         // 1. Upsert incoming workouts (never touching demo sessions).
-        for incomingWorkout in delta.addedOrUpdatedWorkouts {
+        for var incomingWorkout in delta.addedOrUpdatedWorkouts {
             if incomingWorkout.indoorClassification == .confirmedOutdoor {
                 notices.append(
                     HealthReconciliationNotice(
@@ -185,6 +195,10 @@ public enum HealthSyncCoordinator: Sendable {
 
             if let existingIndex = realSessionIndexByWorkoutID[incomingWorkout.id] {
                 var updated = sessions[existingIndex]
+                if updated.healthKitWorkout?.indoorClassification == .confirmedIndoor,
+                   incomingWorkout.indoorClassification == .ambiguousNeedsReview {
+                    incomingWorkout.indoorClassification = .confirmedIndoor
+                }
                 updated.healthKitWorkout = incomingWorkout
                 updated.updatedAt = now
                 sessions[existingIndex] = updated
@@ -347,7 +361,8 @@ public enum HealthSyncCoordinator: Sendable {
         var notices = reconciliation.notices
 
         var refreshedWorkoutCount = 0
-        let refreshTargetIDs = reconciliation.workoutIDsNeedingSampleRefresh
+        let fetched = Set(delta.addedOrUpdatedWorkouts.map(\.id))
+        let refreshTargetIDs = reconciliation.workoutIDsNeedingSampleRefresh.filter { !fetched.contains($0) }
         if !refreshTargetIDs.isEmpty {
             let refreshedWorkouts: [HealthKitWorkoutRecord]
             do {
@@ -418,13 +433,11 @@ public enum HealthSyncCoordinator: Sendable {
             try await store.saveOutdoorVO2Samples(merged)
         }
 
-        // Populate detected age only if the user has not explicitly configured one.
-        if let detectedAge = delta.detectedAgeYears, detectedAge >= 10, detectedAge <= 95 {
+        if delta.detectedAgeYears != nil || delta.detectedRestingHeartRateBPM != nil {
             var preferences = try await store.loadPreferences()
-            if preferences.profile.ageYears == nil {
-                preferences.profile.ageYears = detectedAge
-                try await store.savePreferences(preferences)
-            }
+            let previous = preferences.profile
+            preferences.profile.fillMissingMeasurements(age: delta.detectedAgeYears, restingHR: delta.detectedRestingHeartRateBPM)
+            if preferences.profile != previous { try await store.savePreferences(preferences) }
         }
 
         // Commit HealthKit anchor strictly after all local updates succeeded.
@@ -437,6 +450,7 @@ public enum HealthSyncCoordinator: Sendable {
             refreshedWorkoutCount: refreshedWorkoutCount,
             mergedVO2MaxCount: mergedVO2Count,
             detectedAgeYears: delta.detectedAgeYears,
+            detectedRestingHeartRateBPM: delta.detectedRestingHeartRateBPM,
             syncedAt: now
         )
     }

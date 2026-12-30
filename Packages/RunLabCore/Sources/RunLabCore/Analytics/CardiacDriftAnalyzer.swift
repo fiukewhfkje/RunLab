@@ -13,13 +13,14 @@ public enum CardiacDriftAnalyzer: Sendable {
             return .unavailable(reason: "No sufficiently long uninterrupted constant workload.",
                                 guidance: "Check speed, grade and pauses.", methodVersion: version)
         }
-        let start = section.start.addingTimeInterval(section.duration >= 1380 ? 180 : 0)
+        let warmup = section.duration >= minDurationSeconds + 180 ? 180.0 : 0
+        let start = section.start.addingTimeInterval(warmup)
         let half = section.end.timeIntervalSince(start) / 2
+        var missing = false
         func summarize(_ from: Date) -> (mean: Double, coverage: Double)? {
             guard half > 0, half / binWidthSeconds <= 100000 else { return nil }
             let count = Int(ceil(half / binWidthSeconds))
             var medians: [Double] = []
-            var missing = false
             for i in 0..<count {
                 let left = from.addingTimeInterval(Double(i) * binWidthSeconds)
                 let right = from.addingTimeInterval(min(half, Double(i + 1) * binWidthSeconds))

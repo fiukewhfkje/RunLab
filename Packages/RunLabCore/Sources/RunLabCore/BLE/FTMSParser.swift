@@ -105,7 +105,7 @@ public enum FTMSParser: Sendable {
         let suffixBytes = [5, 1, 1, 2, 2, 4].enumerated().reduce(0) {
             $0 + (has(7 + $1.offset) ? $1.element : 0)
         }
-        let wide = paceCount > 0 && flags & 0xe000 == 0 && reader.data.count == suffixBytes + paceCount * 2
+        let wide = paceCount > 0 && reader.data.count == suffixBytes + paceCount * 2
         if wide { packet.warnings.append("Decoded 16-bit pace from packet length.") }
         if has(5) {
             packet.instantaneousPaceKilometersPerMinute = Double(try reader.read("Instantaneous pace", wide ? 2 : 1)) / 10

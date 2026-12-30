@@ -130,7 +130,7 @@ struct FTMSParserTests {
         let events = client.events()
         await client.startScanning()
         var samples: [TreadmillSample] = []
-        var warnings = 0
+        var warnings: [String] = []
         var stale = false
         var resumed = false
         var features: TreadmillFeatureFlags?
@@ -144,7 +144,7 @@ struct FTMSParserTests {
             case .signalStale: stale = true
             case .signalResumed: resumed = true
             case .diagnosticPacket(let packet):
-                if packet.warning != nil { warnings += 1 }
+                if let warning = packet.warning { warnings.append(warning) }
             case .stateChanged(.disconnected): break loop
             default: break
             }
@@ -174,8 +174,9 @@ struct FTMSParserTests {
             #expect(session.counterResetTimestamps.count == 1)
             #expect(session.totalDistanceMeters == 120)
         case .corruptedAndTruncatedFrames:
-            #expect(warnings == 15)
-            #expect(session.parserWarnings.count == warnings)
+            #expect(warnings.count == 15)
+            #expect(Set(session.parserWarnings) == Set(warnings))
+            #expect(session.parserWarnings.count == Set(warnings).count)
             #expect(samples.count == 46)
             #expect(samples.contains { $0.inclinePercent == nil })
         }

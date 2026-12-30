@@ -22,6 +22,7 @@ struct SettingsSheetView: View {
     @State private var exportErrorMessage: String?
 
     @State private var isShowingDeleteConfirmation = false
+    @State private var isShowingUnsavedProfileDialog = false
     @State private var deleteErrorMessage: String?
 
     private var unitsBinding: Binding<UnitPreference> {
@@ -130,7 +131,11 @@ struct SettingsSheetView: View {
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Done") {
-                        dismiss()
+                        if hasUnsavedProfileChanges {
+                            isShowingUnsavedProfileDialog = true
+                        } else {
+                            dismiss()
+                        }
                     }
                     .fontWeight(.semibold)
                 }
@@ -145,6 +150,30 @@ struct SettingsSheetView: View {
                 if exportItem == nil, let url = lastExportURL {
                     appStore.cleanupExportFile(at: url)
                     lastExportURL = nil
+                }
+            }
+            .confirmationDialog(
+                "Unsaved Profile Changes",
+                isPresented: $isShowingUnsavedProfileDialog,
+                titleVisibility: .visible
+            ) {
+                if let validProfile = parsedProfile.profile {
+                    Button("Save & Close") {
+                        Task {
+                            await appStore.updateProfile(validProfile)
+                            dismiss()
+                        }
+                    }
+                }
+                Button("Discard Changes", role: .destructive) {
+                    dismiss()
+                }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                if let error = parsedProfile.error {
+                    Text("Your profile edits contain an invalid value: \(error)")
+                } else {
+                    Text("You have unsaved changes to your local physiology profile.")
                 }
             }
             .confirmationDialog(
@@ -223,33 +252,33 @@ struct SettingsSheetView: View {
         let resolved = evaluation.profile?.resolvedMaxHeartRate()
 
         return Section {
-            HStack(spacing: RunLabSpacing.sm) {
-                Text("Age (years)")
-                Spacer()
-                TextField("Optional", text: $ageText)
-                    #if os(iOS)
-                    .keyboardType(.numberPad)
-                    #endif
-                    .multilineTextAlignment(.trailing)
-                    .monospacedDigit()
-                    .frame(maxWidth: 72)
-                    .onChange(of: ageText) { _, _ in
-                        profileSavedBannerVisible = false
-                    }
-                    .accessibilityLabel("Age in years")
+            LabeledContent("Age (years)") {
+                HStack(spacing: RunLabSpacing.sm) {
+                    TextField("Optional", text: $ageText)
+                        #if os(iOS)
+                        .keyboardType(.numberPad)
+                        #endif
+                        .multilineTextAlignment(.trailing)
+                        .monospacedDigit()
+                        .frame(maxWidth: 72)
+                        .onChange(of: ageText) { _, _ in
+                            profileSavedBannerVisible = false
+                        }
+                        .accessibilityLabel("Age in years")
 
-                Stepper("Adjust age", value: ageStepperBinding, in: 10...95)
-                    .labelsHidden()
+                    Stepper("Adjust age", value: ageStepperBinding, in: 10...95)
+                        .labelsHidden()
+                }
             }
 
             if let resolved {
-                HStack(alignment: .firstTextBaseline) {
-                    Text("Resolved Max HR")
-                        .foregroundStyle(.secondary)
-                    Spacer()
+                LabeledContent {
                     Text(String(format: "%.0f bpm", resolved.bpm))
                         .font(.subheadline.weight(.semibold).monospacedDigit())
                         .foregroundStyle(.primary)
+                } label: {
+                    Text("Resolved Max HR")
+                        .foregroundStyle(.secondary)
                 }
                 .accessibilityElement(children: .combine)
 
@@ -277,9 +306,7 @@ struct SettingsSheetView: View {
                 }
             }
 
-            HStack(spacing: RunLabSpacing.sm) {
-                Text("Custom Max HR (bpm)")
-                Spacer()
+            LabeledContent("Custom Max HR (bpm)") {
                 TextField("Optional", text: $customMaxHRText)
                     #if os(iOS)
                     .keyboardType(.numberPad)
@@ -293,9 +320,7 @@ struct SettingsSheetView: View {
                     .accessibilityLabel("Custom maximum heart rate in beats per minute")
             }
 
-            HStack(spacing: RunLabSpacing.sm) {
-                Text("Resting HR (bpm)")
-                Spacer()
+            LabeledContent("Resting HR (bpm)") {
                 TextField("Optional", text: $restingHRText)
                     #if os(iOS)
                     .keyboardType(.numberPad)
@@ -309,9 +334,7 @@ struct SettingsSheetView: View {
                     .accessibilityLabel("Resting heart rate in beats per minute")
             }
 
-            HStack(spacing: RunLabSpacing.sm) {
-                Text("Treadmill Model")
-                Spacer()
+            LabeledContent("Treadmill Model") {
                 TextField("e.g., BowFlex T6", text: $treadmillLabelText)
                     .multilineTextAlignment(.trailing)
                     .autocorrectionDisabled()
@@ -340,13 +363,10 @@ struct SettingsSheetView: View {
                     profileSavedBannerVisible = true
                 }
             } label: {
-                HStack {
-                    Spacer()
-                    Text("Save Profile")
-                        .fontWeight(.semibold)
-                    Spacer()
-                }
-                .frame(minHeight: 36)
+                Text("Save Profile")
+                    .fontWeight(.semibold)
+                    .frame(maxWidth: .infinity, minHeight: 44)
+                    .contentShape(Rectangle())
             }
             .disabled(!hasUnsavedProfileChanges || evaluation.profile == nil)
         } header: {
@@ -364,17 +384,13 @@ struct SettingsSheetView: View {
 
     private var appleHealthSection: some View {
         Section {
-            HStack {
-                Text("Authorization Status")
-                Spacer()
+            LabeledContent("Authorization Status") {
                 Text(healthStatusLabel(appStore.healthAuthState))
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
             }
 
-            HStack {
-                Text("Last Sync")
-                Spacer()
+            LabeledContent("Last Sync") {
                 if let lastSync = appStore.lastHealthSyncAt {
                     Text(lastSync.formatted(date: .abbreviated, time: .shortened))
                         .font(.subheadline.monospacedDigit())
@@ -409,7 +425,8 @@ struct SettingsSheetView: View {
             }
             .disabled(
                 appStore.isSyncingHealth ||
-                appStore.healthAuthState == .notAvailableOnDevice
+                appStore.healthAuthState == .notAvailableOnDevice ||
+                appStore.isDemoMode
             )
 
             #if canImport(UIKit)
@@ -421,7 +438,11 @@ struct SettingsSheetView: View {
         } header: {
             Text("Apple Health (Read-Only)")
         } footer: {
-            Text("RunLab never writes estimates or demo data to Apple Health; denied reads appear empty per Apple Health privacy. Path: Health app → Sharing → Apps → RunLab.")
+            if appStore.isDemoMode {
+                Text("Exit Demo Mode to sync real Apple Health workouts. RunLab never writes estimates or demo data to Apple Health; denied reads appear empty per Apple Health privacy. Path: Health app → Sharing → Apps → RunLab.")
+            } else {
+                Text("RunLab never writes estimates or demo data to Apple Health; denied reads appear empty per Apple Health privacy. Path: Health app → Sharing → Apps → RunLab.")
+            }
         }
     }
 
@@ -470,43 +491,33 @@ struct SettingsSheetView: View {
             #endif
 
             if let storage = appStore.storageSummary {
-                HStack {
-                    Text("Local Real Sessions")
-                    Spacer()
+                LabeledContent("Local Real Sessions") {
                     Text("\(storage.sessionCount)")
                         .font(.subheadline.monospacedDigit())
                         .foregroundStyle(.secondary)
                 }
 
-                HStack {
-                    Text("Storage Size")
-                    Spacer()
+                LabeledContent("Storage Size") {
                     Text(ByteCountFormatter.string(fromByteCount: storage.totalBytes, countStyle: .file))
                         .font(.subheadline.monospacedDigit())
                         .foregroundStyle(.secondary)
                 }
 
-                HStack {
-                    Text("Backup Status")
-                    Spacer()
+                LabeledContent("Backup Status") {
                     Text(storage.excludedFromBackup ? "Excluded from iCloud Backup" : "Included in Backup")
                         .font(.subheadline)
                         .foregroundStyle(storage.excludedFromBackup ? RunLabTheme.positiveDelta : .secondary)
                 }
 
                 if storage.quarantineCount > 0 {
-                    HStack {
-                        Text("Quarantined Files")
-                        Spacer()
+                    LabeledContent("Quarantined Files") {
                         Text("\(storage.quarantineCount)")
                             .font(.subheadline.monospacedDigit())
                             .foregroundStyle(RunLabTheme.warning)
                     }
                 }
             } else {
-                HStack {
-                    Text("Local Real Sessions")
-                    Spacer()
+                LabeledContent("Local Real Sessions") {
                     Text("\(appStore.realSessions.count)")
                         .font(.subheadline.monospacedDigit())
                         .foregroundStyle(.secondary)

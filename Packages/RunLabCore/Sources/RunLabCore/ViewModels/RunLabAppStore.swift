@@ -27,8 +27,12 @@ public struct AppStatusNotice: Sendable, Equatable, Identifiable {
 @MainActor
 public final class RunLabAppStore {
     public private(set) var preferences: AppPreferences = AppPreferences()
-    public private(set) var realSessions: [MatchedRunSession] = []
-    public private(set) var demoSessions: [MatchedRunSession] = []
+    public private(set) var realSessions: [MatchedRunSession] = [] {
+        didSet { analyticsJobs[false] = nil }
+    }
+    public private(set) var demoSessions: [MatchedRunSession] = [] {
+        didSet { analyticsJobs[true] = nil }
+    }
     public private(set) var realOutdoorVO2Samples: [OutdoorVO2MaxSample] = []
     public private(set) var demoOutdoorVO2Samples: [OutdoorVO2MaxSample] = []
     public private(set) var demoProfile: UserPhysiologyProfile = UserPhysiologyProfile(ageYears: 17, restingHeartRateBPM: 54)
@@ -126,6 +130,7 @@ public final class RunLabAppStore {
     }
 
     public func bootstrap() async {
+        csvExporter.sweepOrphanedTemporaryExports()
         do {
             preferences = try await store.loadPreferences()
             realSessions = try await store.loadAllSessions().filter { !$0.isDemo }
@@ -134,7 +139,7 @@ public final class RunLabAppStore {
                 populateDemoCohortIfNeeded()
             }
             await refreshStorageSummary()
-            recomputeAnalytics()
+            await recomputeAnalytics()
             hasLoaded = true
 
             if healthService.isHealthDataAvailable {
@@ -179,16 +184,32 @@ public final class RunLabAppStore {
         }
     }
 
+    @ObservationIgnored private var pendingHealthSync = false
+    @ObservationIgnored private var pendingFullRefresh = false
+
     public func syncHealthKit(forceFullRefresh: Bool = false) async {
         guard healthService.isHealthDataAvailable else {
             healthAuthState = .notAvailableOnDevice
             return
         }
-        guard !isSyncingHealth else { return }
+        if isSyncingHealth {
+            pendingHealthSync = true
+            pendingFullRefresh = pendingFullRefresh || forceFullRefresh
+            return
+        }
 
         isSyncingHealth = true
         defer { isSyncingHealth = false }
+        var fullRefresh = forceFullRefresh
+        repeat {
+            pendingHealthSync = false
+            pendingFullRefresh = false
+            await runHealthSync(forceFullRefresh: fullRefresh)
+            fullRefresh = pendingFullRefresh
+        } while pendingHealthSync
+    }
 
+    private func runHealthSync(forceFullRefresh: Bool) async {
         do {
             let summary = try await HealthSyncCoordinator.performSync(
                 healthService: healthService,
@@ -204,13 +225,11 @@ public final class RunLabAppStore {
                 healthAuthState = .requested
             }
 
-            if preferences.profile.ageYears == nil, let detectedAge = summary.detectedAgeYears {
-                preferences.profile.ageYears = detectedAge
-                try? await store.savePreferences(preferences)
-            }
+            preferences.profile.fillMissingMeasurements(age: summary.detectedAgeYears,
+                                                        restingHR: summary.detectedRestingHeartRateBPM)
 
             await refreshStorageSummary()
-            recomputeAnalytics()
+            await recomputeAnalytics()
 
             let added = summary.reconciliation.addedSessionIDs.count
             let updated = summary.reconciliation.updatedSessionIDs.count
@@ -252,7 +271,7 @@ public final class RunLabAppStore {
             populateDemoCohortIfNeeded()
         }
         try? await store.savePreferences(preferences)
-        recomputeAnalytics()
+        await recomputeAnalytics()
     }
 
     public func resetDemoData() {
@@ -260,13 +279,13 @@ public final class RunLabAppStore {
         demoSessions = cohort.sessions
         demoOutdoorVO2Samples = cohort.outdoorVO2Samples
         demoProfile = cohort.demoProfile
-        recomputeAnalytics()
+        Task { await recomputeAnalytics() }
     }
 
     public func updateUnits(_ units: UnitPreference) async {
         preferences.units = units
         try? await store.savePreferences(preferences)
-        recomputeAnalytics()
+        await recomputeAnalytics()
     }
 
     public func updateAppearance(_ appearance: AppearancePreference) async {
@@ -277,7 +296,7 @@ public final class RunLabAppStore {
     public func updateProfile(_ profile: UserPhysiologyProfile) async {
         preferences.profile = profile
         try? await store.savePreferences(preferences)
-        recomputeAnalytics()
+        await recomputeAnalytics()
     }
 
     public func dismissStatusNotice() {
@@ -307,7 +326,13 @@ public final class RunLabAppStore {
         )
 
         var updated: MatchedRunSession
-        if let sessionID, var existing = session(byID: sessionID) {
+        if let sessionID {
+            guard var existing = session(byID: sessionID) else {
+                throw LocalStoreError.writeFailed("Session no longer exists.")
+            }
+            if let treadmill = existing.treadmillSession, treadmill.manualEntry == nil {
+                throw LocalStoreError.writeFailed("Manual totals cannot replace recorded telemetry.")
+            }
             existing.treadmillSession = treadmillRecord
             existing.title = title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? existing.title : title
             if let notes { existing.notes = notes }
@@ -383,6 +408,7 @@ public final class RunLabAppStore {
         guard let workoutSession = session(byID: workoutSessionID),
               let workout = workoutSession.healthKitWorkout,
               let treadmillSessionWrapper = session(byID: treadmillSessionID),
+              workoutSession.isDemo == treadmillSessionWrapper.isDemo,
               let treadmill = treadmillSessionWrapper.treadmillSession
         else {
             throw LocalStoreError.writeFailed("Matching sessions could not be found.")
@@ -398,13 +424,13 @@ public final class RunLabAppStore {
         merged.id = workoutSession.id
         merged.title = workoutSession.title != "Indoor Run" ? workoutSession.title : treadmillSessionWrapper.title
         merged.notes = workoutSession.notes ?? treadmillSessionWrapper.notes
-        merged.isDemo = workoutSession.isDemo || treadmillSessionWrapper.isDemo
+        merged.isDemo = workoutSession.isDemo
         merged.createdAt = min(workoutSession.createdAt, treadmillSessionWrapper.createdAt)
         merged.updatedAt = now
 
         try await upsertSession(merged)
         if treadmillSessionWrapper.id != merged.id {
-            try await deleteSession(id: treadmillSessionWrapper.id)
+            try await deleteSession(id: treadmillSessionWrapper.id, demo: merged.isDemo)
         }
         return merged
     }
@@ -422,21 +448,25 @@ public final class RunLabAppStore {
     }
 
     public func deleteSession(id: UUID) async throws {
-        if isDemoMode {
+        try await deleteSession(id: id, demo: isDemoMode)
+    }
+
+    private func deleteSession(id: UUID, demo: Bool) async throws {
+        if demo {
             demoSessions.removeAll { $0.id == id }
         } else {
             try await store.deleteSession(id: id)
             realSessions.removeAll { $0.id == id }
             await refreshStorageSummary()
         }
-        recomputeAnalytics()
+        await recomputeAnalytics()
     }
 
     public func deleteAllRealSessions() async throws {
         try await store.deleteAllRealSessions()
         realSessions = []
         await refreshStorageSummary()
-        recomputeAnalytics()
+        await recomputeAnalytics()
         statusNotice = AppStatusNotice(
             tone: .info,
             message: "Deleted all locally stored sessions.",
@@ -469,7 +499,7 @@ public final class RunLabAppStore {
     // MARK: - Private helpers
 
     private func upsertSession(_ session: MatchedRunSession) async throws {
-        if isDemoMode || session.isDemo {
+        if session.isDemo {
             if let idx = demoSessions.firstIndex(where: { $0.id == session.id }) {
                 demoSessions[idx] = session
             } else {
@@ -484,7 +514,7 @@ public final class RunLabAppStore {
             }
             await refreshStorageSummary()
         }
-        recomputeAnalytics()
+        await recomputeAnalytics()
     }
 
     private func populateDemoCohortIfNeeded() {
@@ -501,31 +531,61 @@ public final class RunLabAppStore {
         }
     }
 
-    private func recomputeAnalytics() {
-        let sessions = activeSessions
-        let profile = activeProfile
+    private struct AnalyticsKey: Equatable {
+        let profile: UserPhysiologyProfile
+        let units: UnitPreference
+        let day: Date
+    }
+
+    private struct CohortAnalytics: Sendable {
+        let analyses: [UUID: WorkoutAnalysisSnapshot]
+        let vo2: MetricAvailability<VO2MaxEstimate>
+        let predictions: MetricAvailability<RacePredictionSet>
+        let agreement: MetricAvailability<DeviceAgreementSummary>
+        let stats: RunningStatsSummary
+
+        init(sessions: [MatchedRunSession], profile: UserPhysiologyProfile, units: UnitPreference, now: Date) {
+            var snapshots: [UUID: WorkoutAnalysisSnapshot] = [:]
+            for session in sessions {
+                snapshots[session.id] = WorkoutAnalyzer.analyze(session: session, profile: profile)
+            }
+            analyses = snapshots
+            let pooled = VO2MaxEstimator.estimateLongitudinal(sessions: sessions, profile: profile, referenceDate: now)
+            let recent = sessions.filter { (0...56 * 86400).contains(now.timeIntervalSince($0.startDate)) }
+            vo2 = pooled.isAvailable ? pooled : recent.compactMap { snapshots[$0.id]?.vo2Max }.first(where: \.isAvailable) ?? pooled
+            predictions = RaceTimePredictor.predict(sessions: sessions, profile: profile, referenceDate: now)
+            agreement = DeviceAgreementAnalyzer.summarize(sessions: sessions)
+            stats = RecordsAndStatsEngine.summarize(sessions: sessions, units: units, referenceDate: now)
+        }
+    }
+
+    private struct AnalyticsJob {
+        let id = UUID()
+        let key: AnalyticsKey
+        let task: Task<CohortAnalytics, Never>
+    }
+
+    @ObservationIgnored private var analyticsJobs: [Bool: AnalyticsJob] = [:]
+
+    private func recomputeAnalytics() async {
+        let demo = isDemoMode
         let now = nowProvider()
-
-        var analyses: [UUID: WorkoutAnalysisSnapshot] = [:]
-        analyses.reserveCapacity(sessions.count)
-        for session in sessions {
-            analyses[session.id] = WorkoutAnalyzer.analyze(session: session, profile: profile)
+        let key = AnalyticsKey(profile: activeProfile, units: preferences.units, day: Calendar.current.startOfDay(for: now))
+        if analyticsJobs[demo]?.key != key {
+            let sessions = activeSessions
+            analyticsJobs[demo] = AnalyticsJob(key: key, task: Task.detached(priority: .userInitiated) {
+                CohortAnalytics(sessions: sessions, profile: key.profile, units: key.units, now: now)
+            })
         }
-        analysisBySessionID = analyses
-
-        // Prefer longitudinal pooled estimate if available, otherwise fall back to most recent single-run estimate.
-        let pooled = VO2MaxEstimator.estimateLongitudinal(sessions: sessions, profile: profile, referenceDate: now)
-        if pooled.isAvailable {
-            longitudinalVO2Max = pooled
-        } else if let recentSingle = sessions.compactMap({ analyses[$0.id]?.vo2Max }).first(where: \.isAvailable) {
-            longitudinalVO2Max = recentSingle
-        } else {
-            longitudinalVO2Max = pooled
-        }
-
-        racePredictions = RaceTimePredictor.predict(sessions: sessions, profile: profile, referenceDate: now)
-        deviceAgreementSummary = DeviceAgreementAnalyzer.summarize(sessions: sessions)
-        runningStats = RecordsAndStatsEngine.summarize(sessions: sessions, units: preferences.units, referenceDate: now)
+        guard let job = analyticsJobs[demo] else { return }
+        let result = await job.task.value
+        guard demo == isDemoMode, analyticsJobs[demo]?.id == job.id,
+              key.profile == activeProfile, key.units == preferences.units else { return }
+        analysisBySessionID = result.analyses
+        longitudinalVO2Max = result.vo2
+        racePredictions = result.predictions
+        deviceAgreementSummary = result.agreement
+        runningStats = result.stats
     }
 
     private static func exportDateStamp(_ date: Date) -> String {

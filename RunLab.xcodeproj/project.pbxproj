@@ -27,6 +27,7 @@
 		9A38255E31E73FF60CC692EF /* StateBannerViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3CB074B2DA202CC1B3A6BBD1 /* StateBannerViews.swift */; };
 		A77A381E8D3132F4FF3996C1 /* FlatEquivalentDeltaBanner.swift in Sources */ = {isa = PBXBuildFile; fileRef = 70498717CD6F74C0C39E2CAC /* FlatEquivalentDeltaBanner.swift */; };
 		A8C4CDA86AAB39EDE5214510 /* MetricCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA62EA07878D3D42FACCC76D /* MetricCard.swift */; };
+		B9B01902D0D327C76AF8A72F /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 9FD10221535483379459401B /* Assets.xcassets */; };
 		BCA3DC1942C04EABB6519FA1 /* FTMSTreadmillManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 288A290A5E3C3B08B355D92A /* FTMSTreadmillManager.swift */; };
 		BE1B7F48F2726B423CF5E03D /* RunLabCore in Frameworks */ = {isa = PBXBuildFile; productRef = 3E5E0230C1135048CAEB6EF0 /* RunLabCore */; };
 		E125B681FF4F96586C6C3ACE /* WorkoutsTabView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 57F0529041A558FB3ABD77A1 /* WorkoutsTabView.swift */; };
@@ -56,6 +57,7 @@
 		81D50043C754F90E98B8CEA8 /* RootTabView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RootTabView.swift; sourceTree = "<group>"; };
 		8523830002C45A8313CE9CB5 /* SynchronizedChartsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SynchronizedChartsView.swift; sourceTree = "<group>"; };
 		9E99CEAE1B9CABF7B34F9210 /* DeviceAgreementSectionView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeviceAgreementSectionView.swift; sourceTree = "<group>"; };
+		9FD10221535483379459401B /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		AA62EA07878D3D42FACCC76D /* MetricCard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MetricCard.swift; sourceTree = "<group>"; };
 		AFF9C70F720AD72B00C89E04 /* WorkoutDetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkoutDetailView.swift; sourceTree = "<group>"; };
 		B52E9DB66494031F849B95E3 /* CaptureTabView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CaptureTabView.swift; sourceTree = "<group>"; };
@@ -136,6 +138,7 @@
 		90FB8B7837F1057B580D02D1 /* RunLab */ = {
 			isa = PBXGroup;
 			children = (
+				9FD10221535483379459401B /* Assets.xcassets */,
 				3D2A8E13BDEF5571E4AF00F4 /* RunLab.entitlements */,
 				CF5E7CC3010895EEB6092B73 /* RunLabApp.swift */,
 				B20464FDA95F55CC46D0D5D4 /* Components */,
@@ -224,6 +227,7 @@
 			buildConfigurationList = 911DF3C2E474E59E83965B73 /* Build configuration list for PBXNativeTarget "RunLab" */;
 			buildPhases = (
 				2092EDD0171E98DD48984AA5 /* Sources */,
+				7C7E1F38308E32A36B01D58E /* Resources */,
 				9A3B8FB4E0D9FE5714A35406 /* Frameworks */,
 			);
 			buildRules = (
@@ -270,6 +274,17 @@
 			);
 		};
 /* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		7C7E1F38308E32A36B01D58E /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				B9B01902D0D327C76AF8A72F /* Assets.xcassets in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
 		2092EDD0171E98DD48984AA5 /* Sources */ = {

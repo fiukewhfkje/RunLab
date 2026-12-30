@@ -68,7 +68,8 @@ struct PersonalRecordsSectionView: View {
                     compactTotalTile(
                         title: "Equiv. Climb",
                         value: RunLabFormatting.formatElevation(meters: stats.totalEquivalentElevationGainMeters, units: units),
-                        symbolName: "mountain.2"
+                        symbolName: "mountain.2",
+                        provenance: .derived
                     )
                 }
             }
@@ -107,7 +108,12 @@ struct PersonalRecordsSectionView: View {
         .accessibilityLabel("\(title): \(value).")
     }
 
-    private func compactTotalTile(title: String, value: String, symbolName: String) -> some View {
+    private func compactTotalTile(
+        title: String,
+        value: String,
+        symbolName: String,
+        provenance: MeasurementProvenance? = nil
+    ) -> some View {
         VStack(alignment: .leading, spacing: RunLabSpacing.xs) {
             HStack(spacing: RunLabSpacing.xs) {
                 Image(systemName: symbolName)
@@ -121,14 +127,21 @@ struct PersonalRecordsSectionView: View {
             Text(value)
                 .font(.title3.weight(.semibold).monospacedDigit())
                 .foregroundStyle(.primary)
-                .lineLimit(1)
+                .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
                 .minimumScaleFactor(0.8)
+                .fixedSize(horizontal: false, vertical: true)
+
+            if let provenance {
+                ProvenanceBadge(provenance: provenance, compact: true)
+            }
         }
         .padding(RunLabSpacing.md)
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .runLabSurface()
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(title): \(value).")
+        .accessibilityLabel(
+            provenance.map { "\(title): \(value). Source: \($0.displayName)." } ?? "\(title): \(value)."
+        )
     }
 
     private var recordsListSection: some View {
@@ -154,52 +167,85 @@ struct PersonalRecordsSectionView: View {
         return Button {
             onSelectSession(record.sessionID)
         } label: {
-            HStack(alignment: .center, spacing: RunLabSpacing.md) {
-                Image(systemName: symbolName(for: record.category))
-                    .font(.body.weight(.semibold))
-                    .foregroundStyle(accentColor(for: record.category))
-                    .frame(width: 34, height: 34)
-                    .background(
-                        accentColor(for: record.category).opacity(0.14),
-                        in: RoundedRectangle(cornerRadius: 9, style: .continuous)
-                    )
-                    .accessibilityHidden(true)
+            Group {
+                if dynamicTypeSize.isAccessibilitySize {
+                    VStack(alignment: .leading, spacing: RunLabSpacing.sm) {
+                        HStack(alignment: .top, spacing: RunLabSpacing.sm) {
+                            Image(systemName: symbolName(for: record.category))
+                                .font(.body.weight(.semibold))
+                                .foregroundStyle(accentColor(for: record.category))
+                                .frame(width: 34, height: 34)
+                                .background(
+                                    accentColor(for: record.category).opacity(0.14),
+                                    in: RoundedRectangle(cornerRadius: 9, style: .continuous)
+                                )
+                                .accessibilityHidden(true)
 
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(record.category.displayName)
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(.primary)
-                        .multilineTextAlignment(.leading)
+                            Text(record.category.displayName)
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundStyle(.primary)
+                                .multilineTextAlignment(.leading)
 
-                    if dynamicTypeSize.isAccessibilitySize {
-                        VStack(alignment: .leading, spacing: RunLabSpacing.xs) {
-                            Text(formattedDate)
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                            ProvenanceBadge(provenance: record.provenance, compact: true)
+                            Spacer(minLength: RunLabSpacing.xs)
+
+                            Image(systemName: "chevron.right")
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(.tertiary)
+                                .padding(.top, 4)
+                                .accessibilityHidden(true)
                         }
-                    } else {
-                        HStack(spacing: RunLabSpacing.sm) {
-                            Text(formattedDate)
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                            ProvenanceBadge(provenance: record.provenance, compact: true)
+
+                        Text(record.formattedPrimary)
+                            .font(.headline.weight(.semibold).monospacedDigit())
+                            .foregroundStyle(.primary)
+                            .fixedSize(horizontal: false, vertical: true)
+
+                        Text(formattedDate)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+
+                        ProvenanceBadge(provenance: record.provenance, compact: true)
+                    }
+                } else {
+                    HStack(alignment: .center, spacing: RunLabSpacing.md) {
+                        Image(systemName: symbolName(for: record.category))
+                            .font(.body.weight(.semibold))
+                            .foregroundStyle(accentColor(for: record.category))
+                            .frame(width: 34, height: 34)
+                            .background(
+                                accentColor(for: record.category).opacity(0.14),
+                                in: RoundedRectangle(cornerRadius: 9, style: .continuous)
+                            )
+                            .accessibilityHidden(true)
+
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(record.category.displayName)
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundStyle(.primary)
+                                .multilineTextAlignment(.leading)
+
+                            HStack(spacing: RunLabSpacing.sm) {
+                                Text(formattedDate)
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                                ProvenanceBadge(provenance: record.provenance, compact: true)
+                            }
+                        }
+
+                        Spacer(minLength: RunLabSpacing.xs)
+
+                        HStack(spacing: RunLabSpacing.xs) {
+                            Text(record.formattedPrimary)
+                                .font(.headline.weight(.semibold).monospacedDigit())
+                                .foregroundStyle(.primary)
+                                .multilineTextAlignment(.trailing)
+
+                            Image(systemName: "chevron.right")
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(.tertiary)
+                                .accessibilityHidden(true)
                         }
                     }
-                }
-
-                Spacer(minLength: RunLabSpacing.xs)
-
-                HStack(spacing: RunLabSpacing.xs) {
-                    Text(record.formattedPrimary)
-                        .font(.headline.weight(.semibold).monospacedDigit())
-                        .foregroundStyle(.primary)
-                        .multilineTextAlignment(.trailing)
-
-                    Image(systemName: "chevron.right")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(.tertiary)
-                        .accessibilityHidden(true)
                 }
             }
             .padding(RunLabSpacing.md)

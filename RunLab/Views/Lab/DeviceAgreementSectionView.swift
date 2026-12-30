@@ -89,28 +89,28 @@ struct DeviceAgreementSectionView: View {
                     quality: quality,
                     accessibilityValueLabel: "\(String(format: "%.1f", summary.meanAbsolutePercent)) percent"
                 )
-
-                MetricReadoutCard(
-                    title: "95% Limits of Agreement",
-                    value: "[\(formatSigned(summary.lowerLimitOfAgreementPercent, decimals: 1)), \(formatSigned(summary.upperLimitOfAgreementPercent, decimals: 1))]",
-                    unit: "%",
-                    subtitle: "SD \(String(format: "%.1f", summary.standardDeviationPercent))% (Bland–Altman)",
-                    accentColor: RunLabTheme.warning,
-                    provenance: provenance,
-                    quality: quality,
-                    accessibilityValueLabel: "\(formatSigned(summary.lowerLimitOfAgreementPercent, decimals: 1)) to \(formatSigned(summary.upperLimitOfAgreementPercent, decimals: 1)) percent"
-                )
-
-                MetricReadoutCard(
-                    title: "Matched Runs",
-                    value: "\(summary.points.count)",
-                    unit: summary.points.count == 1 ? "trial" : "trials",
-                    subtitle: "1 independent trial per run",
-                    provenance: provenance,
-                    quality: quality,
-                    accessibilityValueLabel: "\(summary.points.count) matched runs"
-                )
             }
+
+            MetricReadoutCard(
+                title: "95% Limits of Agreement",
+                value: "[\(formatSigned(summary.lowerLimitOfAgreementPercent, decimals: 1)), \(formatSigned(summary.upperLimitOfAgreementPercent, decimals: 1))]",
+                unit: "%",
+                subtitle: "SD \(String(format: "%.1f", summary.standardDeviationPercent))% (Bland–Altman)",
+                accentColor: RunLabTheme.warning,
+                provenance: provenance,
+                quality: quality,
+                accessibilityValueLabel: "\(formatSigned(summary.lowerLimitOfAgreementPercent, decimals: 1)) to \(formatSigned(summary.upperLimitOfAgreementPercent, decimals: 1)) percent"
+            )
+
+            MetricReadoutCard(
+                title: "Matched Runs",
+                value: "\(summary.points.count)",
+                unit: summary.points.count == 1 ? "trial" : "trials",
+                subtitle: "1 independent trial per run",
+                provenance: provenance,
+                quality: quality,
+                accessibilityValueLabel: "\(summary.points.count) matched runs"
+            )
         }
     }
 
@@ -286,47 +286,72 @@ struct DeviceAgreementSectionView: View {
                 .font(.headline)
                 .foregroundStyle(.primary)
 
-            HStack {
-                Text("Band")
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                Text("n")
-                    .frame(width: 34, alignment: .trailing)
-                Text("Signed")
-                    .frame(width: 72, alignment: .trailing)
-                Text("Abs. Err")
-                    .frame(width: 72, alignment: .trailing)
+            if !dynamicTypeSize.isAccessibilitySize {
+                HStack {
+                    Text("Band")
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    Text("n")
+                        .frame(width: 34, alignment: .trailing)
+                    Text("Signed")
+                        .frame(width: 72, alignment: .trailing)
+                    Text("Abs. Err")
+                        .frame(width: 72, alignment: .trailing)
+                }
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.secondary)
             }
-            .font(.caption.weight(.semibold))
-            .foregroundStyle(.secondary)
 
             Divider()
 
             ForEach(Array(summary.speedBands.enumerated()), id: \.element.id) { index, band in
-                HStack(alignment: .center) {
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text(band.label)
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(.primary)
-                        Text(bandRangeText(for: band.label))
-                            .font(.caption2.monospacedDigit())
-                            .foregroundStyle(.secondary)
+                Group {
+                    if dynamicTypeSize.isAccessibilitySize {
+                        VStack(alignment: .leading, spacing: RunLabSpacing.xs) {
+                            Text(band.label)
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundStyle(.primary)
+                            Text(bandRangeText(for: band.label))
+                                .font(.caption.monospacedDigit())
+                                .foregroundStyle(.secondary)
+                            Text("Runs (n): \(band.sampleCount)")
+                                .font(.subheadline.monospacedDigit())
+                                .foregroundStyle(.secondary)
+                            Text("Signed: \(formatSigned(band.meanSignedPercent, decimals: 1))%")
+                                .font(.subheadline.weight(.medium).monospacedDigit())
+                                .foregroundStyle(.primary)
+                            Text(String(format: "Abs. Err: %.1f%%", band.meanAbsolutePercent))
+                                .font(.subheadline.monospacedDigit())
+                                .foregroundStyle(.secondary)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    } else {
+                        HStack(alignment: .center) {
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text(band.label)
+                                    .font(.subheadline.weight(.semibold))
+                                    .foregroundStyle(.primary)
+                                Text(bandRangeText(for: band.label))
+                                    .font(.caption2.monospacedDigit())
+                                    .foregroundStyle(.secondary)
+                            }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+
+                            Text("\(band.sampleCount)")
+                                .font(.subheadline.monospacedDigit())
+                                .foregroundStyle(.secondary)
+                                .frame(width: 34, alignment: .trailing)
+
+                            Text("\(formatSigned(band.meanSignedPercent, decimals: 1))%")
+                                .font(.subheadline.weight(.medium).monospacedDigit())
+                                .foregroundStyle(.primary)
+                                .frame(width: 72, alignment: .trailing)
+
+                            Text(String(format: "%.1f%%", band.meanAbsolutePercent))
+                                .font(.subheadline.monospacedDigit())
+                                .foregroundStyle(.secondary)
+                                .frame(width: 72, alignment: .trailing)
+                        }
                     }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-
-                    Text("\(band.sampleCount)")
-                        .font(.subheadline.monospacedDigit())
-                        .foregroundStyle(.secondary)
-                        .frame(width: 34, alignment: .trailing)
-
-                    Text("\(formatSigned(band.meanSignedPercent, decimals: 1))%")
-                        .font(.subheadline.weight(.medium).monospacedDigit())
-                        .foregroundStyle(.primary)
-                        .frame(width: 72, alignment: .trailing)
-
-                    Text(String(format: "%.1f%%", band.meanAbsolutePercent))
-                        .font(.subheadline.monospacedDigit())
-                        .foregroundStyle(.secondary)
-                        .frame(width: 72, alignment: .trailing)
                 }
                 .padding(.vertical, 2)
                 .accessibilityElement(children: .ignore)

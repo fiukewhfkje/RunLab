@@ -24,11 +24,6 @@ struct RunLabApp: App {
                     started = true
                     await appStore.bootstrap()
                 }
-                .onChange(of: captureVM.isReplayMode) { wasReplaying, isReplaying in
-                    if wasReplaying && !isReplaying {
-                        captureVM = TreadmillCaptureViewModel(liveClient: FTMSTreadmillManager())
-                    }
-                }
         }
     }
 }

@@ -58,6 +58,7 @@ struct RootTabView: View {
         .sheet(isPresented: $showingManualEntry) {
             ManualConsoleEntrySheet(appStore: appStore, existingSessionID: nil)
         }
+        .onChange(of: appStore.isDemoMode) { selectedWorkoutID = nil }
         .tint(RunLabTheme.tint)
         .preferredColorScheme(appStore.preferences.appearance.preferredColorScheme)
     }

@@ -366,6 +366,21 @@ public struct CSVExporter: Sendable {
         return fileURL
     }
 
+    public func sweepOrphanedTemporaryExports(olderThanSeconds: TimeInterval = 3600) {
+        let fm = FileManager.default
+        let keys: Set<URLResourceKey> = [.isDirectoryKey, .isSymbolicLinkKey, .contentModificationDateKey]
+        guard olderThanSeconds.isFinite, olderThanSeconds >= 0,
+              let items = try? fm.contentsOfDirectory(at: fm.temporaryDirectory, includingPropertiesForKeys: Array(keys)) else { return }
+        let cutoff = Date().addingTimeInterval(-olderThanSeconds)
+        let prefix = "runlab-export-"
+        for item in items where item.lastPathComponent.hasPrefix(prefix) {
+            guard UUID(uuidString: String(item.lastPathComponent.dropFirst(prefix.count))) != nil,
+                  let info = try? item.resourceValues(forKeys: keys), info.isDirectory == true,
+                  info.isSymbolicLink == false, let modified = info.contentModificationDate, modified < cutoff else { continue }
+            try? fm.removeItem(at: item)
+        }
+    }
+
     public func cleanupTemporaryExport(at url: URL) {
         let fm = FileManager.default
         let tempRoot = fm.temporaryDirectory.standardizedFileURL.path
@@ -512,7 +527,7 @@ public struct CSVExporter: Sendable {
                 rows.append(makeRow(sessionID: sessionID, start: start, end: end, source: Self.sourceRunLabAnalytics, provenance: prov, metric: "equivalent_elevation_gain", value: formatNumber(value.equivalentElevationGainMeters, decimals: 1), unit: "m", quality: q, methodVersion: method))
             }
         case .unavailable(_, _, let method):
-            rows.append(makeRow(sessionID: sessionID, start: start, end: end, source: Self.sourceRunLabAnalytics, provenance: .derived, metric: "flat_equivalent_duration", value: "", unit: "s", quality: .insufficientData, methodVersion: method))
+            rows.append(makeRow(sessionID: sessionID, start: start, end: end, source: Self.sourceRunLabAnalytics, provenance: .experimentalEstimate, metric: "flat_equivalent_duration", value: "", unit: "s", quality: .insufficientData, methodVersion: method))
         }
 
         switch analysis.vo2Max {
@@ -592,7 +607,7 @@ public struct CSVExporter: Sendable {
             ("average_heart_rate", .derived, "bpm", MethodVersion.csvExportSchema),
             ("average_speed", .derived, "m/s", MethodVersion.csvExportSchema),
             ("average_incline", .derived, "percent", MethodVersion.csvExportSchema),
-            ("flat_equivalent_duration", .derived, "s", MethodVersion.flatEquivalentMinetti),
+            ("flat_equivalent_duration", .experimentalEstimate, "s", MethodVersion.flatEquivalentMinetti),
             ("vo2_max_estimate", .experimentalEstimate, "mL/kg/min", MethodVersion.vo2SubmaxLinear),
             ("cardiac_drift", .derived, "percent", MethodVersion.cardiacDriftHalfMedian),
             ("efficiency", .derived, "m/beat", MethodVersion.efficiencyMetersPerBeat),

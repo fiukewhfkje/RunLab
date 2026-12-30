@@ -6,6 +6,7 @@ public actor FTMSReplayClient: TreadmillBLEClientProtocol {
     private nonisolated let channel = AsyncStream<BLEClientEvent>.makeStream()
     public nonisolated let deviceID = UUID()
     private var playback: Task<Void, Never>?
+    private var dropoutBegan: Date?
     private var assembler = FTMSSessionAssembler()
     private var label: String { "Demo · " + scenario.displayName }
     private var features: TreadmillFeatureFlags {
@@ -41,6 +42,7 @@ public actor FTMSReplayClient: TreadmillBLEClientProtocol {
         guard deviceID == self.deviceID else { return }
         playback?.cancel()
         assembler = .init()
+        dropoutBegan = nil
         emit(.stateChanged(.connecting(deviceName: label)))
         emit(.stateChanged(.connected(deviceName: label)))
         let start = Date()
@@ -73,6 +75,7 @@ public actor FTMSReplayClient: TreadmillBLEClientProtocol {
     private func beginDropout() {
         guard !Task.isCancelled, let last = assembler.lastDate else { return }
         if let sample = assembler.flush() { emit(.sampleReceived(sample)) }
+        dropoutBegan = Date()
         emit(.signalStale(since: last))
         emit(.stateChanged(.reconnecting(deviceName: label)))
     }
@@ -83,6 +86,7 @@ public actor FTMSReplayClient: TreadmillBLEClientProtocol {
         let events = assembler.receive(data, characteristicUUID: FTMSConstants.treadmillDataUUID,
                                        receivedAt: now, monotonicSeconds: seconds)
         if resumed {
+            dropoutBegan = nil
             emit(.stateChanged(.connected(deviceName: label)))
             emit(.signalResumed(at: now))
         }
@@ -98,6 +102,17 @@ public actor FTMSReplayClient: TreadmillBLEClientProtocol {
         playback = nil
         if let sample = assembler.flush() { emit(.sampleReceived(sample)) }
         emit(.stateChanged(.disconnected(reason: nil)))
+    }
+
+    public func finalizeSessionRecord(machineLabel: String?) async -> TreadmillSessionRecord? {
+        disconnect()
+        var record = assembler.finalize(machineLabel: machineLabel ?? label, featureFlags: features, captureMode: .syntheticDemo)
+        if let dropoutBegan, let last = assembler.lastDate {
+            let elapsed = playbackInterval > 0 ? max(0, Date().timeIntervalSince(dropoutBegan)) / playbackInterval : 0
+            record.endDate = last.addingTimeInterval(assembler.staleThresholdSeconds + elapsed)
+            record.interruptionIntervals.append(.init(start: last, end: record.endDate))
+        }
+        return record
     }
 
     public func sessionRecord() -> TreadmillSessionRecord {

@@ -174,7 +174,10 @@ struct MethodologyView: View {
                 .padding(.horizontal, RunLabSpacing.md)
                 .padding(.vertical, RunLabSpacing.sm)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .runLabSurface(elevated: true, cornerRadius: RunLabRadius.compact)
+                .background(
+                    RunLabTheme.surfaceElevated,
+                    in: RoundedRectangle(cornerRadius: RunLabRadius.compact, style: .continuous)
+                )
 
             Text(explanation)
                 .font(.footnote)
@@ -204,10 +207,20 @@ struct MethodologyView: View {
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
 
-                HStack(spacing: RunLabSpacing.lg) {
-                    statSummary(label: "Total Tests", value: "\(DublinBenchmarkReference.totalRunningTests)")
-                    statSummary(label: "Eligible Adults", value: "\(DublinBenchmarkReference.eligiblePrimaryAdultTests)")
-                    statSummary(label: "Subjects", value: "\(DublinBenchmarkReference.uniquePrimarySubjects)")
+                Group {
+                    if dynamicTypeSize.isAccessibilitySize {
+                        VStack(alignment: .leading, spacing: RunLabSpacing.sm) {
+                            statSummary(label: "Total Tests", value: "\(DublinBenchmarkReference.totalRunningTests)")
+                            statSummary(label: "Eligible Adults", value: "\(DublinBenchmarkReference.eligiblePrimaryAdultTests)")
+                            statSummary(label: "Subjects", value: "\(DublinBenchmarkReference.uniquePrimarySubjects)")
+                        }
+                    } else {
+                        HStack(spacing: RunLabSpacing.lg) {
+                            statSummary(label: "Total Tests", value: "\(DublinBenchmarkReference.totalRunningTests)")
+                            statSummary(label: "Eligible Adults", value: "\(DublinBenchmarkReference.eligiblePrimaryAdultTests)")
+                            statSummary(label: "Subjects", value: "\(DublinBenchmarkReference.uniquePrimarySubjects)")
+                        }
+                    }
                 }
                 .padding(.top, RunLabSpacing.xs)
             }
@@ -330,16 +343,17 @@ struct MethodologyView: View {
                 ProvenanceBadge(provenance: .experimentalEstimate, compact: true)
             }
 
+            Divider()
+
             VStack(spacing: 0) {
                 ForEach(Array(DublinBenchmarkReference.lactateBenchmarks.enumerated()), id: \.element.id) { index, row in
                     lactateRow(row)
 
                     if index < DublinBenchmarkReference.lactateBenchmarks.count - 1 {
-                        divider
+                        Divider()
                     }
                 }
             }
-            .runLabSurface(elevated: true, cornerRadius: RunLabRadius.compact)
         }
         .padding(RunLabSpacing.lg)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -374,7 +388,7 @@ struct MethodologyView: View {
                 benchmarkCell(label: "HR MAE", value: String(format: "%.1f bpm", row.hrMAEBPM))
             }
         }
-        .padding(RunLabSpacing.md)
+        .padding(.vertical, RunLabSpacing.sm)
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .combine)
     }

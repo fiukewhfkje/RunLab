@@ -119,9 +119,14 @@ final class FTMSTreadmillManager: NSObject, TreadmillBLEClientProtocol,
         emit(.stateChanged(.disconnected(reason: reason)))
     }
 
-    func sessionRecord() -> TreadmillSessionRecord {
-        var snapshot = assembler
-        return snapshot.finalize(machineLabel: label, featureFlags: features, captureMode: .ftmsLive)
+    func beginSession() {
+        flushTask?.cancel()
+        assembler = .init()
+    }
+
+    func finalizeSessionRecord(machineLabel: String?) async -> TreadmillSessionRecord? {
+        flush()
+        return assembler.finalize(machineLabel: machineLabel ?? label, featureFlags: features, captureMode: .ftmsLive)
     }
 
     func centralManager(_ central: CBCentralManager, didConnect peripheral: CBPeripheral) {
