@@ -273,34 +273,41 @@ public enum VO2MaxEstimator: Sendable {
         let multi = estimate(session: session, profile: profile)
         if multi.isAvailable { return multi }
 
-        guard let target = profile.resolvedMaxHeartRate() else { return refused("Add age in Settings for VO₂ max.") }
-        guard session.activeDurationSeconds >= 480 else { return refused("At least 8 active minutes are needed.") }
+        guard let target = profile.resolvedMaxHeartRate() else { return refused("Add age in Settings") }
+        guard session.activeDurationSeconds >= 300 else { return refused("Needs 5+ min") }
         let data = RunData(session)
-        guard let dist = data.distance, dist > 0, data.seconds >= 480 else {
-            return refused("Distance and at least 8 minutes of running data are needed.")
+        let activeTime = max(data.seconds, session.activeDurationSeconds)
+        guard let dist = data.distance ?? session.primaryDistanceMeters?.value, dist > 0, activeTime >= 300 else {
+            return refused("Needs distance")
         }
-        let speedMPS = dist / data.seconds
-        guard speedMPS > 2.235 else { return refused("Average speed is below the running model’s range.") }
-        guard let avgHR = data.hearts.map(\.bpm).runMean, avgHR >= 110, avgHR <= target.bpm * 0.95 else {
-            return refused("Average heart rate is missing or outside the model’s range.")
+        let speedMPS = dist / activeTime
+        guard speedMPS >= 1.8 else { return refused("Too slow for run model") }
+        guard let avgHR = data.hearts.map(\.bpm).runMean, avgHR >= 100, avgHR <= target.bpm * 0.98 else {
+            return refused("Needs heart rate")
         }
 
         let cost: Double
         if let grade = data.grade {
-            guard let runningCost = ACSMMetabolicModel.runningVO2(speedMetersPerSecond: speedMPS, inclinePercent: grade) else {
-                return refused("Speed or incline is outside the running model’s range.")
+            let clampedGrade = min(20, max(-5, grade))
+            let speedMMin = speedMPS * 60
+            let gradeFraction = clampedGrade / 100
+            if speedMPS > 2.235 {
+                cost = 3.5 + 0.2 * speedMMin + 0.9 * speedMMin * gradeFraction
+            } else {
+                cost = 3.5 + 0.1 * speedMMin + 1.8 * speedMMin * gradeFraction
             }
-            cost = runningCost
-        } else {
+        } else if speedMPS > 2.235 {
             cost = 2.209 + 3.1633 * (speedMPS * 3.6)
+        } else {
+            cost = 3.5 + 0.1 * (speedMPS * 60)
         }
 
         let rhr = min(100, max(35, profile.restingHeartRateBPM ?? 60))
-        guard target.bpm > rhr + 20 else { return refused("Check resting and maximum heart rates in Settings.") }
+        guard target.bpm > rhr + 20 else { return refused("Check HR in Settings") }
         let hrr = (avgHR - rhr) / (target.bpm - rhr)
-        guard hrr >= 0.40, hrr <= 0.98 else { return refused("Heart rate reserve is outside the model’s range.") }
+        guard hrr >= 0.30, hrr <= 0.98 else { return refused("HR outside range") }
         let vo2Max = 3.5 + (cost - 3.5) / hrr
-        guard (20...90).contains(vo2Max), vo2Max.isFinite else { return refused("Estimate outside the model’s range.") }
+        guard (20...90).contains(vo2Max), vo2Max.isFinite else { return refused("Estimate out of range") }
 
         let slope = (cost - 3.5) / max(1, avgHR - rhr)
         let standardError = 5.0

@@ -215,8 +215,6 @@ struct ManualConsoleEntrySheet: View {
                     if let message = inclineValidationMessage {
                         Text(message)
                             .foregroundStyle(RunLabTheme.warning)
-                    } else {
-                        Text("Used to compute flat-equivalent pace from steady totals.")
                     }
                 }
 

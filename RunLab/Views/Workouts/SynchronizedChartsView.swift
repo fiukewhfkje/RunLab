@@ -431,20 +431,27 @@ struct SynchronizedChartsView: View {
         let isScrubbing = scrubbedSecond != nil
         let point = isScrubbing ? selected : nil
 
-        let hrValue = isScrubbing ? point?.heartRateBPM : averageHR
+        let hrValue: Double? = {
+            guard isScrubbing else { return averageHR }
+            guard let point else { return nil }
+            if let direct = point.heartRateBPM { return direct }
+            guard !gaps.contains(where: { $0.contains(point.elapsedSeconds) }) else { return nil }
+            return heart.nearestValue(to: point.elapsedSeconds, maxDistance: 15)
+        }()
         let speedValueMPS = isScrubbing ? point?.speedMetersPerSecond : averageSpeedMPS
         let inclineValue = isScrubbing ? point?.inclinePercent : averageIncline
         let vo2Value = isScrubbing ? point?.estimatedVO2MLKgMin : averageVO2
 
         return VStack(alignment: .leading, spacing: RunLabSpacing.xs) {
-            HStack(alignment: .center, spacing: RunLabSpacing.sm) {
-                if let point {
+            if let point {
+                let isRealGap = gaps.contains { $0.contains(point.elapsedSeconds) }
+                HStack(alignment: .center, spacing: RunLabSpacing.sm) {
                     Text(RunLabFormatting.formatDuration(seconds: point.elapsedSeconds))
                         .font(.subheadline.weight(.bold))
                         .fontDesign(.rounded)
                         .foregroundStyle(.primary)
                         .accessibilityLabel("Elapsed \(Duration.seconds(point.elapsedSeconds).formatted(.units()))")
-                    if point.isGap {
+                    if isRealGap {
                         Text("No signal")
                             .font(.caption2.weight(.semibold))
                             .foregroundStyle(RunLabTheme.warning)
@@ -465,14 +472,9 @@ struct SynchronizedChartsView: View {
                         .buttonStyle(.plain)
                         .accessibilityLabel("Clear selection")
                     }
-                } else {
-                    Text("Tap or hold chart")
-                        .font(.caption)
-                        .foregroundStyle(.tertiary)
-                    Spacer(minLength: 0)
                 }
+                .frame(minHeight: 20)
             }
-            .frame(minHeight: 20)
 
             let visibleCount = (heart.range != nil ? 1 : 0)
                 + (speed.range != nil ? 1 : 0)

@@ -73,14 +73,35 @@ final class FTMSTreadmillManager: NSObject, TreadmillBLEClientProtocol,
 
     func centralManager(_ central: CBCentralManager, didDiscover peripheral: CBPeripheral,
                         advertisementData: [String: Any], rssi RSSI: NSNumber) {
-        guard scanAll != nil else { return }
+        guard let scanAll else { return }
         let id = peripheral.identifier
-        peripherals[id] = peripheral
         let advertised = advertisementData[CBAdvertisementDataServiceUUIDsKey] as? [CBUUID] ?? []
-        let name = discoveries[id]?.name ?? "Device \(discoveries.count + 1)"
-        discoveries[id] = .init(id: id, name: name, rssi: RSSI.intValue,
-                                advertisesFTMS: advertised.contains(service))
-        emit(.discovered(discoveries.values.sorted { $0.rssi > $1.rssi }))
+        let isFTMS = advertised.contains(service)
+        let localName = (advertisementData[CBAdvertisementDataLocalNameKey] as? String)?
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let peripheralName = peripheral.name?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let realName = [localName, peripheralName].compactMap { $0 }.first { !$0.isEmpty }
+
+        if scanAll && !isFTMS && realName == nil && discoveries[id] == nil {
+            return
+        }
+
+        peripherals[id] = peripheral
+        let existing = discoveries[id]
+        let name = realName ?? existing?.name ?? (isFTMS ? "FTMS Treadmill" : "Bluetooth Device")
+        let rssiValue = RSSI.intValue == 127 ? -100 : RSSI.intValue
+        discoveries[id] = .init(
+            id: id,
+            name: name,
+            rssi: rssiValue,
+            advertisesFTMS: isFTMS || (existing?.advertisesFTMS ?? false)
+        )
+        emit(.discovered(discoveries.values.sorted { lhs, rhs in
+            if lhs.advertisesFTMS != rhs.advertisesFTMS {
+                return lhs.advertisesFTMS
+            }
+            return lhs.rssi > rhs.rssi
+        }))
     }
 
     func connect(to deviceID: UUID) {

@@ -546,6 +546,25 @@ private struct TrendLineChart: View {
                 RuleMark(x: .value("Date", point.date))
                     .foregroundStyle(Color.primary.opacity(0.4))
                     .lineStyle(StrokeStyle(lineWidth: 1.25))
+                    .annotation(
+                        position: .top,
+                        spacing: 6,
+                        overflowResolution: .init(x: .fit(to: .chart), y: .disabled)
+                    ) {
+                        VStack(spacing: 1) {
+                            Text(String(format: "%.*f", decimals, point.value))
+                                .font(.caption.bold().monospacedDigit())
+                                .fontDesign(.rounded)
+                                .foregroundStyle(point.color)
+                            Text(point.date.formatted(.dateTime.month(.abbreviated).day()))
+                                .font(.caption2.monospacedDigit())
+                                .foregroundStyle(.secondary)
+                        }
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 4)
+                        .background(RunLabTheme.surfaceElevated, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                        .shadow(color: .black.opacity(0.22), radius: 4, y: 2)
+                    }
                 PointMark(x: .value("Date", point.date), y: .value(unit, point.value))
                     .foregroundStyle(point.color.opacity(0.28))
                     .symbolSize(150)
@@ -571,23 +590,19 @@ private struct TrendLineChart: View {
         .chartGesture { proxy in
             SpatialTapGesture()
                 .onEnded { tap in
-                    guard let tapDate = proxy.value(atX: tap.location.x, as: Date.self) else { return }
-                    let tapValue = proxy.value(atY: tap.location.y, as: Double.self)
-                    var best: (id: UUID, dist: Double)?
-                    for point in points {
-                        let dx = abs(point.date.timeIntervalSince(tapDate)) / max(1, visibleSpan)
-                        let dy = tapValue.map { abs(point.value - $0) / ySpan } ?? 0
-                        let dist = hypot(dx, dy * 0.6)
-                        if best == nil || dist < best!.dist {
-                            best = (point.id, dist)
-                        }
-                    }
-                    if let hit = best, hit.dist <= 0.16 {
-                        selectedID = selectedID == hit.id ? nil : hit.id
-                    } else {
-                        selectedID = nil
-                    }
+                    selectNearest(at: tap.location, proxy: proxy, visibleSpan: visibleSpan, ySpan: ySpan, toggleSame: true)
                 }
+                .exclusively(before:
+                    LongPressGesture(minimumDuration: 0.14)
+                        .sequenced(before: DragGesture(minimumDistance: 0))
+                        .onChanged { value in
+                            guard case let .second(true, drag) = value, let loc = drag?.location else { return }
+                            selectNearest(at: loc, proxy: proxy, visibleSpan: visibleSpan, ySpan: ySpan, toggleSame: false)
+                        }
+                        .onEnded { _ in
+                            selectedID = nil
+                        }
+                )
         }
         .sensoryFeedback(.selection, trigger: selectedID)
         .accessibilityLabel("Trend, \(points.count) measurements in \(unit)")
@@ -603,6 +618,35 @@ private struct TrendLineChart: View {
             baseChart
                 .chartXScale(domain: xDomain, range: .plotDimension(padding: 6))
                 .id(range)
+        }
+    }
+
+    private func selectNearest(
+        at location: CGPoint,
+        proxy: ChartProxy,
+        visibleSpan: TimeInterval,
+        ySpan: Double,
+        toggleSame: Bool
+    ) {
+        guard let tapDate = proxy.value(atX: location.x, as: Date.self) else { return }
+        let tapValue = proxy.value(atY: location.y, as: Double.self)
+        var best: (id: UUID, dist: Double)?
+        for point in points {
+            let dx = abs(point.date.timeIntervalSince(tapDate)) / max(1, visibleSpan)
+            let dy = tapValue.map { abs(point.value - $0) / ySpan } ?? 0
+            let dist = toggleSame ? hypot(dx, dy * 0.6) : dx
+            if best == nil || dist < best!.dist {
+                best = (point.id, dist)
+            }
+        }
+        if let hit = best, hit.dist <= (toggleSame ? 0.18 : 0.35) {
+            if toggleSame && selectedID == hit.id {
+                selectedID = nil
+            } else {
+                selectedID = hit.id
+            }
+        } else if toggleSame {
+            selectedID = nil
         }
     }
 }
@@ -697,15 +741,19 @@ private struct TrendBarChart: View {
         .chartGesture { proxy in
             SpatialTapGesture()
                 .onEnded { tap in
-                    guard let xVal = proxy.value(atX: tap.location.x, as: Double.self) else { return }
-                    let idx = Int(xVal.rounded())
-                    guard bars.indices.contains(idx), abs(Double(idx) - xVal) <= 0.55 else {
-                        selectedID = nil
-                        return
-                    }
-                    let tappedID = bars[idx].id
-                    selectedID = selectedID == tappedID ? nil : tappedID
+                    selectBar(at: tap.location.x, proxy: proxy, toggleSame: true)
                 }
+                .exclusively(before:
+                    LongPressGesture(minimumDuration: 0.14)
+                        .sequenced(before: DragGesture(minimumDistance: 0))
+                        .onChanged { value in
+                            guard case let .second(true, drag) = value, let loc = drag?.location else { return }
+                            selectBar(at: loc.x, proxy: proxy, toggleSame: false)
+                        }
+                        .onEnded { _ in
+                            selectedID = nil
+                        }
+                )
         }
         .sensoryFeedback(.selection, trigger: selectedID)
         .accessibilityLabel(weekly ? "Weekly totals, \(bars.count) weeks" : "Cardiac drift, \(bars.count) runs")
@@ -717,6 +765,21 @@ private struct TrendBarChart: View {
                 .chartScrollPosition(initialX: max(-0.5, lastIndex + 0.5 - visibleCount))
         } else {
             chart
+        }
+    }
+
+    private func selectBar(at x: CGFloat, proxy: ChartProxy, toggleSame: Bool) {
+        guard let xVal = proxy.value(atX: x, as: Double.self) else { return }
+        let idx = Int(xVal.rounded())
+        guard bars.indices.contains(idx), abs(Double(idx) - xVal) <= (toggleSame ? 0.55 : 0.75) else {
+            if toggleSame { selectedID = nil }
+            return
+        }
+        let tappedID = bars[idx].id
+        if toggleSame && selectedID == tappedID {
+            selectedID = nil
+        } else {
+            selectedID = tappedID
         }
     }
 }

@@ -88,6 +88,7 @@ public struct HealthKitWorkoutRecord: Codable, Sendable, Equatable, Identifiable
     public var source: SampleSourceMetadata
     public var pauseIntervals: [TimeIntervalWindow]
     public var watchTotalDistanceMeters: Double?
+    public var elevationAscendedMeters: Double?
     public var watchDistanceSamples: [QuantityIntervalSample]
     public var heartRateSamples: [HeartRateSample]
     public var stepCountSamples: [QuantityIntervalSample]
@@ -110,6 +111,7 @@ public struct HealthKitWorkoutRecord: Codable, Sendable, Equatable, Identifiable
         ),
         pauseIntervals: [TimeIntervalWindow] = [],
         watchTotalDistanceMeters: Double? = nil,
+        elevationAscendedMeters: Double? = nil,
         watchDistanceSamples: [QuantityIntervalSample] = [],
         heartRateSamples: [HeartRateSample] = [],
         stepCountSamples: [QuantityIntervalSample] = [],
@@ -128,6 +130,7 @@ public struct HealthKitWorkoutRecord: Codable, Sendable, Equatable, Identifiable
         self.source = source
         self.pauseIntervals = pauseIntervals
         self.watchTotalDistanceMeters = watchTotalDistanceMeters
+        self.elevationAscendedMeters = elevationAscendedMeters
         self.watchDistanceSamples = watchDistanceSamples
         self.heartRateSamples = heartRateSamples
         self.stepCountSamples = stepCountSamples

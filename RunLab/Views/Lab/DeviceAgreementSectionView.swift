@@ -120,8 +120,8 @@ struct DeviceAgreementSectionView: View {
                     LabReadout("Avg Spread", value: String(format: "%.1f%%", summary.meanAbsolutePercent))
                     LabReadout("Matched runs", value: "\(summary.points.count)")
                 }
-                Text("+3% means Watch read 3% farther. Tap a point to inspect.")
-                    .font(.footnote)
+                Text("+% = Watch farther")
+                    .font(.caption)
                     .foregroundStyle(.secondary)
             }
             Divider()

@@ -81,12 +81,17 @@ public actor HealthKitService: HealthKitServiceProtocol {
             return HealthSyncDelta()
         }
 
-        let initialAnchor = Self.unarchiveAnchor(from: anchorData)
+        let backfillKey = "runlab.didBackfillGymKitElevationV1"
+        let needsElevationBackfill = anchorData != nil && !UserDefaults.standard.bool(forKey: backfillKey)
+        let initialAnchor = needsElevationBackfill ? nil : Self.unarchiveAnchor(from: anchorData)
         let runningPredicate = HKQuery.predicateForWorkouts(with: .running)
         let anchorBatch = try await executeAnchoredWorkoutQuery(
             predicate: runningPredicate,
             anchor: initialAnchor
         )
+        if needsElevationBackfill {
+            UserDefaults.standard.set(true, forKey: backfillKey)
+        }
 
         let syncedAt = Date()
         var workoutRecords: [HealthKitWorkoutRecord] = []
@@ -318,6 +323,13 @@ public actor HealthKitService: HealthKitServiceProtocol {
             watchTotalDistanceMeters = nil
         }
 
+        let rawElevation = (workout.metadata?[HKMetadataKeyElevationAscended] as? HKQuantity)?
+            .doubleValue(for: .meter())
+        let elevationAscendedMeters: Double? = {
+            guard let rawElevation, rawElevation.isFinite, rawElevation > 0 else { return nil }
+            return rawElevation
+        }()
+
         return HealthKitWorkoutRecord(
             id: workout.uuid,
             startDate: workout.startDate,
@@ -327,6 +339,7 @@ public actor HealthKitService: HealthKitServiceProtocol {
             source: source,
             pauseIntervals: pauseIntervals,
             watchTotalDistanceMeters: watchTotalDistanceMeters,
+            elevationAscendedMeters: elevationAscendedMeters,
             watchDistanceSamples: distanceSelection.selectedSamples,
             heartRateSamples: dedupedHR,
             stepCountSamples: stepSelection.selectedSamples,

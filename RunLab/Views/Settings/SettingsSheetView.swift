@@ -1,10 +1,6 @@
 import RunLabCore
 import SwiftUI
 
-#if canImport(UIKit)
-import UIKit
-#endif
-
 struct SettingsSheetView: View {
     @Bindable var appStore: RunLabAppStore
 
@@ -15,7 +11,7 @@ struct SettingsSheetView: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.dismiss) private var dismiss
 
-    private enum Field { case age, maximum, resting, treadmill }
+    private enum Field { case age, maximum }
     @FocusState private var focusedField: Field?
 
     @State private var edits: [Field: String] = [:]
@@ -24,13 +20,8 @@ struct SettingsSheetView: View {
     @State private var closeAfterSave = false
     @State private var saveError: String?
 
-    @State private var exportItem: ExportFileItem?
-    @State private var lastExportURL: URL?
-    @State private var exportErrorMessage: String?
-
     @State private var isShowingDeleteConfirmation = false
     @State private var deleteErrorMessage: String?
-    private let reportExporter = BMEReportExporter()
 
     private var unitsBinding: Binding<UnitPreference> {
         Binding(
@@ -56,8 +47,6 @@ struct SettingsSheetView: View {
         switch field {
         case .age: return profile.ageYears.map(String.init) ?? ""
         case .maximum: return profile.customMaxHeartRateBPM.map { $0.formatted() } ?? ""
-        case .resting: return profile.restingHeartRateBPM.map { $0.formatted() } ?? ""
-        case .treadmill: return profile.preferredTreadmillLabel ?? ""
         }
     }
 
@@ -83,24 +72,15 @@ struct SettingsSheetView: View {
             case .age:
                 let age = Int(text)
                 guard text.isEmpty || age.map({ (10...95).contains($0) }) == true else {
-                    return (nil, "Age must be a whole number between 10 and 95.")
+                    return (nil, "Age must be between 10 and 95.")
                 }
                 profile.ageYears = age
-            case .maximum, .resting:
-                let range = field == .maximum ? 130...230 : 30...110
+            case .maximum:
                 let bpm = Double(text.replacingOccurrences(of: ",", with: "."))
-                let validRange = Double(range.lowerBound)...Double(range.upperBound)
-                guard text.isEmpty || bpm.map(validRange.contains) == true else {
-                    let label = field == .maximum ? "Custom Max HR" : "Resting HR"
-                    return (nil, "\(label) must be between \(range.lowerBound) and \(range.upperBound) bpm.")
+                guard text.isEmpty || bpm.map({ (130.0...230.0).contains($0) }) == true else {
+                    return (nil, "Max HR must be between 130 and 230 bpm.")
                 }
-                if field == .maximum {
-                    profile.customMaxHeartRateBPM = bpm
-                } else {
-                    profile.restingHeartRateBPM = bpm
-                }
-            case .treadmill:
-                profile.preferredTreadmillLabel = text.isEmpty ? nil : text
+                profile.customMaxHeartRateBPM = bpm
             }
         }
         return (profile, nil)
@@ -130,7 +110,7 @@ struct SettingsSheetView: View {
             do {
                 let saved = try await localStore.loadPreferences()
                 guard saved.profile == profile else {
-                    throw LocalStoreError.writeFailed("Profile changes weren’t saved. Try again.")
+                    throw LocalStoreError.writeFailed("Profile changes weren’t saved.")
                 }
                 saveError = nil
                 for (field, text) in submitted where edits[field] == text {
@@ -152,7 +132,7 @@ struct SettingsSheetView: View {
                 displayAndUnitsSection
                 physiologyProfileSection
                 appleHealthSection
-                exportAndStorageSection
+                storageSection
                 if let onPreviewOnboarding {
                     Section("Developer") {
                         Button("Preview Onboarding", action: onPreviewOnboarding)
@@ -187,7 +167,6 @@ struct SettingsSheetView: View {
             .interactiveDismissDisabled(isSaving || !edits.isEmpty || saveError != nil)
             .onDisappear {
                 if !edits.isEmpty { saveProfile() }
-                if exportItem == nil { cleanupLastExport() }
             }
             .confirmationDialog(
                 "Delete All Saved Runs?",
@@ -206,31 +185,16 @@ struct SettingsSheetView: View {
                 }
                 Button("Cancel", role: .cancel) {}
             } message: {
-                Text("This permanently deletes runs from RunLab only.")
+                Text("Removes runs from RunLab only. Apple Health is unchanged.")
             }
-            .alert("Export Failed", isPresented: Binding(
-                get: { exportErrorMessage != nil },
-                set: { if !$0 { exportErrorMessage = nil } }
-            )) {
-                Button("OK", role: .cancel) {}
-            } message: {
-                Text(exportErrorMessage ?? "Could not export runs.")
-            }
-            .alert("Delete Failed", isPresented: Binding(
+            .alert("Error", isPresented: Binding(
                 get: { deleteErrorMessage != nil },
                 set: { if !$0 { deleteErrorMessage = nil } }
             )) {
                 Button("OK", role: .cancel) {}
             } message: {
-                Text(deleteErrorMessage ?? "Could not delete local sessions.")
+                Text(deleteErrorMessage ?? "Could not delete local runs.")
             }
-            #if canImport(UIKit)
-            .sheet(item: $exportItem, onDismiss: {
-                cleanupLastExport()
-            }) { item in
-                ActivityShareSheet(activityItems: [item.url])
-            }
-            #endif
         }
     }
 
@@ -267,7 +231,7 @@ struct SettingsSheetView: View {
 
     private var physiologyProfileSection: some View {
         Section("Profile") {
-            profileRow("Age (years)") {
+            profileRow("Age") {
                 HStack {
                     TextField("—", text: binding(.age))
                         .keyboardType(.numberPad)
@@ -279,30 +243,17 @@ struct SettingsSheetView: View {
                         .accessibilityValue(value(.age))
                 }
             }
-            profileRow("Custom Max HR (bpm)") {
-                TextField("—", text: binding(.maximum))
+            profileRow("Max HR (optional)") {
+                TextField("Auto", text: binding(.maximum))
                     .keyboardType(.decimalPad)
                     .focused($focusedField, equals: .maximum)
                     .monospacedDigit()
                     .accessibilityLabel("Custom maximum heart rate in beats per minute")
             }
-            profileRow("Resting HR (bpm)") {
-                TextField("—", text: binding(.resting))
-                    .keyboardType(.decimalPad)
-                    .focused($focusedField, equals: .resting)
-                    .monospacedDigit()
-                    .accessibilityLabel("Resting heart rate in beats per minute")
-            }
-            profileRow("Treadmill Model") {
-                TextField("Model only", text: binding(.treadmill))
-                    .focused($focusedField, equals: .treadmill)
-                    .autocorrectionDisabled()
-                    .accessibilityLabel("Preferred treadmill model label")
-            }
             if let error = parsedProfile.error ?? saveError {
                 Text(error).font(.footnote).foregroundStyle(RunLabTheme.critical)
                 if parsedProfile.error != nil {
-                    Button("Reset Fields") { edits.removeAll() }.disabled(isSaving)
+                    Button("Reset") { edits.removeAll() }.disabled(isSaving)
                 } else {
                     Button("Try Again") { saveProfile() }.disabled(isSaving)
                     Button("Close Without Saving") {
@@ -316,7 +267,7 @@ struct SettingsSheetView: View {
     }
 
     private var appleHealthSection: some View {
-        Section {
+        Section("Apple Health") {
             LabeledContent("Last Sync") {
                 if let lastSync = appStore.lastHealthSyncAt {
                     Text(lastSync.formatted(date: .abbreviated, time: .shortened))
@@ -353,53 +304,20 @@ struct SettingsSheetView: View {
                 Label("Open Apple Health", systemImage: "heart.text.square")
             }
             #endif
-        } header: {
-            Text("Apple Health")
-        } footer: {
-            Text("Manage access in Apple Health.")
         }
     }
 
-    private var exportAndStorageSection: some View {
-        Section {
-            #if canImport(UIKit)
-            Button {
-                prepareAndShareCSV()
-            } label: {
-                Label("Export CSV", systemImage: "square.and.arrow.up")
-            }
-            .disabled(appStore.realSessions.isEmpty)
-
-            Button {
-                prepareAndShareBMEReport()
-            } label: {
-                Label("Export Report", systemImage: "doc.richtext")
-            }
-            .disabled(appStore.realSessions.isEmpty)
-            #else
-            if let item = exportItem {
-                ShareLink(item: item.url) {
-                    Label("Share Summary CSV", systemImage: "square.and.arrow.up")
-                }
-            } else {
-                Button {
-                    prepareAndShareCSV()
-                } label: {
-                    Label("Export CSV", systemImage: "square.and.arrow.up")
-                }
-                .disabled(appStore.realSessions.isEmpty)
-            }
-            #endif
-
+    private var storageSection: some View {
+        Section("Storage") {
             LabeledContent("Saved Runs") {
                 Text("\(appStore.storageSummary?.sessionCount ?? appStore.realSessions.count)")
                     .monospacedDigit()
             }
             if let bytes = appStore.storageSummary?.totalBytes {
-                LabeledContent("Storage", value: ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file))
+                LabeledContent("Size", value: ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file))
             }
             if let count = appStore.storageSummary?.quarantineCount, count > 0 {
-                LabeledContent("Quarantined Files", value: "\(count)")
+                LabeledContent("Quarantined", value: "\(count)")
                     .foregroundStyle(RunLabTheme.warning)
             }
 
@@ -409,65 +327,6 @@ struct SettingsSheetView: View {
                 Label("Delete All Saved Runs", systemImage: "trash")
             }
             .disabled(appStore.realSessions.isEmpty)
-        } header: {
-            Text("Exports & Storage")
-        }
-    }
-
-    private func cleanupLastExport() {
-        guard let url = lastExportURL else { return }
-        appStore.cleanupExportFile(at: url)
-        reportExporter.cleanup(at: url)
-        lastExportURL = nil
-    }
-
-    private func prepareAndShareCSV() {
-        do {
-            cleanupLastExport()
-            let url = try appStore.exportAllSessionsCSVFile()
-            lastExportURL = url
-            exportItem = ExportFileItem(url: url)
-        } catch {
-            exportErrorMessage = error.localizedDescription
-        }
-    }
-
-    private func prepareAndShareBMEReport() {
-        do {
-            cleanupLastExport()
-            let markdown = reportExporter.generateMarkdownReport(
-                sessions: appStore.realSessions,
-                analyses: appStore.analysisBySessionID,
-                agreement: appStore.deviceAgreementSummary,
-                vo2Max: appStore.longitudinalVO2Max,
-                units: appStore.preferences.units,
-                isDemo: false
-            )
-            let url = try reportExporter.exportReportToTemporaryFile(
-                markdown: markdown,
-                isDemo: false
-            )
-            lastExportURL = url
-            exportItem = ExportFileItem(url: url)
-        } catch {
-            exportErrorMessage = error.localizedDescription
         }
     }
 }
-
-private struct ExportFileItem: Identifiable {
-    let id = UUID()
-    let url: URL
-}
-
-#if canImport(UIKit)
-private struct ActivityShareSheet: UIViewControllerRepresentable {
-    let activityItems: [Any]
-
-    func makeUIViewController(context: Context) -> UIActivityViewController {
-        UIActivityViewController(activityItems: activityItems, applicationActivities: nil)
-    }
-
-    func updateUIViewController(_ uiViewController: UIActivityViewController, context: Context) {}
-}
-#endif

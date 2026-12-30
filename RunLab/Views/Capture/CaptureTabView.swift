@@ -134,6 +134,16 @@ struct CaptureTabView: View {
             }
             .onChange(of: captureVM.isConnected) {
                 updateIdleTimer()
+                if captureVM.isConnected,
+                   let name = captureVM.connectedDeviceName?.trimmingCharacters(in: .whitespacesAndNewlines),
+                   !name.isEmpty,
+                   name != "FTMS Treadmill",
+                   name != "Bluetooth Device",
+                   (appStore.preferences.profile.preferredTreadmillLabel ?? "").isEmpty {
+                    var profile = appStore.preferences.profile
+                    profile.preferredTreadmillLabel = name
+                    Task { await appStore.updateProfile(profile) }
+                }
             }
             .onChange(of: captureVM.isRecording) {
                 updateIdleTimer()
@@ -218,22 +228,22 @@ struct CaptureTabView: View {
             }
 
             if !captureVM.isReplayMode && !state.hasActivePeripheral && canScan {
-                Divider()
+                if state == .scanning || !captureVM.discoveredDevices.isEmpty {
+                    Divider()
 
-                if captureVM.discoveredDevices.isEmpty {
-                    Text(state == .scanning
-                         ? "Searching for treadmills…"
-                         : "Tap Scan to find a nearby treadmill.")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.vertical, RunLabSpacing.xs)
-                } else {
-                    VStack(spacing: 0) {
-                        ForEach(Array(captureVM.discoveredDevices.enumerated()), id: \.element.id) { index, device in
-                            discoveredDeviceRow(device)
-                            if index < captureVM.discoveredDevices.count - 1 {
-                                Divider()
+                    if captureVM.discoveredDevices.isEmpty {
+                        Text("Searching…")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.vertical, RunLabSpacing.xs)
+                    } else {
+                        VStack(spacing: 0) {
+                            ForEach(Array(captureVM.discoveredDevices.enumerated()), id: \.element.id) { index, device in
+                                discoveredDeviceRow(device)
+                                if index < captureVM.discoveredDevices.count - 1 {
+                                    Divider()
+                                }
                             }
                         }
                     }

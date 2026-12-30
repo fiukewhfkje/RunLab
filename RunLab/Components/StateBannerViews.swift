@@ -1,65 +1,6 @@
 import RunLabCore
 import SwiftUI
 
-struct HealthPermissionGuidanceCard: View {
-    let state: HealthAuthorizationState
-    let isRequesting: Bool
-    let onRequestAccess: () -> Void
-    let onOpenSettings: (() -> Void)?
-
-    init(
-        state: HealthAuthorizationState,
-        isRequesting: Bool = false,
-        onRequestAccess: @escaping () -> Void,
-        onOpenSettings: (() -> Void)? = nil
-    ) {
-        self.state = state
-        self.isRequesting = isRequesting
-        self.onRequestAccess = onRequestAccess
-        self.onOpenSettings = onOpenSettings
-    }
-
-    private var bodyCopy: String {
-        switch state {
-        case .notAvailableOnDevice: "Apple Health is unavailable on this device."
-        case .notRequested: "Read indoor runs and heart rate."
-        case .requested, .failed: "Allow access in Health → Sharing → Apps → RunLab."
-        }
-    }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: RunLabSpacing.md) {
-            Label(state == .failed ? "Connection Failed" : "Apple Health", systemImage: "heart.text.square")
-                .font(.headline)
-                .labelStyle(.titleAndIcon)
-            Text(bodyCopy)
-                .font(.footnote)
-                .foregroundStyle(.secondary)
-            if state != .notAvailableOnDevice {
-                Button(action: onRequestAccess) {
-                    HStack {
-                        if isRequesting { ProgressView().tint(RunLabTheme.onTint) }
-                        Text(isRequesting ? "Requesting…" : state == .notRequested ? "Connect Apple Health" : "Retry Access")
-                    }
-                    .frame(maxWidth: .infinity)
-                }
-                .buttonStyle(RunLabPrimaryButtonStyle())
-                .disabled(isRequesting)
-
-                if let onOpenSettings {
-                    Button(action: onOpenSettings) {
-                        Text("Open Settings").frame(maxWidth: .infinity, minHeight: 44)
-                    }
-                    .font(.subheadline)
-                }
-            }
-        }
-        .padding(RunLabSpacing.lg)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .runLabSurface()
-    }
-}
-
 enum SyncBannerTone: Sendable, Equatable {
     case info
     case syncing
@@ -209,8 +150,7 @@ struct RunLabEmptyStateView: View {
         systemImage: String = "figure.run",
         description: String = "Record an indoor run on Apple Watch, connect a treadmill, or log one manually.",
         onConnectTreadmill: (() -> Void)? = nil,
-        onLogManualRun: (() -> Void)? = nil,
-        onExploreDemoMode: (() -> Void)? = nil
+        onLogManualRun: (() -> Void)? = nil
     ) {
         self.title = title
         self.systemImage = systemImage

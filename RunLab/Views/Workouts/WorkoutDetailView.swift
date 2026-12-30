@@ -443,13 +443,17 @@ struct WorkoutDetailView: View {
         let subtitle: String?
         let accent: Color?
         var isPlaceholder: Bool = false
+        var action: (() -> Void)? = nil
     }
 
     private func secondaryMetricRows(_ analysis: WorkoutAnalysisSnapshot, run: MatchedRunSession) -> [MetricRow] {
         var rows: [MetricRow] = []
 
-        let runVO2 = analysis.vo2Max.value ?? VO2MaxEstimator.estimateSingleRun(session: run, profile: appStore.activeProfile).value
-        if let v = runVO2 {
+        let vo2Result = analysis.vo2Max.isAvailable
+            ? analysis.vo2Max
+            : VO2MaxEstimator.estimateSingleRun(session: run, profile: appStore.activeProfile)
+        switch vo2Result {
+        case .available(let v, _, _, _, _):
             let teen = v.isTeenExploratory || (appStore.activeProfile.ageYears ?? 18) < 18
             let subtitle: String? = teen ? "Exploratory (<18)" : (v.stageCount == 1 ? "Single-run est." : nil)
             rows.append(
@@ -462,12 +466,12 @@ struct WorkoutDetailView: View {
                     accent: RunLabTheme.vo2
                 )
             )
-        } else if appStore.activeProfile.resolvedMaxHeartRate() == nil {
+        case .unavailable(let reason, _, _):
             rows.append(
                 MetricRow(
-                    id: "vo2max_missing_age",
+                    id: "vo2max_unavailable",
                     title: "VO₂ Max",
-                    value: "Add age in Settings",
+                    value: reason,
                     unit: nil,
                     subtitle: nil,
                     accent: .secondary,
@@ -475,6 +479,36 @@ struct WorkoutDetailView: View {
                 )
             )
         }
+
+        if !analysis.flatEquivalent.isAvailable,
+           run.treadmillSession == nil || run.treadmillSession?.manualEntry != nil {
+            rows.append(
+                MetricRow(
+                    id: "flat_adj_add",
+                    title: "Flat-Adj Pace",
+                    value: "Add incline",
+                    unit: nil,
+                    subtitle: nil,
+                    accent: RunLabTheme.tint,
+                    isPlaceholder: true,
+                    action: { manual = true }
+                )
+            )
+        }
+
+        if analysis.averageInclinePercent != nil, let peak = analysis.peakHeartRateBPM {
+            rows.append(
+                MetricRow(
+                    id: "peak_hr",
+                    title: "Peak HR",
+                    value: number(peak, 0),
+                    unit: "bpm",
+                    subtitle: nil,
+                    accent: RunLabTheme.heartRate
+                )
+            )
+        }
+
         if case let .available(v, _, _, _, _) = analysis.cardiacDrift {
             rows.append(
                 MetricRow(
@@ -487,6 +521,8 @@ struct WorkoutDetailView: View {
                 )
             )
         }
+
+        var stepLengthMeters: Double?
         if case let .available(v, _, _, _, _) = analysis.biomechanics {
             rows.append(
                 MetricRow(
@@ -498,13 +534,36 @@ struct WorkoutDetailView: View {
                     accent: nil
                 )
             )
-            if let length = v.averageStepLengthMeters {
+            stepLengthMeters = v.averageStepLengthMeters
+        }
+        if stepLengthMeters == nil, let watch = run.healthKitWorkout {
+            let valid = watch.watchStrideLengthSamples.map(\.value).filter { $0.isFinite && $0 > 0.3 && $0 < 3.0 }
+            if !valid.isEmpty {
+                stepLengthMeters = valid.reduce(0, +) / Double(valid.count)
+            }
+        }
+        if let length = stepLengthMeters {
+            rows.append(
+                MetricRow(
+                    id: "step_length",
+                    title: "Step Length",
+                    value: number(length * (units == .imperial ? RunLabFormatting.feetPerMeter : 1), 2),
+                    unit: units.stepLengthUnitShort,
+                    subtitle: nil,
+                    accent: nil
+                )
+            )
+        }
+        if let watch = run.healthKitWorkout {
+            let gct = watch.watchGroundContactTimeSamples.map(\.value).filter { $0.isFinite && $0 >= 100 && $0 <= 500 }
+            if !gct.isEmpty {
+                let avgGCT = gct.reduce(0, +) / Double(gct.count)
                 rows.append(
                     MetricRow(
-                        id: "step_length",
-                        title: "Step Length",
-                        value: number(length * (units == .imperial ? RunLabFormatting.feetPerMeter : 1), 2),
-                        unit: units.stepLengthUnitShort,
+                        id: "ground_contact",
+                        title: "Ground Contact",
+                        value: number(avgGCT, 0),
+                        unit: "ms",
                         subtitle: nil,
                         accent: nil
                     )
@@ -534,8 +593,9 @@ struct WorkoutDetailView: View {
         .runLabSurface()
     }
 
+    @ViewBuilder
     private func metricCardRow(_ row: MetricRow) -> some View {
-        Group {
+        let content = Group {
             if typeSize.isAccessibilitySize {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(row.title)
@@ -584,12 +644,28 @@ struct WorkoutDetailView: View {
                                 .font(.caption.weight(.medium))
                                 .foregroundStyle(.secondary)
                         }
+                        if row.action != nil {
+                            Image(systemName: "chevron.right")
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(.tertiary)
+                        }
                     }
                 }
             }
         }
         .padding(.vertical, RunLabSpacing.md)
-        .accessibilityElement(children: .combine)
+        .contentShape(Rectangle())
+
+        if let action = row.action {
+            Button(action: action) {
+                content
+            }
+            .buttonStyle(.plain)
+            .accessibilityElement(children: .combine)
+        } else {
+            content
+                .accessibilityElement(children: .combine)
+        }
     }
 
     @ViewBuilder
