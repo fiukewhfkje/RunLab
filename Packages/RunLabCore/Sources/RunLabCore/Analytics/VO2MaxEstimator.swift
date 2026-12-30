@@ -269,12 +269,50 @@ public enum VO2MaxEstimator: Sendable {
         return estimateFromStages(progression, profile: profile, isDemo: session.isDemo)
     }
 
-    private static let minimumRunningSpeed = 1.8
+    private static let minimumRunningSpeed = 1.80
+    private static let maxWalkingSpeed = 1.55
+    private static let minimumAerobicVO2 = 18.0
+    private static let kineticsTauOnSeconds = 38.0
+    private static let kineticsTauOffSeconds = 50.0
+    private static let driftCoreCapSeconds = 24.0 * 60.0
+
+    private static func minettiWalkCostJPerKgM(gradePercent: Double) -> Double {
+        let i = min(0.30, max(-0.15, gradePercent / 100.0))
+        return max(1.2, ((((280.5 * i - 58.7) * i - 76.8) * i + 51.9) * i + 19.6) * i + 2.5)
+    }
+
+    private static func walkingCost(speed: Double, grade: Double) -> Double {
+        let v = speed * 60.0
+        if grade >= 0 {
+            let g = min(25.0, grade) / 100.0
+            return 3.5 + 0.1 * v + 1.8 * v * g
+        }
+        return 3.5 + (0.1 * v) * (minettiWalkCostJPerKgM(gradePercent: grade) / 2.5)
+    }
 
     private static func runningCost(speed: Double, grade: Double) -> Double {
-        let metersPerMinute = speed * 60
-        let fraction = min(20, max(-5, grade)) / 100
-        return 3.5 + 0.2 * metersPerMinute + 0.9 * metersPerMinute * fraction
+        let v = speed * 60.0
+        if grade >= 0 {
+            let g = min(25.0, grade) / 100.0
+            return 3.5 + 0.2 * v + 0.9 * v * g
+        }
+        return 3.5 + (0.2 * v) * FlatEquivalentPaceEngine.costRatio(inclinePercent: grade)
+    }
+
+    /// Dual-gait metabolic demand (mL/kg/min) with Minetti downhill accuracy.
+    /// Returns `isAmbiguous = true` for stopped periods and the 3.5–4.0 mph walk/jog crossover.
+    private static func metabolicCost(speed: Double, grade: Double) -> (vo2: Double, isAmbiguous: Bool) {
+        guard speed.isFinite, speed >= 0.4 else { return (3.5, true) }
+        if speed <= maxWalkingSpeed {
+            return (walkingCost(speed: speed, grade: grade), false)
+        }
+        if speed >= minimumRunningSpeed {
+            return (runningCost(speed: speed, grade: grade), false)
+        }
+        let alpha = (speed - maxWalkingSpeed) / (minimumRunningSpeed - maxWalkingSpeed)
+        let blended = (1.0 - alpha) * walkingCost(speed: speed, grade: grade)
+            + alpha * runningCost(speed: speed, grade: grade)
+        return (blended, true)
     }
 
     private static func activeWindows(_ data: RunData, skipping seconds: Double) -> [TimeIntervalWindow] {
@@ -286,49 +324,191 @@ public enum VO2MaxEstimator: Sendable {
         }
     }
 
-    private static func pairedRunningMeans(_ data: RunData, spans: [RunSpan]) -> (cost: Double, bpm: Double)? {
-        var seconds = 0.0, oxygen = 0.0, weightedBPM = 0.0
-        let fallbackGrade = data.grade ?? 0
-        for window in activeWindows(data, skipping: 120) {
-            let start = window.start
-            var running: [RunSpan] = []
-            var through = start
-            for span in spans where span.end > through && span.start < window.end {
-                let left = max(through, span.start)
-                through = min(window.end, span.end)
-                guard through > left, span.speed.isFinite, span.speed >= minimumRunningSpeed else { continue }
-                running.append(.init(start: left, end: through, speed: span.speed, grade: span.grade))
+    /// Merges Apple Watch `runningSpeed` intervals with `distanceWalkingRunning` intervals
+    /// in any gaps so walk warmups, walk breaks, and pauses stay visible to the kinetics filter.
+    private static func buildWatchSpeedSpans(workout: HealthKitWorkoutRecord) -> [RunSpan] {
+        let primary = workout.watchRunningSpeedSamples
+            .filter { $0.end > $0.start && $0.value.isFinite && $0.value >= 0 && $0.value <= 12 }
+            .sorted { $0.start < $1.start }
+            .map { RunSpan(start: $0.start, end: $0.end, speed: $0.value, grade: nil) }
+
+        let distanceSpans: [RunSpan] = workout.watchDistanceSamples.compactMap { sample in
+            let dt = sample.duration
+            guard dt >= 0.5, sample.value.isFinite, sample.value >= 0 else { return nil }
+            let speed = sample.value / dt
+            guard speed.isFinite, speed <= 12 else { return nil }
+            return RunSpan(start: sample.start, end: sample.end, speed: speed, grade: nil)
+        }.sorted { $0.start < $1.start }
+
+        if primary.isEmpty { return distanceSpans }
+        if distanceSpans.isEmpty { return primary }
+
+        var merged = primary
+        var primaryIdx = 0
+        for d in distanceSpans {
+            var cursor = d.start
+            while primaryIdx < primary.count && primary[primaryIdx].end <= cursor {
+                primaryIdx += 1
             }
-            var index = 0
-            let readings = data.readings(start, window.end).filter { hr in
-                while index < running.count && running[index].end <= hr.timestamp { index += 1 }
-                return index < running.count && running[index].start <= hr.timestamp
-            }
-            index = 0
-            var previousEnd = start
-            for (i, hr) in readings.enumerated() {
-                let left = max(previousEnd, hr.timestamp.addingTimeInterval(-15))
-                var right = hr.timestamp.addingTimeInterval(15)
-                if i + 1 < readings.count {
-                    let gap = readings[i + 1].timestamp.timeIntervalSince(hr.timestamp)
-                    right = min(right, hr.timestamp.addingTimeInterval(gap / 2))
+            var scan = primaryIdx
+            while scan < primary.count && primary[scan].start < d.end {
+                let p = primary[scan]
+                if p.start > cursor {
+                    merged.append(RunSpan(start: cursor, end: min(p.start, d.end), speed: d.speed, grade: nil))
                 }
-                previousEnd = right
-                while index < running.count && running[index].start < right {
-                    let span = running[index]
-                    let duration = min(span.end, right).timeIntervalSince(max(span.start, left))
-                    if duration > 0 {
-                        seconds += duration
-                        oxygen += duration * runningCost(speed: span.speed, grade: span.grade ?? fallbackGrade)
-                        weightedBPM += duration * hr.bpm
-                    }
-                    if span.end > right { break }
-                    index += 1
+                cursor = max(cursor, p.end)
+                if cursor >= d.end { break }
+                scan += 1
+            }
+            if cursor < d.end {
+                merged.append(RunSpan(start: cursor, end: d.end, speed: d.speed, grade: nil))
+            }
+        }
+        return merged.sorted { $0.start < $1.start }
+    }
+
+    private static func interpolatedHeartRate(
+        at time: Date,
+        hearts: [HeartRateSample],
+        cursor: inout Int,
+        maxGapSeconds: Double = 15.0
+    ) -> Double? {
+        guard !hearts.isEmpty else { return nil }
+        while cursor + 1 < hearts.count && hearts[cursor + 1].timestamp <= time {
+            cursor += 1
+        }
+        let current = hearts[cursor]
+        if current.timestamp > time {
+            return current.timestamp.timeIntervalSince(time) <= maxGapSeconds ? current.bpm : nil
+        }
+        let dtSinceCurrent = time.timeIntervalSince(current.timestamp)
+        if cursor + 1 < hearts.count {
+            let next = hearts[cursor + 1]
+            let gap = next.timestamp.timeIntervalSince(current.timestamp)
+            if gap > 0, gap <= maxGapSeconds {
+                let frac = dtSinceCurrent / gap
+                return current.bpm + (next.bpm - current.bpm) * frac
+            }
+            if dtSinceCurrent <= maxGapSeconds / 2.0 { return current.bpm }
+            let dtToNext = next.timestamp.timeIntervalSince(time)
+            return dtToNext <= maxGapSeconds / 2.0 ? next.bpm : nil
+        }
+        return dtSinceCurrent <= maxGapSeconds ? current.bpm : nil
+    }
+
+    private static func dynamicKineticsEstimate(
+        data: RunData,
+        spans: [RunSpan],
+        rhr: Double,
+        hrMax: Double
+    ) -> (vo2Max: Double, meanVO2R: Double, meanHRR: Double)? {
+        guard !data.windows.isEmpty, !data.hearts.isEmpty else { return nil }
+
+        let fallbackGrade = data.grade ?? 0
+        let totalActive = data.session.activeDurationSeconds
+        let skipSeconds: Double = totalActive >= 360 ? 120 : 60
+
+        var vo2Eff = 3.5
+        var elapsedActive = 0.0
+        var aerobicSeconds = 0.0
+        var spanIndex = 0
+        var hrCursor = 0
+        var previousWindowEnd: Date?
+
+        var samples: [(weight: Double, vo2R: Double, hrr: Double, pointVO2: Double)] = []
+        samples.reserveCapacity(min(3600, Int(totalActive)))
+
+        for window in data.windows {
+            if let prevEnd = previousWindowEnd {
+                let pauseGap = window.start.timeIntervalSince(prevEnd)
+                if pauseGap > 0 {
+                    vo2Eff = 3.5 + (vo2Eff - 3.5) * exp(-pauseGap / kineticsTauOffSeconds)
+                }
+            }
+            previousWindowEnd = window.end
+
+            let steps = Int(ceil(window.duration))
+            for step in 0..<steps {
+                let tStart = window.start.addingTimeInterval(Double(step))
+                let tEnd = min(window.end, tStart.addingTimeInterval(1.0))
+                let dt = tEnd.timeIntervalSince(tStart)
+                guard dt > 0 else { continue }
+                let tMid = tStart.addingTimeInterval(dt * 0.5)
+
+                while spanIndex < spans.count && spans[spanIndex].end <= tMid {
+                    spanIndex += 1
+                }
+                let activeSpan: RunSpan? = (spanIndex < spans.count && spans[spanIndex].start <= tMid)
+                    ? spans[spanIndex]
+                    : nil
+
+                let speed = activeSpan?.speed ?? 0
+                let grade = activeSpan?.grade ?? fallbackGrade
+                let (rawCost, isAmbiguous) = metabolicCost(speed: speed, grade: grade)
+
+                let tau = rawCost >= vo2Eff ? kineticsTauOnSeconds : kineticsTauOffSeconds
+                vo2Eff += (rawCost - vo2Eff) * (1.0 - exp(-dt / tau))
+                elapsedActive += dt
+
+                guard elapsedActive > skipSeconds else { continue }
+                guard !isAmbiguous, speed >= 0.5 else { continue }
+                guard let hr = interpolatedHeartRate(at: tMid, hearts: data.hearts, cursor: &hrCursor) else { continue }
+
+                let hrr = (hr - rhr) / (hrMax - rhr)
+                let transientGap = abs(rawCost - vo2Eff)
+                guard rawCost >= minimumAerobicVO2,
+                      vo2Eff >= minimumAerobicVO2,
+                      (0.35...0.92).contains(hrr),
+                      transientGap <= 14.0 else { continue }
+
+                aerobicSeconds += dt
+                let wDrift = aerobicSeconds <= driftCoreCapSeconds
+                    ? 1.0
+                    : exp(-((aerobicSeconds - driftCoreCapSeconds) / 60.0) / 15.0)
+                let wSteady = 1.0 / (1.0 + pow(transientGap / 6.0, 2))
+                let weight = dt * wDrift * wSteady
+                let pointVO2 = 3.5 + (vo2Eff - 3.5) / hrr
+                if (18.0...95.0).contains(pointVO2), pointVO2.isFinite {
+                    samples.append((weight, vo2Eff - 3.5, hrr, pointVO2))
                 }
             }
         }
-        guard seconds >= 180 else { return nil }
-        return (oxygen / seconds, weightedBPM / seconds)
+
+        guard aerobicSeconds >= 180, samples.count >= 180 else { return nil }
+
+        // Weighted median + Huber reweighting protects against optical wrist HR cadence-lock spikes.
+        let sortedByVO2 = samples.sorted { $0.pointVO2 < $1.pointVO2 }
+        let totalWeight = sortedByVO2.reduce(0.0) { $0 + $1.weight }
+        guard totalWeight > 0 else { return nil }
+        var cumulative = 0.0
+        var weightedMedian = sortedByVO2[sortedByVO2.count / 2].pointVO2
+        for item in sortedByVO2 {
+            cumulative += item.weight
+            if cumulative >= totalWeight * 0.5 {
+                weightedMedian = item.pointVO2
+                break
+            }
+        }
+
+        var wVO2R = 0.0
+        var wHRR = 0.0
+        var wSum = 0.0
+        for item in samples {
+            let dev = abs(item.pointVO2 - weightedMedian)
+            let huber = dev <= 4.0 ? 1.0 : pow(4.0 / dev, 2)
+            let effWeight = item.weight * huber
+            wVO2R += effWeight * item.vo2R
+            wHRR += effWeight * item.hrr
+            wSum += effWeight
+        }
+
+        guard wSum >= 80 else { return nil }
+        let meanVO2R = wVO2R / wSum
+        let meanHRR = wHRR / wSum
+        guard (0.35...0.92).contains(meanHRR) else { return nil }
+        let vo2Max = 3.5 + meanVO2R / meanHRR
+        guard (20.0...90.0).contains(vo2Max), vo2Max.isFinite else { return nil }
+        return (vo2Max, meanVO2R, meanHRR)
     }
 
     public static func estimateSingleRun(session: MatchedRunSession, profile: UserPhysiologyProfile) -> MetricAvailability<VO2MaxEstimate> {
@@ -337,41 +517,51 @@ public enum VO2MaxEstimator: Sendable {
 
         guard let target = profile.resolvedMaxHeartRate() else { return refused("Add age in Settings") }
         let duration = session.activeDurationSeconds
-        guard duration.isFinite, duration >= 300 else { return refused("Needs 5+ min") }
+        guard duration.isFinite, duration >= 240 else { return refused("Needs 4+ min") }
+        let rhr = min(100, max(35, profile.restingHeartRateBPM ?? 60))
+        guard target.bpm > rhr + 20 else { return refused("Check HR in Settings") }
+
         let data = RunData(session)
-        let watchSpeeds = session.healthKitWorkout?.watchRunningSpeedSamples ?? []
-        let cost: Double, avgHR: Double
-        if !data.spans.isEmpty || !watchSpeeds.isEmpty {
-            let spans = data.spans.isEmpty ? watchSpeeds.sorted { $0.start < $1.start }.map {
-                RunSpan(start: $0.start, end: $0.end, speed: $0.value, grade: nil)
-            } : data.spans
-            guard spans.contains(where: { $0.speed >= minimumRunningSpeed }) else {
-                return refused("Needs running pace")
-            }
-            guard let paired = pairedRunningMeans(data, spans: spans) else {
-                return refused("Needs 3 min of running with heart rate")
-            }
-            cost = paired.cost
-            avgHR = paired.bpm
+        let spans: [RunSpan]
+        if !data.spans.isEmpty {
+            spans = data.spans
+        } else if let workout = session.healthKitWorkout {
+            spans = buildWatchSpeedSpans(workout: workout)
         } else {
+            spans = []
+        }
+
+        let vo2Max: Double
+        let slope: Double
+        let methodVersion: String
+
+        if !spans.isEmpty {
+            guard let result = dynamicKineticsEstimate(data: data, spans: spans, rhr: rhr, hrMax: target.bpm) else {
+                return refused("Needs 3 min steady aerobic effort")
+            }
+            vo2Max = result.vo2Max
+            slope = result.meanVO2R / (result.meanHRR * (target.bpm - rhr))
+            methodVersion = "vo2_dynamic_kinetics_v3"
+        } else {
+            guard duration >= 300 else { return refused("Needs 5+ min") }
             guard let distance = data.distance ?? session.primaryDistanceMeters?.value,
                   distance.isFinite, distance > 0 else { return refused("Needs distance") }
             let speed = distance / duration
-            guard speed >= minimumRunningSpeed else { return refused("Needs running pace") }
-            cost = runningCost(speed: speed, grade: data.grade ?? 0)
+            let grade = data.grade ?? 0
+            let (cost, isAmbiguous) = metabolicCost(speed: speed, grade: grade)
+            guard !isAmbiguous, cost >= minimumAerobicVO2 else {
+                return refused("Needs running pace or steep incline")
+            }
             let readings = activeWindows(data, skipping: 60).flatMap { data.readings($0.start, $0.end) }
-            guard readings.count >= 10, let mean = readings.map(\.bpm).runMean else { return refused("Needs heart rate") }
-            avgHR = mean
+            guard readings.count >= 10, let avgHR = readings.map(\.bpm).runMean else { return refused("Needs heart rate") }
+            let hrr = (avgHR - rhr) / (target.bpm - rhr)
+            guard (0.35...0.92).contains(hrr) else { return refused("HR outside range") }
+            vo2Max = 3.5 + (cost - 3.5) / hrr
+            guard (20.0...90.0).contains(vo2Max), vo2Max.isFinite else { return refused("Estimate out of range") }
+            slope = (cost - 3.5) / (avgHR - rhr)
+            methodVersion = "vo2_steady_hrr_v2"
         }
 
-        let rhr = min(100, max(35, profile.restingHeartRateBPM ?? 60))
-        guard target.bpm > rhr + 20 else { return refused("Check HR in Settings") }
-        let hrr = (avgHR - rhr) / (target.bpm - rhr)
-        guard hrr >= 0.35, hrr <= 0.96 else { return refused("HR outside range") }
-        let vo2Max = 3.5 + (cost - 3.5) / hrr
-        guard (20...90).contains(vo2Max), vo2Max.isFinite else { return refused("Estimate out of range") }
-
-        let slope = (cost - 3.5) / (avgHR - rhr)
         let standardError = 5.0
         let value = VO2MaxEstimate(vo2MaxMLKgMin: vo2Max,
             lowerBoundMLKgMin: max(15, vo2Max - 1.96 * standardError),
@@ -382,7 +572,7 @@ public enum VO2MaxEstimator: Sendable {
             isTeenExploratory: target.isTeen)
         return .available(value: value, provenance: .experimentalEstimate,
             quality: session.isDemo ? .syntheticDemo : target.isTeen ? .exploratoryTeen : .good,
-            methodVersion: "vo2_steady_hrr_v2", note: "Experimental single-run estimate with approximate uncertainty.")
+            methodVersion: methodVersion, note: "Experimental single-run estimate with approximate uncertainty.")
     }
 
     public static func estimateRobust(session: MatchedRunSession, profile: UserPhysiologyProfile) -> MetricAvailability<VO2MaxEstimate> {
