@@ -555,7 +555,7 @@ private struct DublinValidationSectionView: View {
                             Text(item.modelName)
                                 .font(.subheadline.weight(.semibold))
                                 .foregroundStyle(.primary)
-                            verdictPill(item.verdict)
+                            verdictPill("Rejected")
                         }
                     } else {
                         HStack(alignment: .firstTextBaseline, spacing: RunLabSpacing.sm) {
@@ -563,9 +563,14 @@ private struct DublinValidationSectionView: View {
                                 .font(.subheadline.weight(.semibold))
                                 .foregroundStyle(.primary)
                             Spacer(minLength: RunLabSpacing.xs)
-                            verdictPill(item.verdict)
+                            verdictPill("Rejected")
                         }
                     }
+
+                    Text(item.verdict)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
 
                     LazyVGrid(
                         columns: dynamicTypeSize.isAccessibilitySize

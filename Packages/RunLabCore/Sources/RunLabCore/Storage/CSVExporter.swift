@@ -372,12 +372,22 @@ public struct CSVExporter: Sendable {
         guard olderThanSeconds.isFinite, olderThanSeconds >= 0,
               let items = try? fm.contentsOfDirectory(at: fm.temporaryDirectory, includingPropertiesForKeys: Array(keys)) else { return }
         let cutoff = Date().addingTimeInterval(-olderThanSeconds)
-        let prefix = "runlab-export-"
-        for item in items where item.lastPathComponent.hasPrefix(prefix) {
-            guard UUID(uuidString: String(item.lastPathComponent.dropFirst(prefix.count))) != nil,
-                  let info = try? item.resourceValues(forKeys: keys), info.isDirectory == true,
-                  info.isSymbolicLink == false, let modified = info.contentModificationDate, modified < cutoff else { continue }
-            try? fm.removeItem(at: item)
+        let dirPrefixes = ["runlab-export-", "runlab-report-", "runlab-ble-log-", "runlab-share-"]
+        for item in items {
+            let name = item.lastPathComponent
+            guard let info = try? item.resourceValues(forKeys: keys),
+                  info.isSymbolicLink == false,
+                  let modified = info.contentModificationDate,
+                  modified < cutoff else { continue }
+            if info.isDirectory == true,
+               let matchedPrefix = dirPrefixes.first(where: { name.hasPrefix($0) }),
+               UUID(uuidString: String(name.dropFirst(matchedPrefix.count))) != nil {
+                try? fm.removeItem(at: item)
+            } else if info.isDirectory == false,
+                      name.hasPrefix("runlab-summary-"),
+                      name.hasSuffix(".png") {
+                try? fm.removeItem(at: item)
+            }
         }
     }
 

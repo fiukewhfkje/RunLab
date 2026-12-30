@@ -1,0 +1,294 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-30T04:15:00Z",
+  "title": "Design System: RunLab",
+  "extensions": {
+    "colorMeta": {
+      "canvas-bg": {
+        "role": "neutral",
+        "displayName": "Carbon Obsidian",
+        "canonical": "oklch(15.9% 0.009 264.3)",
+        "tonalRamp": ["#111214", "#27292C", "#45484D", "#66696E", "#898C92", "#AFB1B5", "#CFD1D4", "#EAEBEC"]
+      },
+      "surface-primary": {
+        "role": "neutral",
+        "displayName": "Graphite Primary",
+        "canonical": "oklch(20.9% 0.019 266.1)",
+        "tonalRamp": ["#101216", "#262930", "#434852", "#646974", "#878C98", "#ADB1BA", "#CED1D7", "#EAEBEE"]
+      },
+      "surface-elevated": {
+        "role": "neutral",
+        "displayName": "Graphite Elevated",
+        "canonical": "oklch(24.8% 0.026 265.3)",
+        "tonalRamp": ["#0F1217", "#242933", "#414856", "#626979", "#848C9D", "#ABB1BE", "#CDD1D9", "#E9EBEF"]
+      },
+      "hairline-border": {
+        "role": "neutral",
+        "displayName": "Hairline Border",
+        "canonical": "rgba(255, 255, 255, 0.09)",
+        "tonalRamp": ["#141821", "#2B303A", "#464C58", "#656B78", "#888E9B", "#ADB3BE", "#CFD4DC", "#ECEFF2"]
+      },
+      "tint": {
+        "role": "primary",
+        "displayName": "Electric Volt",
+        "canonical": "oklch(92.9% 0.221 124.4)",
+        "tonalRamp": ["#0D1500", "#212E00", "#3C5004", "#597502", "#789B0A", "#9BC23F", "#C2DD90", "#E3F2CC"]
+      },
+      "on-tint": {
+        "role": "neutral",
+        "displayName": "Obsidian Ink",
+        "canonical": "oklch(15.9% 0.009 264.3)",
+        "tonalRamp": ["#111214", "#27292C", "#45484D", "#66696E", "#898C92", "#AFB1B5", "#CFD1D4", "#EAEBEC"]
+      },
+      "heart-rate": {
+        "role": "semantic",
+        "displayName": "Heart Rate Crimson",
+        "canonical": "oklch(67.9% 0.213 14.7)",
+        "tonalRamp": ["#2A0007", "#520017", "#88042B", "#C20742", "#F13E62", "#FE8894", "#FDBEC2", "#FEE4E5"]
+      },
+      "speed": {
+        "role": "semantic",
+        "displayName": "Belt Speed Cyan",
+        "canonical": "oklch(75.4% 0.139 232.7)",
+        "tonalRamp": ["#00141F", "#002D40", "#004E6D", "#00729C", "#0498CE", "#69BCE7", "#A6D9F6", "#D7F0FE"]
+      },
+      "incline": {
+        "role": "semantic",
+        "displayName": "Incline Amber",
+        "canonical": "oklch(76.9% 0.165 70.1)",
+        "tonalRamp": ["#1D0D00", "#3B2300", "#643E03", "#915B00", "#C07B08", "#E2A355", "#F3C999", "#FCE7D0"]
+      },
+      "vo2": {
+        "role": "semantic",
+        "displayName": "Estimated VO₂ Violet",
+        "canonical": "oklch(70.9% 0.159 293.5)",
+        "tonalRamp": ["#15072F", "#2E165B", "#4F2C93", "#7051BA", "#9276E2", "#B4A3F4", "#D3C8FF", "#ECE8FD"]
+      },
+      "positive-delta": {
+        "role": "semantic",
+        "displayName": "Positive Delta Emerald",
+        "canonical": "oklch(77.3% 0.153 163.2)",
+        "tonalRamp": ["#00170C", "#003220", "#02563A", "#0A7C57", "#02A574", "#66C79D", "#A5E1C4", "#D7F3E4"]
+      },
+      "warning": {
+        "role": "semantic",
+        "displayName": "Caution Amber",
+        "canonical": "oklch(83.7% 0.164 84.4)",
+        "tonalRamp": ["#191000", "#362601", "#5C4303", "#856307", "#B0840D", "#D5AA4F", "#E9CD96", "#F7EACF"]
+      },
+      "critical": {
+        "role": "semantic",
+        "displayName": "Signal Gap Coral",
+        "canonical": "oklch(71.1% 0.166 22.2)",
+        "tonalRamp": ["#2B0003", "#53000C", "#8A001A", "#B5333A", "#DF5A5C", "#F5918E", "#FFBEBB", "#FDE5E3"]
+      },
+      "provenance-watch": {
+        "role": "semantic",
+        "displayName": "Watch Sky",
+        "canonical": "oklch(80.9% 0.096 251.8)",
+        "tonalRamp": ["#021225", "#0A2A4A", "#1A4979", "#3D6C9E", "#6090C5", "#91B5DD", "#BCD4EF", "#E1EDFA"]
+      },
+      "provenance-treadmill": {
+        "role": "semantic",
+        "displayName": "Treadmill Mint",
+        "canonical": "oklch(84.5% 0.130 165.0)",
+        "tonalRamp": ["#00170D", "#003221", "#05553C", "#0D7C59", "#17A478", "#73C4A2", "#ACDEC7", "#DAF2E6"]
+      },
+      "provenance-manual": {
+        "role": "semantic",
+        "displayName": "Manual Gold",
+        "canonical": "oklch(87.9% 0.153 91.6)",
+        "tonalRamp": ["#181100", "#332801", "#584501", "#7F6603", "#A98807", "#CBAF57", "#E2D09A", "#F4EBD1"]
+      },
+      "provenance-derived": {
+        "role": "semantic",
+        "displayName": "Derived Slate",
+        "canonical": "oklch(86.9% 0.020 252.9)",
+        "tonalRamp": ["#0F1216", "#242930", "#404952", "#616A74", "#848D98", "#ABB2BA", "#CDD1D7", "#E9EBEE"]
+      },
+      "demo-banner-bg": {
+        "role": "semantic",
+        "displayName": "Demo Ribbon Wash",
+        "canonical": "rgba(251, 191, 36, 0.12)",
+        "tonalRamp": ["#191000", "#362601", "#5C4303", "#856307", "#B0840D", "#D5AA4F", "#E9CD96", "#F7EACF"]
+      }
+    },
+    "typographyMeta": {
+      "display": {
+        "displayName": "Display (.largeTitle)",
+        "purpose": "Hero numerical readouts on Overview cards and native large navigation titles. Uses tabular monospaced digits."
+      },
+      "headline": {
+        "displayName": "Headline (.headline)",
+        "purpose": "Card headers, Flat-Equivalent Time banner title, and permission guidance headings."
+      },
+      "title": {
+        "displayName": "Title (.title2)",
+        "purpose": "Primary value readout inside MetricReadoutCard and side-by-side Actual / Flat-Equiv. durations."
+      },
+      "body": {
+        "displayName": "Body (.subheadline)",
+        "purpose": "Button labels, metric card titles, inline units, and withheld row titles."
+      },
+      "footnote": {
+        "displayName": "Footnote (.footnote)",
+        "purpose": "Card subtitles, withheld metric reasons and guidance, DemoModeBanner copy, and SyncStatusBanner messages."
+      },
+      "label": {
+        "displayName": "Label (.caption2)",
+        "purpose": "Compact ProvenanceBadge pills, QualityFlag warning pills, and Withheld status capsules."
+      },
+      "method-code": {
+        "displayName": "Method Code (.caption2.monospaced)",
+        "purpose": "Reproducible algorithm version identifiers beneath UnavailableMetricRow explanations."
+      }
+    },
+    "shadows": [
+      {
+        "name": "share-poster-preview",
+        "value": "0 10px 18px rgba(0, 0, 0, 0.32)",
+        "purpose": "Export-sheet-only ambient elevation under the 390pt RunShareCardPoster preview. Zero shadows are used on interactive screens."
+      }
+    ],
+    "motion": [
+      {
+        "name": "onboarding-step",
+        "value": "cubic-bezier(0.42, 0, 0.58, 1) 250ms",
+        "purpose": "Ease-in-out transition between onboarding sheet steps."
+      },
+      {
+        "name": "press-primary",
+        "value": "opacity 0.82 on active press",
+        "purpose": "Tactile press attenuation for RunLabPrimaryButtonStyle (0.40 when disabled)."
+      },
+      {
+        "name": "press-secondary",
+        "value": "opacity 0.72 on active press",
+        "purpose": "Tactile press attenuation for RunLabSecondaryButtonStyle."
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "share-poster-export",
+        "value": "390px"
+      }
+    ]
+  },
+  "components": [
+    {
+      "name": "Primary Button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "High-visibility Electric Volt fill used strictly for primary actions such as Connect Treadmill or Request Access.",
+      "html": "<button type=\"button\" class=\"ds-btn-primary\"><svg width=\"15\" height=\"15\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M4.9 19.1C1 15.2 1 8.8 4.9 4.9\"/><path d=\"M7.8 16.2c-2.3-2.3-2.3-6.1 0-8.5\"/><circle cx=\"12\" cy=\"12\" r=\"2\"/><path d=\"M16.2 7.8c2.3 2.3 2.3 6.1 0 8.5\"/><path d=\"M19.1 4.9C23 8.8 23 15.1 19.1 19\"/></svg><span>Connect Treadmill</span></button>",
+      "css": ".ds-btn-primary { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; padding: 0 16px; border: none; border-radius: 12px; background: #C8FF2E; color: #0B0D11; font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', sans-serif; font-size: 15px; font-weight: 600; cursor: pointer; transition: opacity 120ms ease; } .ds-btn-primary:hover { opacity: 0.92; } .ds-btn-primary:active { opacity: 0.82; } .ds-btn-primary:focus-visible { outline: 2px solid #C8FF2E; outline-offset: 2px; } .ds-btn-primary:disabled { opacity: 0.4; cursor: not-allowed; }"
+    },
+    {
+      "name": "Secondary Button",
+      "kind": "button",
+      "refersTo": "button-secondary",
+      "description": "Flat elevated graphite button with 1pt hairline border for secondary actions such as Log Manual Console Run.",
+      "html": "<button type=\"button\" class=\"ds-btn-secondary\"><svg width=\"15\" height=\"15\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M12 20h9\"/><path d=\"M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z\"/></svg><span>Log Manual Console Run</span></button>",
+      "css": ".ds-btn-secondary { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; padding: 0 16px; border: 1px solid rgba(255, 255, 255, 0.09); border-radius: 12px; background: #1B212E; color: #F5F7FA; font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', sans-serif; font-size: 15px; font-weight: 500; cursor: pointer; transition: opacity 120ms ease, border-color 120ms ease; } .ds-btn-secondary:hover { border-color: rgba(255, 255, 255, 0.18); } .ds-btn-secondary:active { opacity: 0.72; } .ds-btn-secondary:focus-visible { outline: 2px solid #C8FF2E; outline-offset: 2px; } .ds-btn-secondary:disabled { color: rgba(245, 247, 250, 0.45); cursor: not-allowed; }"
+    },
+    {
+      "name": "Provenance Badge",
+      "kind": "chip",
+      "refersTo": "provenance-badge",
+      "description": "Color-independent capsule pills pairing SF Symbol glyphs with origin labels and optional quality caution flags.",
+      "html": "<div class=\"ds-prov-group\" role=\"group\" aria-label=\"Data provenance examples\"><span class=\"ds-prov-pill ds-prov-watch\"><svg width=\"11\" height=\"11\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.2\" aria-hidden=\"true\"><rect x=\"6\" y=\"5\" width=\"12\" height=\"14\" rx=\"3\"/><path d=\"M9 5V2h6v3M9 19v3h6v-3\"/></svg>Watch</span><span class=\"ds-prov-pill ds-prov-treadmill\"><svg width=\"11\" height=\"11\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.2\" aria-hidden=\"true\"><path d=\"M4 18h16M7 15l4-5 3 2 3-4\"/><circle cx=\"15\" cy=\"5\" r=\"1.5\"/></svg>Treadmill</span><span class=\"ds-prov-pill ds-prov-manual\"><svg width=\"11\" height=\"11\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.2\" aria-hidden=\"true\"><path d=\"M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z\"/></svg>Manual</span><span class=\"ds-prov-pill ds-prov-derived\"><svg width=\"11\" height=\"11\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.2\" aria-hidden=\"true\"><path d=\"M6 19c1-1 1.5-2.5 2-5l1.5-6c.5-2 1.5-3 3-3H15M6 11h7\"/></svg>Derived</span><span class=\"ds-prov-pill ds-prov-exp\"><svg width=\"11\" height=\"11\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.2\" aria-hidden=\"true\"><path d=\"M9 3h6M10 3v6l-5 9a2 2 0 0 0 1.7 3h10.6a2 2 0 0 0 1.7-3l-5-9V3\"/></svg>Experimental</span><span class=\"ds-prov-pill ds-prov-warn\"><svg width=\"11\" height=\"11\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.2\" aria-hidden=\"true\"><path d=\"M12 3 2 20h20L12 3Z\"/><path d=\"M12 9v4M12 17h.01\"/></svg>Exploratory (&lt;18)</span></div>",
+      "css": ".ds-prov-group { display: flex; flex-wrap: wrap; gap: 6px; font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', sans-serif; } .ds-prov-pill { display: inline-flex; align-items: center; gap: 4px; padding: 3px 8px; border-radius: 9999px; font-size: 11px; font-weight: 500; line-height: 1.2; white-space: nowrap; } .ds-prov-watch { color: #93C5FD; background: rgba(147, 197, 253, 0.13); border: 0.75px solid rgba(147, 197, 253, 0.28); } .ds-prov-treadmill { color: #6EE7B7; background: rgba(110, 231, 183, 0.13); border: 0.75px solid rgba(110, 231, 183, 0.28); } .ds-prov-manual { color: #FCD34D; background: rgba(252, 211, 77, 0.13); border: 0.75px solid rgba(252, 211, 77, 0.28); } .ds-prov-derived { color: #CBD5E1; background: rgba(203, 213, 225, 0.13); border: 0.75px solid rgba(203, 213, 225, 0.28); } .ds-prov-exp { color: #A78BFA; background: rgba(167, 139, 250, 0.13); border: 0.75px solid rgba(167, 139, 250, 0.28); } .ds-prov-warn { color: #FBBF24; background: rgba(251, 191, 36, 0.14); border: 0.75px solid rgba(251, 191, 36, 0.32); }"
+    },
+    {
+      "name": "Metric Readout Card",
+      "kind": "card",
+      "refersTo": "metric-card",
+      "description": "Flat graphite instrument tile with tabular numeric readout, unit, optional subtitle, disclosure chevron, and compact ProvenanceBadge.",
+      "html": "<button type=\"button\" class=\"ds-metric-card\"><div class=\"ds-metric-header\"><span class=\"ds-metric-title\">Average Heart Rate</span><svg class=\"ds-metric-chevron\" width=\"12\" height=\"12\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"m9 18 6-6-6-6\"/></svg></div><div class=\"ds-metric-readout\"><span class=\"ds-metric-value\">162</span><span class=\"ds-metric-unit\">bpm</span></div><div class=\"ds-metric-subtitle\">Peak 181 bpm · 94% HR coverage</div><span class=\"ds-metric-badge\"><svg width=\"11\" height=\"11\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.2\" aria-hidden=\"true\"><rect x=\"6\" y=\"5\" width=\"12\" height=\"14\" rx=\"3\"/><path d=\"M9 5V2h6v3M9 19v3h6v-3\"/></svg>Watch</span></button>",
+      "css": ".ds-metric-card { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; width: 100%; max-width: 280px; min-height: 44px; padding: 16px; border: 1px solid rgba(255, 255, 255, 0.09); border-radius: 16px; background: #141821; color: #F5F7FA; text-align: left; font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', sans-serif; cursor: pointer; transition: background 120ms ease, border-color 120ms ease; } .ds-metric-card:hover { background: #181D28; border-color: rgba(255, 255, 255, 0.16); } .ds-metric-card:active { background: #1B212E; } .ds-metric-card:focus-visible { outline: 2px solid #C8FF2E; outline-offset: 2px; } .ds-metric-header { display: flex; align-items: baseline; justify-content: space-between; width: 100%; gap: 8px; } .ds-metric-title { font-size: 15px; font-weight: 500; color: rgba(245, 247, 250, 0.68); } .ds-metric-chevron { color: rgba(245, 247, 250, 0.35); flex-shrink: 0; } .ds-metric-readout { display: flex; align-items: baseline; gap: 4px; } .ds-metric-value { font-size: 22px; font-weight: 600; color: #FF4D6D; font-variant-numeric: tabular-nums; line-height: 1.2; } .ds-metric-unit { font-size: 15px; font-weight: 500; color: rgba(245, 247, 250, 0.68); } .ds-metric-subtitle { font-size: 13px; color: rgba(245, 247, 250, 0.64); font-variant-numeric: tabular-nums; } .ds-metric-badge { display: inline-flex; align-items: center; gap: 4px; margin-top: 2px; padding: 3px 8px; border-radius: 9999px; font-size: 11px; font-weight: 500; color: #93C5FD; background: rgba(147, 197, 253, 0.13); border: 0.75px solid rgba(147, 197, 253, 0.28); }"
+    },
+    {
+      "name": "Withheld Metric Row",
+      "kind": "card",
+      "refersTo": "withheld-row",
+      "description": "Explicit refusal card displayed when inputs are missing or eligibility criteria are unmet—never substitutes fabricated zeroes.",
+      "html": "<div class=\"ds-withheld-row\" role=\"note\"><svg class=\"ds-withheld-icon\" width=\"17\" height=\"17\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><circle cx=\"12\" cy=\"12\" r=\"10\"/><path d=\"M12 16v-4M12 8h.01\"/></svg><div class=\"ds-withheld-body\"><div class=\"ds-withheld-header\"><span class=\"ds-withheld-title\">Indoor VO₂ Max</span><span class=\"ds-withheld-pill\">Withheld</span></div><p class=\"ds-withheld-reason\">Missing incline telemetry. RunLab never substitutes 0% grade when treadmill incline is absent.</p><p class=\"ds-withheld-guidance\">Connect an FTMS treadmill with incline reporting or enter average grade manually.</p><code class=\"ds-withheld-method\">vo2_submax_leger_mercier_nes_v1</code></div></div>",
+      "css": ".ds-withheld-row { display: flex; align-items: flex-start; gap: 12px; max-width: 358px; padding: 16px; border: 1px solid rgba(255, 255, 255, 0.09); border-radius: 16px; background: #141821; font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', sans-serif; } .ds-withheld-icon { color: rgba(245, 247, 250, 0.6); margin-top: 2px; flex-shrink: 0; } .ds-withheld-body { display: flex; flex-direction: column; gap: 4px; width: 100%; } .ds-withheld-header { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; } .ds-withheld-title { font-size: 15px; font-weight: 600; color: #F5F7FA; } .ds-withheld-pill { padding: 2px 8px; border-radius: 9999px; font-size: 11px; font-weight: 500; color: rgba(245, 247, 250, 0.72); background: rgba(148, 163, 184, 0.14); white-space: nowrap; } .ds-withheld-reason { margin: 0; font-size: 13px; line-height: 1.38; color: rgba(245, 247, 250, 0.66); } .ds-withheld-guidance { margin: 1px 0 0; font-size: 13px; line-height: 1.38; color: rgba(245, 247, 250, 0.86); } .ds-withheld-method { margin-top: 2px; font-family: 'SF Mono', ui-monospace, Menlo, monospace; font-size: 11px; color: rgba(245, 247, 250, 0.42); }"
+    },
+    {
+      "name": "Flat-Equivalent Delta Banner",
+      "kind": "custom",
+      "refersTo": "delta-banner",
+      "description": "Signature comparison strip contrasting actual hilly treadmill duration with estimated flat-equivalent time, signed delta, and elevation gain.",
+      "html": "<button type=\"button\" class=\"ds-delta-banner\"><div class=\"ds-delta-header\"><span class=\"ds-delta-heading\">Flat-Equivalent Time</span><div class=\"ds-delta-header-end\"><span class=\"ds-delta-prov\"><svg width=\"11\" height=\"11\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.2\" aria-hidden=\"true\"><path d=\"M9 3h6M10 3v6l-5 9a2 2 0 0 0 1.7 3h10.6a2 2 0 0 0 1.7-3l-5-9V3\"/></svg>Experimental</span><svg class=\"ds-delta-chevron\" width=\"12\" height=\"12\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"m9 18 6-6-6-6\"/></svg></div></div><div class=\"ds-delta-compare\"><div class=\"ds-delta-col\"><span class=\"ds-delta-label\">Actual</span><span class=\"ds-delta-time\">34:18</span><span class=\"ds-delta-sub\">4.00 mi · +3.2% avg</span></div><svg class=\"ds-delta-arrow\" width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M5 12h14M13 6l6 6-6 6\"/></svg><div class=\"ds-delta-col\"><span class=\"ds-delta-label\">Flat-Equiv.</span><span class=\"ds-delta-time\">30:42</span><span class=\"ds-delta-sub\">7:40/mi pace</span></div></div><div class=\"ds-delta-divider\"></div><div class=\"ds-delta-footer\"><div class=\"ds-delta-summary\"><span class=\"ds-delta-chip\">-3:36</span><span class=\"ds-delta-caption\">faster flat equivalent</span></div><span class=\"ds-delta-elev\"><svg width=\"13\" height=\"13\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"#F59E0B\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"m8 3 4 8 5-5 5 15H2L8 3Z\"/></svg>+676 ft equiv.</span></div></button>",
+      "css": ".ds-delta-banner { display: flex; flex-direction: column; gap: 12px; width: 100%; max-width: 358px; min-height: 44px; padding: 16px; border: 1px solid rgba(255, 255, 255, 0.09); border-radius: 16px; background: #141821; color: #F5F7FA; text-align: left; font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', sans-serif; cursor: pointer; transition: background 120ms ease, border-color 120ms ease; } .ds-delta-banner:hover { background: #181D28; border-color: rgba(255, 255, 255, 0.16); } .ds-delta-banner:active { background: #1B212E; } .ds-delta-banner:focus-visible { outline: 2px solid #C8FF2E; outline-offset: 2px; } .ds-delta-header { display: flex; align-items: center; justify-content: space-between; gap: 8px; } .ds-delta-heading { font-size: 17px; font-weight: 600; color: #F5F7FA; } .ds-delta-header-end { display: inline-flex; align-items: center; gap: 6px; } .ds-delta-prov { display: inline-flex; align-items: center; gap: 4px; padding: 3px 8px; border-radius: 9999px; font-size: 11px; font-weight: 500; color: #A78BFA; background: rgba(167, 139, 250, 0.13); border: 0.75px solid rgba(167, 139, 250, 0.28); } .ds-delta-chevron { color: rgba(245, 247, 250, 0.35); } .ds-delta-compare { display: flex; align-items: center; gap: 12px; } .ds-delta-col { flex: 1; display: flex; flex-direction: column; gap: 2px; } .ds-delta-label { font-size: 12px; font-weight: 500; color: rgba(245, 247, 250, 0.62); } .ds-delta-time { font-size: 22px; font-weight: 600; color: #F5F7FA; font-variant-numeric: tabular-nums; } .ds-delta-sub { font-size: 12px; color: rgba(245, 247, 250, 0.62); font-variant-numeric: tabular-nums; } .ds-delta-arrow { color: rgba(245, 247, 250, 0.55); flex-shrink: 0; } .ds-delta-divider { height: 1px; background: rgba(255, 255, 255, 0.09); width: 100%; } .ds-delta-footer { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; } .ds-delta-summary { display: inline-flex; align-items: center; gap: 6px; } .ds-delta-chip { padding: 3px 8px; border-radius: 9999px; font-size: 15px; font-weight: 600; font-variant-numeric: tabular-nums; color: #34D399; background: rgba(52, 211, 153, 0.14); } .ds-delta-caption { font-size: 13px; color: rgba(245, 247, 250, 0.64); } .ds-delta-elev { display: inline-flex; align-items: center; gap: 4px; font-size: 13px; font-weight: 500; font-variant-numeric: tabular-nums; color: rgba(245, 247, 250, 0.72); }"
+    },
+    {
+      "name": "Demo Mode Ribbon",
+      "kind": "custom",
+      "refersTo": "demo-banner",
+      "description": "Caution-amber isolation banner shown exclusively when synthetic demonstration data are active.",
+      "html": "<div class=\"ds-demo-banner\" role=\"status\"><div class=\"ds-demo-msg\"><svg width=\"14\" height=\"14\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"#FBBF24\" stroke-width=\"2.2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M9 3h6M10 3v6l-5 9a2 2 0 0 0 1.7 3h10.6a2 2 0 0 0 1.7-3l-5-9V3\"/></svg><span>Demo Mode — Synthetic Data (Isolated from Apple Health)</span></div><button type=\"button\" class=\"ds-demo-exit\">Exit Demo</button></div>",
+      "css": ".ds-demo-banner { display: flex; align-items: center; justify-content: space-between; gap: 8px; max-width: 358px; min-height: 44px; padding: 4px 4px 4px 12px; border: 1px solid rgba(251, 191, 36, 0.35); border-radius: 12px; background: rgba(251, 191, 36, 0.12); font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', sans-serif; } .ds-demo-msg { display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 500; line-height: 1.3; color: #F5F7FA; } .ds-demo-exit { min-width: 44px; min-height: 44px; padding: 0 8px; border: none; border-radius: 8px; background: transparent; color: #FBBF24; font-size: 13px; font-weight: 600; white-space: nowrap; cursor: pointer; transition: opacity 120ms ease; } .ds-demo-exit:hover { opacity: 0.85; } .ds-demo-exit:active { opacity: 0.65; } .ds-demo-exit:focus-visible { outline: 2px solid #FBBF24; outline-offset: -2px; }"
+    }
+  ],
+  "narrative": {
+    "northStar": "The Calibration Bench",
+    "overview": "RunLab looks and behaves like a quiet, dark biomedical calibration bench inside native iOS. Carbon-obsidian backgrounds recede completely so synchronized physiological traces, flat-equivalent pace comparisons, and compact provenance badges carry every visual decision. Every surface earns its pixel by answering a question Apple Fitness and Strava leave unanswered for indoor treadmill runners—without coaching prompts, workout ratings, activity rings, streaks, or motivational copy.\n\nDensity is deliberate and scannable rather than airy or decorative. Data tables and readout cards rely on crisp hairline borders, flat tonal steps between canvas and surface, native SF Pro typography scaled with Dynamic Type, and tabular monospaced digits so numbers never jitter while scrubbing multi-channel telemetry charts. Where evidence is missing or eligibility criteria are unmet, the interface refuses to guess and displays an explicit `Withheld` explanation instead of a placeholder zero.\n\nThe visual system is dark-mode-first (defaulting to Dark in `AppearancePreference`) while providing dedicated, high-contrast light-mode adaptive pairs for every tint, telemetry channel, semantic status, and provenance pill. It uses SwiftUI native navigation chrome, standard SF Symbols, and zero custom drop shadows across interactive screens.",
+    "keyCharacteristics": [
+      "Carbon-obsidian dark canvas with two restrained graphite surface tiers and 1pt hairline borders.",
+      "One committed electric-volt tint reserved strictly for primary actions, active tabs, and selection state.",
+      "Four disciplined, color-distinct telemetry channels paired with matching provenance tags and SF Symbol icons.",
+      "Native SF Pro / Dynamic Type hierarchy with tabular numerals (`monospacedDigit`) on every changing readout.",
+      "Zero nested cards, zero coaching or gamification tropes, and explicit `Withheld` states whenever inputs fall short.",
+      "Isolated `Demo Mode` amber ribbon that visibly separates synthetic demonstration workouts from real Apple Health records."
+    ],
+    "rules": [
+      {
+        "name": "The One-Tint Rule",
+        "body": "Electric Volt (`tint`) appears strictly on primary action buttons, the active tab item, syncing progress spinners, and key inline call-to-action links—never as card backgrounds, decorative accents, or chart series fills. Its rarity makes interactive intent unmistakable across dense telemetry screens.",
+        "section": "colors"
+      },
+      {
+        "name": "The Tabular-Telemetry Rule",
+        "body": "Every live, historical, comparison, pace, duration, distance, elevation, grade, or physiological figure uses `.monospacedDigit()` (`font-variant-numeric: tabular-nums` on web) so columns align vertically and scrubbable readouts never shift horizontally as values change.",
+        "section": "typography"
+      },
+      {
+        "name": "The Flat-Hairline Rule",
+        "body": "Interactive surfaces never cast drop shadows and never nest inside another `.runLabSurface()`. Establish containment using a single surface tier, a crisp `1pt` `hairline-border`, internal `1pt` horizontal hairline rules, and spacing—never card-inside-card stacks.",
+        "section": "elevation"
+      },
+      {
+        "name": "The Provenance-Always Rule",
+        "body": "Every displayed physiological or performance figure carries a `ProvenanceBadge` (Watch, Treadmill, Manual, Derived, or Experimental) combining an SF Symbol icon, short label, and role tint so origin and uncertainty remain readable without relying on color alone.",
+        "section": "components"
+      },
+      {
+        "name": "The Honest-Withholding Rule",
+        "body": "Missing inputs (such as absent incline), insufficient duration, or unmet physiological criteria never trigger fabricated defaults or `0%` substitutions; render `UnavailableMetricRow` with a clear `Withheld` capsule, plain-language reason, guidance, and method version instead.",
+        "section": "components"
+      }
+    ],
+    "dos": [
+      "Do use `RunLabTheme` adaptive tokens so every screen preserves contrast across Dark (default), Light, and System appearance preferences.",
+      "Do enforce `The One-Tint Rule`—keep Electric Volt (`tint`) exclusively on primary buttons, active tabs, sync spinners, and key inline CTAs.",
+      "Do enforce `The Provenance-Always Rule`—attach a `ProvenanceBadge` with both SF Symbol icon and text label to every displayed metric, alongside `QualityFlag` warning pills whenever `showsWarningPill` is true.",
+      "Do enforce `The Honest-Withholding Rule`—display `UnavailableMetricRow` with reason, guidance, and method version when data are missing or ineligible.",
+      "Do apply `.monospacedDigit()` (`font-variant-numeric: tabular-nums`) to every changing or aligned numeric readout and pair `ViewThatFits` with `dynamicTypeSize.isAccessibilitySize` fallbacks.",
+      "Do enforce minimum `44×44pt` touch targets on every interactive control, card, icon button, and banner action.",
+      "Do keep `DemoModeBanner` visibly anchored whenever synthetic demo data are active so synthetic metrics are never mistaken for real Apple Health records.",
+      "Do keep interactive UI flat with `1pt` `hairline-border` separation and zero nested `.runLabSurface()` cards (`The Flat-Hairline Rule`)."
+    ],
+    "donts": [
+      "Don't add coaching prompts, target HR zones, personalized training speeds, workout ratings, RPE questionnaires, activity rings, streaks, or gamification badges.",
+      "Don't write synthetic, derived, or experimental estimates to Apple HealthKit, and never send belt speed or incline control commands (`0x2AD9`) over Bluetooth FTMS.",
+      "Don't hardcode `.font(.system(size: ...))` point sizes on interactive screens (the sole permitted exceptions are `RunShareCardPoster`'s fixed `390pt` `ImageRenderer` export and `RunCalendarView`'s `.xxxLarge` day-number cap).",
+      "Don't nest one `.runLabSurface()` card inside another; use spacing, `1pt` hairline rules, or borderless `UnavailableMetricRow(showsSurface: false)` rows inside cards.",
+      "Don't apply drop shadows or glowing effects to interactive cards, buttons, or charts; the preview shadow in `RunShareCardView.swift` is export-sheet-only.",
+      "Don't rely on color alone to communicate provenance, warning state, or faster/slower deltas—always include the paired SF Symbol icon and descriptive label.",
+      "Don't substitute `0%` incline or fabricated placeholder numbers when treadmill grade or Watch telemetry is missing; withhold the metric honestly.",
+      "Don't reuse `heart-rate`, `speed`, `incline`, or `vo2` channel hues for decorative backgrounds or unrelated UI chrome."
+    ]
+  }
+}

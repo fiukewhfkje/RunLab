@@ -60,7 +60,9 @@ struct RootTabView: View {
         .sheet(isPresented: $showingManualEntry) {
             ManualConsoleEntrySheet(appStore: appStore, existingSessionID: nil)
         }
-        .sheet(isPresented: $showingOnboarding) {
+        .sheet(isPresented: $showingOnboarding, onDismiss: {
+            hasSeenOnboarding = true
+        }) {
             OnboardingSheetView(appStore: appStore) {
                 hasSeenOnboarding = true
                 showingOnboarding = false

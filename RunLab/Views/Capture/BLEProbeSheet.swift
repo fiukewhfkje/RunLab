@@ -130,6 +130,9 @@ struct BLEProbeSheet: View {
                     Button("Done") { dismiss() }
                 }
             }
+            .onChange(of: captureVM.isReplayMode) {
+                clearExportFile()
+            }
             .onDisappear {
                 clearExportFile()
             }

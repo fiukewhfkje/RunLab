@@ -39,11 +39,23 @@ struct DeviceAgreementSectionView: View {
                 pilotProtocolCard
             }
         }
+        .onChange(of: appStore.isDemoMode) { clearReport() }
+        .onChange(of: appStore.preferences.units) { clearReport() }
+        .onChange(of: appStore.activeProfile) { clearReport() }
+        .onChange(of: sessionSnapshotKey) { clearReport() }
         .onDisappear {
-            if let url = reportURL {
-                reportExporter.cleanup(at: url)
-                reportURL = nil
-            }
+            clearReport()
+        }
+    }
+
+    private var sessionSnapshotKey: [String] {
+        appStore.activeSessions.map { "\($0.id.uuidString):\($0.updatedAt.timeIntervalSince1970)" }
+    }
+
+    private func clearReport() {
+        if let url = reportURL {
+            reportExporter.cleanup(at: url)
+            reportURL = nil
         }
     }
 

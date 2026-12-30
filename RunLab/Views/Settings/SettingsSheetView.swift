@@ -149,9 +149,8 @@ struct SettingsSheetView: View {
                 }
             }
             .onDisappear {
-                if exportItem == nil, let url = lastExportURL {
-                    appStore.cleanupExportFile(at: url)
-                    lastExportURL = nil
+                if exportItem == nil {
+                    cleanupLastExport()
                 }
             }
             .sheet(isPresented: $isShowingOnboarding) {
@@ -220,10 +219,7 @@ struct SettingsSheetView: View {
             }
             #if canImport(UIKit)
             .sheet(item: $exportItem, onDismiss: {
-                if let url = lastExportURL {
-                    appStore.cleanupExportFile(at: url)
-                    lastExportURL = nil
-                }
+                cleanupLastExport()
             }) { item in
                 ActivityShareSheet(activityItems: [item.url])
             }
@@ -587,12 +583,16 @@ struct SettingsSheetView: View {
         }
     }
 
+    private func cleanupLastExport() {
+        guard let url = lastExportURL else { return }
+        appStore.cleanupExportFile(at: url)
+        reportExporter.cleanup(at: url)
+        lastExportURL = nil
+    }
+
     private func prepareAndShareCSV() {
         do {
-            if let existing = lastExportURL {
-                appStore.cleanupExportFile(at: existing)
-                lastExportURL = nil
-            }
+            cleanupLastExport()
             let url = try appStore.exportAllSessionsCSVFile()
             lastExportURL = url
             exportItem = ExportFileItem(url: url)
@@ -603,11 +603,7 @@ struct SettingsSheetView: View {
 
     private func prepareAndShareBMEReport() {
         do {
-            if let existing = lastExportURL {
-                appStore.cleanupExportFile(at: existing)
-                reportExporter.cleanup(at: existing)
-                lastExportURL = nil
-            }
+            cleanupLastExport()
             let markdown = reportExporter.generateMarkdownReport(
                 sessions: appStore.activeSessions,
                 analyses: appStore.analysisBySessionID,

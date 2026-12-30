@@ -246,4 +246,32 @@ struct AuditRegressionTests {
         exporter.sweepOrphanedTemporaryExports()
         #expect(!FileManager.default.fileExists(atPath: folder.path))
     }
+
+    @Test func orphanSweepCoversReportBLEAndShareExports() throws {
+        let fm = FileManager.default
+        let staleDate = Date().addingTimeInterval(-7200)
+        let dirs = [
+            fm.temporaryDirectory.appendingPathComponent("runlab-report-\(UUID().uuidString)", isDirectory: true),
+            fm.temporaryDirectory.appendingPathComponent("runlab-ble-log-\(UUID().uuidString)", isDirectory: true),
+            fm.temporaryDirectory.appendingPathComponent("runlab-share-\(UUID().uuidString)", isDirectory: true)
+        ]
+        let legacyPNG = fm.temporaryDirectory.appendingPathComponent("runlab-summary-2026-12-29-\(UUID().uuidString.prefix(8)).png")
+        defer {
+            for d in dirs { try? fm.removeItem(at: d) }
+            try? fm.removeItem(at: legacyPNG)
+        }
+        for d in dirs {
+            try fm.createDirectory(at: d, withIntermediateDirectories: true)
+            try Data("x".utf8).write(to: d.appendingPathComponent("payload.txt"))
+            try fm.setAttributes([.modificationDate: staleDate], ofItemAtPath: d.path)
+        }
+        try Data("png".utf8).write(to: legacyPNG)
+        try fm.setAttributes([.modificationDate: staleDate], ofItemAtPath: legacyPNG.path)
+
+        CSVExporter().sweepOrphanedTemporaryExports()
+        for d in dirs {
+            #expect(!fm.fileExists(atPath: d.path))
+        }
+        #expect(!fm.fileExists(atPath: legacyPNG.path))
+    }
 }

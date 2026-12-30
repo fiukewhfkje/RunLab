@@ -209,7 +209,7 @@ struct SegmentInspectorView: View {
     }
 
     private var rangeControls: some View {
-        let startUpper = max(stepSeconds, totalDuration - minimumSpan)
+        let startUpper = max(0, totalDuration - minimumSpan)
         let endLower = min(minimumSpan, totalDuration)
 
         return VStack(alignment: .leading, spacing: RunLabSpacing.md) {
@@ -227,7 +227,7 @@ struct SegmentInspectorView: View {
                 },
                 decrementLabel: "Move segment start earlier by \(Int(stepSeconds)) seconds",
                 incrementLabel: "Move segment start later by \(Int(stepSeconds)) seconds",
-                sliderRange: totalDuration > minimumSpan ? (0...startUpper) : nil,
+                sliderRange: startUpper >= stepSeconds ? (0...startUpper) : nil,
                 sliderBinding: startSliderBinding
             )
 

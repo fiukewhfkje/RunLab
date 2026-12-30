@@ -141,7 +141,7 @@ struct WorkoutDetailView: View {
                         .tint(RunLabTheme.tint)
                     }
                     heading("Physiology & biomechanics")
-                    physiology(analysis)
+                    physiology(run, analysis)
                     if !intervals.isEmpty {
                         heading("Detected intervals")
                         ForEach(intervals) { interval in intervalRow(interval) }
@@ -259,7 +259,7 @@ struct WorkoutDetailView: View {
             || analysis.deviceAgreement.isAvailable
     }
 
-    private func physiology(_ analysis: WorkoutAnalysisSnapshot) -> some View {
+    private func physiology(_ run: MatchedRunSession, _ analysis: WorkoutAnalysisSnapshot) -> some View {
         let columns = Array(repeating: GridItem(.flexible(), spacing: 12, alignment: .topLeading),
                             count: typeSize.isAccessibilitySize ? 1 : 2)
         let withheld = withheldMetrics(from: analysis)
@@ -298,8 +298,7 @@ struct WorkoutDetailView: View {
                     }
                 }
             }
-            if let run = appStore.session(byID: sessionID),
-               case let .available(altVO2, altSource, altQuality, _, _) = VO2MaxEstimator.estimateFlatLegerMercierNes(session: run, profile: appStore.activeProfile) {
+            if case let .available(altVO2, altSource, altQuality, _, _) = VO2MaxEstimator.estimateFlatLegerMercierNes(session: run, profile: appStore.activeProfile) {
                 let teen = altVO2.isTeenExploratory || (appStore.activeProfile.ageYears ?? 18) < 18
                 let range = "\(number(altVO2.lowerBoundMLKgMin))–\(number(altVO2.upperBoundMLKgMin)) mL/kg/min"
                 MetricReadoutCard(

@@ -877,13 +877,35 @@ struct RunShareCardSheet: View {
         let dateStamp = formatter.string(from: session.startDate)
         let idSuffix = session.id.uuidString.prefix(8).lowercased()
         let filename = "runlab-summary-\(dateStamp)-\(idSuffix).png"
-        let tempURL = FileManager.default.temporaryDirectory.appendingPathComponent(filename)
+        let fm = FileManager.default
+        let exportDir = fm.temporaryDirectory.appendingPathComponent("runlab-share-\(UUID().uuidString)", isDirectory: true)
+        let tempURL = exportDir.appendingPathComponent(filename)
 
         do {
+            try fm.createDirectory(at: exportDir, withIntermediateDirectories: true)
+            var dirValues = URLResourceValues()
+            dirValues.isExcludedFromBackup = true
+            var mutableDir = exportDir
+            try? mutableDir.setResourceValues(dirValues)
+
             try pngData.write(to: tempURL, options: [.atomic])
+
+            var fileValues = URLResourceValues()
+            fileValues.isExcludedFromBackup = true
+            var mutableFile = tempURL
+            try? mutableFile.setResourceValues(fileValues)
+
+            #if os(iOS)
+            try? fm.setAttributes(
+                [.protectionKey: FileProtectionType.completeUnlessOpen],
+                ofItemAtPath: tempURL.path
+            )
+            #endif
+
             renderedUIImage = image
             renderedURL = tempURL
         } catch {
+            try? fm.removeItem(at: exportDir)
             renderFailed = true
         }
         #else
@@ -894,9 +916,13 @@ struct RunShareCardSheet: View {
     }
 
     private func cleanupTemporaryFile() {
-        if let url = renderedURL {
-            try? FileManager.default.removeItem(at: url)
-            renderedURL = nil
+        guard let url = renderedURL else { return }
+        let fm = FileManager.default
+        try? fm.removeItem(at: url)
+        let parent = url.deletingLastPathComponent()
+        if parent.lastPathComponent.hasPrefix("runlab-share-") {
+            try? fm.removeItem(at: parent)
         }
+        renderedURL = nil
     }
 }
