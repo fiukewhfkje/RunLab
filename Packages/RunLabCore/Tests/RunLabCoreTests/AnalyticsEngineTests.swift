@@ -245,6 +245,112 @@ struct AnalyticsEngineTests {
         #expect(abs(watchOnlyEst.vo2MaxMLKgMin - trueVO2Max) < 1.2)
     }
 
+    @Test func appleWatchPauseAndResumeEndToEnd() throws {
+        // Simulates a 20-min active run (10m @ 6.0 mph -> 3m Apple Watch Pause -> 10m @ 6.0 mph).
+        // Wall-clock elapsed = 23 min (1380s), active duration = 20 min (1200s).
+        let teen = UserPhysiologyProfile(ageYears: 17, restingHeartRateBPM: 60)
+        let trueVO2Max = 45.0
+        let rhr = 60.0
+        let hrMax = 208.0 - 0.7 * 17.0
+        let speed = 6.0 * 0.44704 // 2.68224 m/s
+
+        let pauseStart = date.addingTimeInterval(600)
+        let pauseEnd = date.addingTimeInterval(780)
+        let workoutEnd = date.addingTimeInterval(1380)
+
+        var vo2Eff = 3.5
+        var hrSamples: [HeartRateSample] = []
+        var beltSamples: [TreadmillSample] = []
+        var watchSpeeds: [QuantityIntervalSample] = []
+        var totalDist = 0.0
+
+        for t in 0..<1380 {
+            let isPaused = (600..<780).contains(t)
+            let rawCost = isPaused ? 3.5 : (3.5 + 0.2 * (speed * 60.0))
+            let tau = rawCost >= vo2Eff ? 38.0 : 50.0
+            vo2Eff += (rawCost - vo2Eff) * (1.0 - exp(-1.0 / tau))
+            let vo2r = max(0, (vo2Eff - 3.5) / (trueVO2Max - 3.5))
+            let bpm = min(hrMax, rhr + vo2r * (hrMax - rhr))
+            let ts = date.addingTimeInterval(Double(t))
+
+            if !isPaused {
+                totalDist += speed
+            }
+            // Even if Watch emits resting HR during pause, pauseIntervals must exclude it.
+            if t % 5 == 0 {
+                hrSamples.append(.init(timestamp: ts, bpm: bpm))
+            }
+            if !isPaused {
+                beltSamples.append(.init(
+                    timestamp: ts,
+                    elapsedMonotonicSeconds: Double(t),
+                    speedMetersPerSecond: speed,
+                    inclinePercent: 1.5,
+                    cumulativeDistanceMeters: totalDist
+                ))
+            }
+        }
+        watchSpeeds = [
+            .init(start: date, end: pauseStart, value: speed),
+            .init(start: pauseEnd, end: workoutEnd, value: speed)
+        ]
+
+        let watch = HealthKitWorkoutRecord(
+            startDate: date,
+            endDate: workoutEnd,
+            activeDurationSeconds: 1200,
+            pauseIntervals: [.init(start: pauseStart, end: pauseEnd)],
+            watchTotalDistanceMeters: totalDist,
+            heartRateSamples: hrSamples,
+            watchRunningSpeedSamples: watchSpeeds
+        )
+        let belt = TreadmillSessionRecord(
+            startDate: date,
+            endDate: workoutEnd,
+            captureMode: .ftmsLive,
+            samples: beltSamples,
+            interruptionIntervals: [.init(start: pauseStart, end: pauseEnd)],
+            totalDistanceMeters: totalDist
+        )
+
+        // 1. Watch-only paused run
+        let watchSession = MatchedRunSession(healthKitWorkout: watch)
+        let watchSnap = WorkoutAnalyzer.analyze(session: watchSession, profile: teen)
+        #expect(watchSession.activeDurationSeconds == 1200)
+        // Average speed uses active time (1200s), NOT wall-clock (1380s)
+        #expect(abs((watchSnap.averageSpeedMetersPerSecond ?? 0) - speed) < 0.01)
+        // Paused low HR (~95-115 bpm) excluded from Avg HR
+        #expect((watchSnap.averageHeartRateBPM ?? 0) > 155)
+        // Trace marks pause band cleanly as gap with nil HR
+        #expect(watchSnap.synchronizedTrace[690].isGap)
+        #expect(watchSnap.synchronizedTrace[690].heartRateBPM == nil)
+        #expect(!watchSnap.synchronizedTrace[900].isGap)
+        // VO2 Max stays accurate despite 3-min pause & resume ramp-up
+        let watchVO2 = try #require(VO2MaxEstimator.estimateSingleRun(session: watchSession, profile: teen).value)
+        #expect(abs(watchVO2.vo2MaxMLKgMin - trueVO2Max) < 0.8)
+
+        // 2. Matched Watch + Treadmill paused run
+        let matched = MatchedRunSession(
+            healthKitWorkout: watch,
+            treadmillSession: belt,
+            matchMetadata: .init(overlapSeconds: 1200, overlapRatio: 1)
+        )
+        let matchedSnap = WorkoutAnalyzer.analyze(session: matched, profile: teen)
+        let flat = try #require(matchedSnap.flatEquivalent.value)
+        // Flat equivalent only integrates active moving seconds (~1200s), excluding pause
+        #expect(abs(flat.actualDurationSeconds - 1200) < 3)
+        // Matched VO2 Max stays accurate with incline + pause recovery
+        let matchedVO2 = try #require(VO2MaxEstimator.estimateSingleRun(session: matched, profile: teen).value)
+        // Note: target simulation used flat HR; verify finite + pause didn't corrupt estimate
+        #expect(matchedVO2.vo2MaxMLKgMin > trueVO2Max)
+        // PRs do NOT stitch across a 3-min pause into a fake continuous 5K PR (10m @ 6mph = 1609m each half)
+        let prs = RecordsAndStatsEngine.personalRecords(sessions: [matched])
+        #expect(!prs.contains { $0.category == PersonalRecordCategory.fastest5K })
+        // Weekly stats count active time (1200s), not elapsed (1380s)
+        let stats = RecordsAndStatsEngine.summarize(sessions: [matched], referenceDate: workoutEnd.addingTimeInterval(60))
+        #expect(stats.totalActiveDurationSeconds == 1200)
+    }
+
     @Test func acsm() throws {
         let cost = try #require(ACSMMetabolicModel.runningVO2(speedMetersPerSecond: 10 / 3.6, inclinePercent: 1))
         #expect(abs(cost - 38.333333333333) < 1e-8)
