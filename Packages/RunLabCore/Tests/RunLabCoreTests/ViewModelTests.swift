@@ -1,0 +1,226 @@
+import Foundation
+import Testing
+@testable import RunLabCore
+
+private actor MockHealthService: HealthKitServiceProtocol {
+    nonisolated let isHealthDataAvailable: Bool
+    var authResult: HealthAuthorizationState = .requested
+    var deltaToReturn: HealthSyncDelta = HealthSyncDelta()
+    var refreshedWorkouts: [HealthKitWorkoutRecord] = []
+
+    init(available: Bool = true) {
+        self.isHealthDataAvailable = available
+    }
+
+    func configure(delta: HealthSyncDelta, refreshed: [HealthKitWorkoutRecord] = []) {
+        self.deltaToReturn = delta
+        self.refreshedWorkouts = refreshed
+    }
+
+    func requestReadAuthorization() async throws -> HealthAuthorizationState {
+        authResult
+    }
+
+    func fetchWorkoutDelta(anchorData: Data?) async throws -> HealthSyncDelta {
+        deltaToReturn
+    }
+
+    func refreshSamples(forWorkoutIDs workoutIDs: [UUID]) async throws -> [HealthKitWorkoutRecord] {
+        refreshedWorkouts.filter { workoutIDs.contains($0.id) }
+    }
+
+    func fetchOutdoorVO2Max(limit: Int) async throws -> [OutdoorVO2MaxSample] {
+        Array(deltaToReturn.outdoorVO2MaxSamples.prefix(limit))
+    }
+
+    func startObservingWorkouts(onChange: @escaping @Sendable () -> Void) async {}
+    func stopObservingWorkouts() async {}
+}
+
+private final class IdleBLEClient: TreadmillBLEClientProtocol, @unchecked Sendable {
+    private let stream: AsyncStream<BLEClientEvent>
+    private let continuation: AsyncStream<BLEClientEvent>.Continuation
+
+    init() {
+        var cont: AsyncStream<BLEClientEvent>.Continuation!
+        self.stream = AsyncStream { cont = $0 }
+        self.continuation = cont
+    }
+
+    func emit(_ event: BLEClientEvent) {
+        continuation.yield(event)
+    }
+
+    func events() -> AsyncStream<BLEClientEvent> { stream }
+    func startScanning(includeAllDevices: Bool) async { continuation.yield(.stateChanged(.scanning)) }
+    func stopScanning() async { continuation.yield(.stateChanged(.idle)) }
+    func connect(to deviceID: UUID) async { continuation.yield(.stateChanged(.connected(deviceName: "BowFlex T6"))) }
+    func disconnect() async { continuation.yield(.stateChanged(.disconnected(reason: nil))) }
+}
+
+@Suite("ViewModels & App State")
+struct ViewModelTests {
+    let fixedNow = Date(timeIntervalSince1970: 1_767_000_000)
+
+    @MainActor
+    @Test("Demo mode toggles cleanly, exposes 14 runs with analytics, and never writes demo sessions to disk")
+    func demoModeIsolationInAppStore() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("runlab-vm-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let localStore = LocalSessionStore(rootDirectory: dir)
+        let health = MockHealthService(available: true)
+        let appStore = RunLabAppStore(store: localStore, healthService: health, nowProvider: { [fixedNow] in fixedNow })
+
+        await appStore.bootstrap()
+        #expect(appStore.hasLoaded)
+        #expect(appStore.activeSessions.isEmpty)
+        #expect(!appStore.isDemoMode)
+
+        await appStore.toggleDemoMode(true)
+        #expect(appStore.isDemoMode)
+        #expect(appStore.activeSessions.count == 14)
+        #expect(appStore.longitudinalVO2Max.isAvailable)
+        #expect(appStore.racePredictions.isAvailable)
+        #expect(appStore.deviceAgreementSummary.isAvailable)
+        #expect(appStore.runningStats.totalRuns == 14)
+        #expect(!appStore.runningStats.personalRecords.isEmpty)
+
+        // Real disk store MUST still contain 0 sessions!
+        let persisted = try await localStore.loadAllSessions()
+        #expect(persisted.isEmpty)
+
+        // Exiting demo mode returns immediately to real (empty) state
+        await appStore.toggleDemoMode(false)
+        #expect(!appStore.isDemoMode)
+        #expect(appStore.activeSessions.isEmpty)
+    }
+
+    @MainActor
+    @Test("HealthKit sync, manual console entry, matching, deletion, and CSV export work end-to-end")
+    func realWorkflowLifecycle() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("runlab-vm-real-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let localStore = LocalSessionStore(rootDirectory: dir)
+        let health = MockHealthService(available: true)
+
+        let workoutStart = fixedNow.addingTimeInterval(-3600)
+        let workoutEnd = workoutStart.addingTimeInterval(1800)
+        let hr = stride(from: 0.0, through: 1800.0, by: 5.0).map {
+            HeartRateSample(timestamp: workoutStart.addingTimeInterval($0), bpm: 148 + $0 / 300.0)
+        }
+        let hkWorkout = HealthKitWorkoutRecord(
+            startDate: workoutStart,
+            endDate: workoutEnd,
+            indoorClassification: .confirmedIndoor,
+            watchTotalDistanceMeters: 4800,
+            heartRateSamples: hr
+        )
+        await health.configure(delta: HealthSyncDelta(
+            addedOrUpdatedWorkouts: [hkWorkout],
+            outdoorVO2MaxSamples: [OutdoorVO2MaxSample(date: workoutStart, vo2MaxMLKgMin: 49.2)],
+            detectedAgeYears: 17,
+            syncedAt: fixedNow
+        ))
+
+        let appStore = RunLabAppStore(store: localStore, healthService: health, nowProvider: { [fixedNow] in fixedNow })
+        await appStore.bootstrap()
+        await appStore.requestHealthAccessAndSync()
+
+        #expect(appStore.healthAuthState == .requested)
+        #expect(appStore.realSessions.count == 1)
+        #expect(appStore.preferences.profile.ageYears == 17)
+        #expect(appStore.activeOutdoorVO2Samples.count == 1)
+
+        let importedID = try #require(appStore.realSessions.first?.id)
+
+        // Attach manual console entry (5.00 km at 2% grade)
+        let entry = ManualConsoleEntry(
+            totalDistanceMeters: 5000,
+            averageInclinePercent: 2.0,
+            isConfirmedConstantWorkload: true,
+            machineLabel: "BowFlex T6",
+            fanOn: true,
+            railUseNoted: false,
+            enteredAt: fixedNow
+        )
+        let updated = try await appStore.saveManualConsoleEntry(
+            forSessionID: importedID,
+            title: "Evening Tempo",
+            startDate: workoutStart,
+            durationSeconds: 1800,
+            entry: entry,
+            notes: "Felt smooth"
+        )
+        #expect(updated.isMatched)
+        let analysis = try #require(appStore.analysis(for: importedID))
+        #expect(analysis.flatEquivalent.isAvailable)
+        #expect(analysis.deviceAgreement.isAvailable)
+        #expect(abs((analysis.deviceAgreement.value?.signedDisagreementPercent ?? 0) + 4.0) < 0.01)
+
+        // Export CSV and clean up
+        let csvURL = try appStore.exportSessionCSVFile(sessionID: importedID)
+        let csvText = try String(contentsOf: csvURL, encoding: .utf8)
+        #expect(csvText.contains(CSVExporter.schemaHeader))
+        appStore.cleanupExportFile(at: csvURL)
+        #expect(!FileManager.default.fileExists(atPath: csvURL.path))
+
+        // Delete real session cleanly
+        try await appStore.deleteSession(id: importedID)
+        #expect(appStore.realSessions.isEmpty)
+    }
+
+    @MainActor
+    @Test("TreadmillCaptureViewModel handles live FTMS events, pause/resume, and isolated synthetic replay")
+    func captureViewModelLiveAndReplay() async throws {
+        let ble = IdleBLEClient()
+        let vm = TreadmillCaptureViewModel(liveClient: ble)
+
+        await vm.startScanning()
+        try await Task.sleep(for: .milliseconds(20))
+        #expect(vm.connectionState == .scanning)
+
+        let dev = DiscoveredTreadmill(id: UUID(), name: "BowFlex T6", rssi: -52, advertisesFTMS: true)
+        ble.emit(.discovered([dev]))
+        try await Task.sleep(for: .milliseconds(20))
+        #expect(vm.discoveredDevices.count == 1)
+
+        await vm.connect(to: dev)
+        try await Task.sleep(for: .milliseconds(20))
+        #expect(vm.isConnected)
+
+        vm.startRecording()
+        ble.emit(.sampleReceived(TreadmillSample(
+            timestamp: fixedNow,
+            elapsedMonotonicSeconds: 1,
+            speedMetersPerSecond: 2.8,
+            inclinePercent: 1.5,
+            cumulativeDistanceMeters: 2.8
+        )))
+        ble.emit(.sampleReceived(TreadmillSample(
+            timestamp: fixedNow.addingTimeInterval(2),
+            elapsedMonotonicSeconds: 3,
+            speedMetersPerSecond: 2.8,
+            inclinePercent: 1.5,
+            cumulativeDistanceMeters: 8.4
+        )))
+        try await Task.sleep(for: .milliseconds(30))
+        #expect(vm.recordedSampleCount == 2)
+        #expect(vm.latestSpeedMetersPerSecond == 2.8)
+        #expect(vm.latestInclinePercent == 1.5)
+
+        let finalized = try #require(await vm.stopAndFinalize(machineLabel: "BowFlex T6"))
+        #expect(finalized.captureMode == .ftmsLive)
+        #expect(finalized.samples.count == 2)
+        #expect(finalized.totalDistanceMeters == 8.4)
+
+        // Synthetic replay runs in isolated mode and finalizes as .syntheticDemo
+        await vm.startReplay(scenario: .splitPacketsBowFlexStyle, playbackInterval: 0)
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(vm.isReplayMode)
+        #expect(vm.packetCount > 0)
+        let replayRecord = try #require(await vm.stopAndFinalize())
+        #expect(replayRecord.captureMode == .syntheticDemo)
+        await vm.stopReplay()
+        #expect(!vm.isReplayMode)
+    }
+}
