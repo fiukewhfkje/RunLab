@@ -10,7 +10,9 @@ Ashton wants to make the important decisions and learn the biomedical engineerin
 
 ## Choose features for a useful BME portfolio project
 
-Before recommending or building a major runner-facing feature, answer three questions in plain language with Ashton.
+Design for someone who wants to run indoors and learn something useful afterward. Keep the default experience free of coaching prompts, target zones and extra ratings. Personalized training speeds and a separate effort or training load score are out of scope unless Ashton revisits them.
+
+Before proposing a major feature, check current Apple Workout, Fitness and Health capabilities for indoor runs on the target hardware. Identify the specific gap. Reuse existing data with permission where useful and skip duplicate features. Then answer three questions in plain language with Ashton.
 
 1. What does the runner learn that they cannot easily tell from the existing Watch or treadmill summary?
 2. Why does that matter in a specific running situation?
