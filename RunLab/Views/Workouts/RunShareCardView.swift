@@ -667,15 +667,6 @@ struct RunShareCardPoster: View {
                     .padding(.horizontal, 10)
                     .padding(.vertical, 5)
                     .background(RunShareCardPalette.vo2.opacity(0.14), in: Capsule())
-
-                    if vo2.isTeenExploratory {
-                        Text("Under 18")
-                            .font(.system(size: 10, weight: .semibold))
-                            .foregroundStyle(RunShareCardPalette.warning)
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 5)
-                            .background(RunShareCardPalette.warning.opacity(0.14), in: Capsule())
-                    }
                 }
             }
         }

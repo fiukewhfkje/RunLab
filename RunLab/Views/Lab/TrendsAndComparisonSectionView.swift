@@ -329,13 +329,8 @@ private struct VO2TrendCardContent: View {
     @ViewBuilder
     private var indoorSummary: some View {
         if let pooled {
-            VStack(alignment: .leading, spacing: 2) {
-                LabReadout("Indoor", value: String(format: "%.1f", pooled.vo2MaxMLKgMin))
-                    .foregroundStyle(RunLabTheme.vo2)
-                if pooled.isTeenExploratory {
-                    Text("Under 18 est.").font(.caption2).foregroundStyle(.secondary)
-                }
-            }
+            LabReadout("Indoor", value: String(format: "%.1f", pooled.vo2MaxMLKgMin))
+                .foregroundStyle(RunLabTheme.vo2)
         } else if let latest = indoor.last {
             let date = latest.date.formatted(.dateTime.month(.abbreviated).day())
             LabReadout("Indoor · \(date)", value: String(format: "%.1f", latest.value))
@@ -415,6 +410,7 @@ private struct VO2HistoryChart: View {
     let range: TrendHistoryRange
     @Binding var selectedPointID: UUID?
     let activePoint: TrendPoint?
+    @State private var rawSelectedDate: Date?
 
     private var yDomain: ClosedRange<Double> {
         let values = points.map(\.value)
@@ -544,17 +540,6 @@ private struct VO2HistoryChart: View {
             }
         }
         .trendAxes()
-        .chartGesture { proxy in
-            LongPressGesture(minimumDuration: 0.20)
-                .sequenced(before: DragGesture(minimumDistance: 0))
-                .onChanged { value in
-                    guard case let .second(true, drag?) = value else { return }
-                    selectNearestDot(at: drag.location.x, proxy: proxy, toggleSame: false)
-                }
-                .exclusively(before: SpatialTapGesture().onEnded { tap in
-                    selectNearestDot(at: tap.location.x, proxy: proxy, toggleSame: true)
-                })
-        }
         .sensoryFeedback(.selection, trigger: selectedPointID) { _, new in new != nil }
         .accessibilityLabel("VO₂ Max history, \(points.count) readings")
 
@@ -564,16 +549,45 @@ private struct VO2HistoryChart: View {
                 .chartScrollableAxes(.horizontal)
                 .chartXVisibleDomain(length: window)
                 .chartScrollPosition(initialX: initialScrollDate)
+                .chartXSelection(value: $rawSelectedDate)
+                .onChange(of: rawSelectedDate) { _, newDate in
+                    guard let newDate else { return }
+                    selectNearestDot(for: newDate, toggleSame: false)
+                }
+                .chartGesture { proxy in
+                    SpatialTapGesture().onEnded { tap in
+                        selectNearestDot(at: tap.location.x, proxy: proxy, toggleSame: true)
+                    }
+                }
                 .id(range)
         } else {
             baseChart
                 .chartXScale(domain: xDomain, range: .plotDimension(startPadding: 10, endPadding: 10))
+                .chartGesture { proxy in
+                    SpatialTapGesture()
+                        .onEnded { tap in
+                            selectNearestDot(at: tap.location.x, proxy: proxy, toggleSame: true)
+                        }
+                        .exclusively(
+                            before: LongPressGesture(minimumDuration: 0.20)
+                                .sequenced(before: DragGesture(minimumDistance: 0))
+                                .onChanged { value in
+                                    guard case let .second(true, drag?) = value else { return }
+                                    selectNearestDot(at: drag.location.x, proxy: proxy, toggleSame: false)
+                                }
+                        )
+                }
                 .id(range)
         }
     }
 
     private func selectNearestDot(at x: CGFloat, proxy: ChartProxy, toggleSame: Bool) {
-        guard !points.isEmpty, let date = proxy.value(atX: x, as: Date.self) else { return }
+        guard let date = proxy.value(atX: x, as: Date.self) else { return }
+        selectNearestDot(for: date, toggleSame: toggleSame)
+    }
+
+    private func selectNearestDot(for date: Date, toggleSame: Bool) {
+        guard !points.isEmpty else { return }
         var low = 0
         var high = points.count - 1
         while low < high {
@@ -609,6 +623,7 @@ private struct TrendBarChart: View {
     let bars: [Bar]
     let unit: String
     @Binding var selectedID: String?
+    @State private var rawSelectedSlot: Double?
 
     private var domain: ClosedRange<Double> {
         let high = max(0, bars.map(\.value).max() ?? 0)
@@ -684,17 +699,6 @@ private struct TrendBarChart: View {
             }
         }
         .trendAxes()
-        .chartGesture { proxy in
-            LongPressGesture(minimumDuration: 0.20)
-                .sequenced(before: DragGesture(minimumDistance: 0))
-                .onChanged { value in
-                    guard case let .second(true, drag?) = value else { return }
-                    selectBar(at: drag.location.x, proxy: proxy, toggleSame: false)
-                }
-                .exclusively(before: SpatialTapGesture().onEnded { tap in
-                    selectBar(at: tap.location.x, proxy: proxy, toggleSame: true)
-                })
-        }
         .sensoryFeedback(.selection, trigger: selectedID)
         .accessibilityLabel("Weekly totals, \(bars.count) weeks")
 
@@ -703,13 +707,41 @@ private struct TrendBarChart: View {
                 .chartScrollableAxes(.horizontal)
                 .chartXVisibleDomain(length: visibleCount)
                 .chartScrollPosition(initialX: max(-0.5, lastSlot + 0.5 - visibleCount))
+                .chartXSelection(value: $rawSelectedSlot)
+                .onChange(of: rawSelectedSlot) { _, newSlot in
+                    guard let newSlot else { return }
+                    selectBar(atSlot: newSlot, toggleSame: false)
+                }
+                .chartGesture { proxy in
+                    SpatialTapGesture().onEnded { tap in
+                        selectBar(at: tap.location.x, proxy: proxy, toggleSame: true)
+                    }
+                }
         } else {
             chart
+                .chartGesture { proxy in
+                    SpatialTapGesture()
+                        .onEnded { tap in
+                            selectBar(at: tap.location.x, proxy: proxy, toggleSame: true)
+                        }
+                        .exclusively(
+                            before: LongPressGesture(minimumDuration: 0.20)
+                                .sequenced(before: DragGesture(minimumDistance: 0))
+                                .onChanged { value in
+                                    guard case let .second(true, drag?) = value else { return }
+                                    selectBar(at: drag.location.x, proxy: proxy, toggleSame: false)
+                                }
+                        )
+                }
         }
     }
 
     private func selectBar(at x: CGFloat, proxy: ChartProxy, toggleSame: Bool) {
         guard let xVal = proxy.value(atX: x, as: Double.self) else { return }
+        selectBar(atSlot: xVal, toggleSame: toggleSame)
+    }
+
+    private func selectBar(atSlot xVal: Double, toggleSame: Bool) {
         let idx = Int(xVal.rounded()) - startOffset
         guard bars.indices.contains(idx), abs(Double(idx + startOffset) - xVal) <= (toggleSame ? 0.55 : 0.75) else {
             if toggleSame { selectedID = nil }
@@ -718,7 +750,7 @@ private struct TrendBarChart: View {
         let tappedID = bars[idx].id
         if toggleSame && selectedID == tappedID {
             selectedID = nil
-        } else {
+        } else if selectedID != tappedID {
             selectedID = tappedID
         }
     }

@@ -429,15 +429,13 @@ struct WorkoutDetailView: View {
         let vo2Result = appStore.effectiveVO2Max(for: run.id)
         switch vo2Result {
         case .available(let v, _, _, _, _):
-            let teen = v.isTeenExploratory || (appStore.activeProfile.ageYears ?? 18) < 18
-            let subtitle: String? = teen ? "Under 18" : nil
             rows.append(
                 MetricRow(
                     id: "vo2max",
                     title: "VO₂ Max",
                     value: number(v.vo2MaxMLKgMin),
                     unit: nil,
-                    subtitle: subtitle,
+                    subtitle: nil,
                     accent: RunLabTheme.vo2
                 )
             )

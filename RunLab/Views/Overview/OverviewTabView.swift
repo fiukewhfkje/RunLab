@@ -426,10 +426,9 @@ struct OverviewTabView: View {
             let range = String(format: "%.0f–%.0f", estimate.lowerBoundMLKgMin, estimate.upperBoundMLKgMin)
             let subtitle: String = {
                 if let outdoor {
-                    let outdoorText = "Outdoor \(String(format: "%.1f", outdoor.vo2MaxMLKgMin))"
-                    return estimate.isTeenExploratory ? "\(outdoorText) · <18" : outdoorText
+                    return "Outdoor \(String(format: "%.1f", outdoor.vo2MaxMLKgMin))"
                 }
-                return estimate.isTeenExploratory ? "Under 18" : range
+                return range
             }()
             let accessibilityParts: [String] = {
                 var parts = ["Indoor VO2 Max \(valueText)"]
@@ -437,9 +436,6 @@ struct OverviewTabView: View {
                     parts.append("Outdoor \(String(format: "%.1f", outdoor.vo2MaxMLKgMin))")
                 } else {
                     parts.append("Range \(range)")
-                }
-                if estimate.isTeenExploratory {
-                    parts.append("Under 18")
                 }
                 return parts
             }()
