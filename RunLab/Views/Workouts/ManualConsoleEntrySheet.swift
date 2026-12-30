@@ -146,7 +146,7 @@ struct ManualConsoleEntrySheet: View {
     }
 
     private var entry: ManualConsoleEntry? {
-        guard let duration, let meters = distanceMeters, parsedIncline.valid else { return nil }
+        guard duration != nil, let meters = distanceMeters, parsedIncline.valid else { return nil }
         let label = appStore.activeProfile.preferredTreadmillLabel
         return ManualConsoleEntry(
             totalDistanceMeters: meters,

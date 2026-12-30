@@ -90,18 +90,34 @@ public struct AppPreferences: Codable, Sendable, Equatable, Hashable {
     public var units: UnitPreference
     public var appearance: AppearancePreference
     public var isDemoModeEnabled: Bool
+    public var syncIndoorVO2ToHealth: Bool
     public var profile: UserPhysiologyProfile
 
     public init(
         units: UnitPreference = .imperial,
         appearance: AppearancePreference = .dark,
         isDemoModeEnabled: Bool = false,
+        syncIndoorVO2ToHealth: Bool = true,
         profile: UserPhysiologyProfile = UserPhysiologyProfile()
     ) {
         self.units = units
         self.appearance = appearance
         self.isDemoModeEnabled = isDemoModeEnabled
+        self.syncIndoorVO2ToHealth = syncIndoorVO2ToHealth
         self.profile = profile
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case units, appearance, isDemoModeEnabled, syncIndoorVO2ToHealth, profile
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        units = try c.decodeIfPresent(UnitPreference.self, forKey: .units) ?? .imperial
+        appearance = try c.decodeIfPresent(AppearancePreference.self, forKey: .appearance) ?? .dark
+        isDemoModeEnabled = try c.decodeIfPresent(Bool.self, forKey: .isDemoModeEnabled) ?? false
+        syncIndoorVO2ToHealth = try c.decodeIfPresent(Bool.self, forKey: .syncIndoorVO2ToHealth) ?? true
+        profile = try c.decodeIfPresent(UserPhysiologyProfile.self, forKey: .profile) ?? UserPhysiologyProfile()
     }
 }
 

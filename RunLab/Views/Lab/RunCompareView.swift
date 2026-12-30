@@ -79,7 +79,8 @@ struct RunCompareView: View {
                                 analysisB: payload.analysisB
                             )
 
-                            comparisonRowsCard(payload.result.rows.filter { $0.id != "efficiency" })
+                            let hiddenIDs: Set<String> = ["efficiency", "cardiac_drift", "device_disagreement"]
+                            comparisonRowsCard(payload.result.rows.filter { !hiddenIDs.contains($0.id) })
                         } else {
                             loadingCard
                         }

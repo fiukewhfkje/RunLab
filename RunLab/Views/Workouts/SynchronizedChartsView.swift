@@ -158,20 +158,16 @@ struct SynchronizedChartsView: View {
     private let heart: TelemetryTrack
     private let speed: TelemetryTrack
     private let grade: TelemetryTrack
-    private let oxygen: TelemetryTrack
     private let gaps: [ClosedRange<Double>]
     private let end: Double
 
     private let averageHR: Double?
     private let averageSpeedMPS: Double?
     private let averageIncline: Double?
-    private let averageVO2: Double?
 
     @State private var scrubbedSecond: Double?
     @State private var isPinnedByTap = false
-    @State private var showOxygen = false
     @Environment(\.dynamicTypeSize) private var typeSize
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     init(trace: [SynchronizedTracePoint], intervals: [DetectedInterval], units: UnitPreference) {
         self.trace = trace
@@ -182,7 +178,6 @@ struct SynchronizedChartsView: View {
             point.speedMetersPerSecond.map { RunLabFormatting.speedValue(metersPerSecond: $0, units: units) }
         }
         grade = TelemetryTrack(trace, smooth: false) { $0.inclinePercent }
-        oxygen = TelemetryTrack(trace, smooth: true) { $0.estimatedVO2MLKgMin }
         let maximum = max(1, trace.last?.elapsedSeconds ?? 0)
         end = maximum
 
@@ -191,7 +186,6 @@ struct SynchronizedChartsView: View {
         var hrSum = 0.0, hrCount = 0
         var spdSum = 0.0, spdCount = 0
         var incSum = 0.0, incCount = 0
-        var vo2Sum = 0.0, vo2Count = 0
 
         for point in trace {
             if point.isGap {
@@ -210,9 +204,6 @@ struct SynchronizedChartsView: View {
                 if let inc = point.inclinePercent, inc.isFinite {
                     incSum += inc; incCount += 1
                 }
-                if let vo2 = point.estimatedVO2MLKgMin, vo2.isFinite {
-                    vo2Sum += vo2; vo2Count += 1
-                }
             }
         }
         if let start { bands.append(start...maximum) }
@@ -221,7 +212,6 @@ struct SynchronizedChartsView: View {
         averageHR = hrCount > 0 ? hrSum / Double(hrCount) : nil
         averageSpeedMPS = spdCount > 0 ? spdSum / Double(spdCount) : nil
         averageIncline = incCount > 0 ? incSum / Double(incCount) : nil
-        averageVO2 = vo2Count > 0 ? vo2Sum / Double(vo2Count) : nil
     }
 
     private var selected: SynchronizedTracePoint? {
@@ -288,7 +278,6 @@ struct SynchronizedChartsView: View {
 
     var body: some View {
         let bottomTrackID: String? = {
-            if showOxygen && oxygen.range != nil { return "oxygen" }
             if grade.range != nil { return "grade" }
             if speed.range != nil { return "speed" }
             if heart.range != nil { return "heart" }
@@ -353,77 +342,12 @@ struct SynchronizedChartsView: View {
                     }
                 )
             }
-            if oxygen.range != nil {
-                vo2Section(showTimeAxis: bottomTrackID == "oxygen")
-            }
         }
         .monospacedDigit()
         .padding(RunLabSpacing.lg)
         .runLabSurface()
         .sensoryFeedback(.selection, trigger: scrubbedSecond.map { Int($0.rounded()) }) { _, new in
             new != nil
-        }
-    }
-
-    private func vo2Section(showTimeAxis: Bool) -> some View {
-        VStack(alignment: .leading, spacing: RunLabSpacing.xs) {
-            Button {
-                if reduceMotion {
-                    showOxygen.toggle()
-                } else {
-                    withAnimation(.snappy(duration: 0.24)) {
-                        showOxygen.toggle()
-                    }
-                }
-            } label: {
-                HStack(spacing: 8) {
-                    Circle()
-                        .fill(RunLabTheme.vo2)
-                        .frame(width: 8, height: 8)
-                        .accessibilityHidden(true)
-                    Text("VO₂ Demand")
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(.primary)
-                    if let range = oxygen.range {
-                        Text("\(range.lowerBound.formatted(.number.precision(.fractionLength(0...1))))–\(range.upperBound.formatted(.number.precision(.fractionLength(0...1)))) mL/kg/min")
-                            .font(.caption.weight(.medium))
-                            .fontDesign(.rounded)
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
-                    }
-                    Spacer(minLength: RunLabSpacing.xs)
-                    Image(systemName: "chevron.right")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(.secondary)
-                        .rotationEffect(.degrees(showOxygen ? 90 : 0))
-                        .accessibilityHidden(true)
-                }
-                .frame(minHeight: 40)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityHint(showOxygen ? "Hides VO₂ demand chart." : "Shows VO₂ demand chart.")
-
-            if showOxygen {
-                plot(
-                    oxygen,
-                    title: "VO₂ Demand",
-                    unit: "mL/kg/min",
-                    color: RunLabTheme.vo2,
-                    height: 100,
-                    minimumSpan: 10,
-                    floorAtZero: false,
-                    interpolation: .catmullRom,
-                    work: false,
-                    showTimeAxis: showTimeAxis,
-                    selectedValue: { point in
-                        guard !point.isGap, point.estimatedVO2MLKgMin != nil else { return nil }
-                        return oxygen.nearestValue(to: point.elapsedSeconds) ?? point.estimatedVO2MLKgMin
-                    }
-                )
-                .padding(.top, 2)
-                .transition(.opacity)
-            }
         }
     }
 
@@ -439,7 +363,6 @@ struct SynchronizedChartsView: View {
         }()
         let speedValueMPS = isScrubbing ? point?.speedMetersPerSecond : averageSpeedMPS
         let inclineValue = isScrubbing ? point?.inclinePercent : averageIncline
-        let vo2Value = isScrubbing ? point?.estimatedVO2MLKgMin : averageVO2
 
         return VStack(alignment: .leading, spacing: RunLabSpacing.xs) {
             if let point {
@@ -480,7 +403,6 @@ struct SynchronizedChartsView: View {
             let visibleCount = (heart.range != nil ? 1 : 0)
                 + (speed.range != nil ? 1 : 0)
                 + (grade.range != nil ? 1 : 0)
-                + (oxygen.range != nil ? 1 : 0)
             let columns = Array(
                 repeating: GridItem(.flexible(), spacing: RunLabSpacing.sm, alignment: .leading),
                 count: max(1, typeSize.isAccessibilitySize ? min(2, visibleCount) : visibleCount)
@@ -494,9 +416,6 @@ struct SynchronizedChartsView: View {
                 }
                 if grade.range != nil {
                     numericReading("Grade", inclineValue, "%", RunLabTheme.incline, "Grade", decimals: 1)
-                }
-                if oxygen.range != nil {
-                    numericReading(isScrubbing ? "VO₂" : "Avg VO₂", vo2Value, "", RunLabTheme.vo2, "VO₂ demand", decimals: 1)
                 }
             }
             .accessibilityElement(children: .combine)

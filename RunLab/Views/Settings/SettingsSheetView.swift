@@ -42,6 +42,15 @@ struct SettingsSheetView: View {
         )
     }
 
+    private var syncVO2Binding: Binding<Bool> {
+        Binding(
+            get: { appStore.preferences.syncIndoorVO2ToHealth },
+            set: { newValue in
+                Task { await appStore.updateSyncIndoorVO2ToHealth(newValue) }
+            }
+        )
+    }
+
     private func value(_ field: Field) -> String {
         if let edit = edits[field] { return edit }
         let profile = appStore.preferences.profile
@@ -308,6 +317,8 @@ struct SettingsSheetView: View {
             }
 
             if healthAvailable {
+                Toggle("Sync Indoor VO₂ to Health", isOn: syncVO2Binding)
+
                 Button {
                     Task { await appStore.syncHealthKit(forceFullRefresh: false) }
                 } label: {

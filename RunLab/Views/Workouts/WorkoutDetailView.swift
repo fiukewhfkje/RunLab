@@ -267,30 +267,6 @@ struct WorkoutDetailView: View {
 
             heroStatStrip(run: run, analysis: analysis, avgSpeed: avgSpeed, includeTime: primaryDistance != nil)
 
-            if let watch = run.healthKitWorkout?.watchTotalDistanceMeters,
-               let belt = run.treadmillSession,
-               let meters = belt.manualEntry?.totalDistanceMeters ?? belt.totalDistanceMeters ??
-                belt.samples.last(where: { $0.cumulativeDistanceMeters != nil })?.cumulativeDistanceMeters {
-                Divider()
-
-                VStack(alignment: .leading, spacing: RunLabSpacing.xs) {
-                    let layout = typeSize.isAccessibilitySize
-                        ? AnyLayout(VStackLayout(alignment: .leading, spacing: RunLabSpacing.xs))
-                        : AnyLayout(HStackLayout(spacing: RunLabSpacing.md))
-                    layout {
-                        comparison("Watch", watch)
-                        comparison("Belt", meters)
-                    }
-                    if case let .available(v, _, _, _, _) = analysis?.deviceAgreement {
-                        Text("Watch \(signed(v.signedDisagreementPercent)) vs Belt")
-                            .font(.caption.weight(.semibold))
-                            .fontDesign(.rounded)
-                            .foregroundStyle(abs(v.signedDisagreementPercent) <= 3 ? RunLabTheme.positiveDelta : RunLabTheme.warning)
-                            .accessibilityLabel("Watch is \(signed(v.signedDisagreementPercent)) compared to belt")
-                    }
-                }
-            }
-
             if canMatch {
                 Button {
                     matching = true
@@ -391,17 +367,6 @@ struct WorkoutDetailView: View {
                 .foregroundStyle(tint)
                 .lineLimit(1)
                 .minimumScaleFactor(0.75)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .accessibilityElement(children: .combine)
-    }
-
-    private func comparison(_ title: String, _ meters: Double) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(title).font(.caption).foregroundStyle(.secondary)
-            Text(distance(meters))
-                .font(.subheadline.weight(.semibold))
-                .fontDesign(.rounded)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .combine)
@@ -518,19 +483,6 @@ struct WorkoutDetailView: View {
                     value: number(peak, 0),
                     unit: "bpm",
                     subtitle: nil,
-                    accent: RunLabTheme.heartRate
-                )
-            )
-        }
-
-        if case let .available(v, _, _, _, _) = analysis.cardiacDrift {
-            rows.append(
-                MetricRow(
-                    id: "drift",
-                    title: "Cardiac Drift",
-                    value: signed(v.driftPercent),
-                    unit: nil,
-                    subtitle: "\(number(v.earlyHalfMeanHRBPM, 0)) → \(number(v.lateHalfMeanHRBPM, 0)) bpm",
                     accent: RunLabTheme.heartRate
                 )
             )
@@ -795,9 +747,6 @@ struct WorkoutDetailView: View {
 
     private func number(_ n: Double, _ digits: Int = 1) -> String {
         n.formatted(.number.precision(.fractionLength(digits)))
-    }
-    private func signed(_ n: Double) -> String {
-        n.formatted(.number.sign(strategy: .always()).precision(.fractionLength(1))) + "%"
     }
     private func bpm(_ n: Double?) -> String { n.map { "\(number($0, 0))" } ?? "—" }
     private func hrrValue(_ n: Double?) -> String { n.map { number($0, 0) } ?? "—" }

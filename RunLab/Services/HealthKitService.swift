@@ -3,11 +3,12 @@ import Foundation
 import HealthKit
 import RunLabCore
 
-/// Strictly read-only Apple HealthKit client for RunLab.
-/// Requests zero write permissions (`toShare: nil`) and never logs health values.
+/// Apple HealthKit client for RunLab.
+/// Reads indoor running workouts/telemetry and optionally saves indoor VO₂ max estimates to Cardio Fitness.
 public actor HealthKitService: HealthKitServiceProtocol {
     private let healthStore: HKHealthStore
     private var observerQuery: HKObserverQuery?
+    private static let syncedVO2DefaultsKey = "runlab.syncedIndoorVO2MapV1"
 
     public init(healthStore: HKHealthStore = HKHealthStore()) {
         self.healthStore = healthStore
@@ -15,6 +16,10 @@ public actor HealthKitService: HealthKitServiceProtocol {
 
     public nonisolated var isHealthDataAvailable: Bool {
         HKHealthStore.isHealthDataAvailable()
+    }
+
+    private static var shareObjectTypes: Set<HKSampleType> {
+        [HKQuantityType(.vo2Max)]
     }
 
     private static var readObjectTypes: Set<HKObjectType> {
@@ -45,7 +50,7 @@ public actor HealthKitService: HealthKitServiceProtocol {
     public func authorizationPromptStatus() async -> AuthorizationPromptStatus {
         guard isHealthDataAvailable else { return .unavailable }
         do {
-            switch try await healthStore.statusForAuthorizationRequest(toShare: [], read: Self.readObjectTypes) {
+            switch try await healthStore.statusForAuthorizationRequest(toShare: Self.shareObjectTypes, read: Self.readObjectTypes) {
             case .shouldRequest: return .shouldRequest
             case .unnecessary: return .alreadyRequested
             default: return .unknown
@@ -62,7 +67,7 @@ public actor HealthKitService: HealthKitServiceProtocol {
 
         do {
             try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, any Error>) in
-                healthStore.requestAuthorization(toShare: nil, read: Self.readObjectTypes) { _, error in
+                healthStore.requestAuthorization(toShare: Self.shareObjectTypes, read: Self.readObjectTypes) { _, error in
                     if let error {
                         continuation.resume(throwing: error)
                     } else {
@@ -184,7 +189,11 @@ public actor HealthKitService: HealthKitServiceProtocol {
             sortDescriptors: [sortDescriptor]
         )
 
+        let ownBundleID = Bundle.main.bundleIdentifier
         return rawSamples.compactMap { sample in
+            if let ownBundleID, sample.sourceRevision.source.bundleIdentifier == ownBundleID {
+                return nil
+            }
             let value = sample.quantity.doubleValue(for: vo2Unit)
             guard value.isFinite, value > 0 else { return nil }
             return OutdoorVO2MaxSample(
@@ -193,6 +202,63 @@ public actor HealthKitService: HealthKitServiceProtocol {
                 vo2MaxMLKgMin: value,
                 sourceName: sample.sourceRevision.source.name
             )
+        }
+    }
+
+    public func saveIndoorVO2MaxSamples(_ samples: [IndoorVO2HealthSample]) async {
+        guard isHealthDataAvailable, !samples.isEmpty else { return }
+        let vo2Type = HKQuantityType(.vo2Max)
+        guard healthStore.authorizationStatus(for: vo2Type) == .sharingAuthorized else { return }
+
+        let vo2Unit = HKUnit.literUnit(with: .milli)
+            .unitDivided(by: HKUnit.gramUnit(with: .kilo).unitMultiplied(by: .minute()))
+        var syncedMap = UserDefaults.standard.dictionary(forKey: Self.syncedVO2DefaultsKey) as? [String: Double] ?? [:]
+        let version = Int(Date().timeIntervalSince1970)
+        var toSave: [HKQuantitySample] = []
+        var pendingUpdates: [(key: String, value: Double)] = []
+
+        for item in samples {
+            guard item.vo2MaxMLKgMin.isFinite, (20...90).contains(item.vo2MaxMLKgMin) else { continue }
+            let rounded = (item.vo2MaxMLKgMin * 10).rounded() / 10
+            let key = item.sessionID.uuidString
+            if let existing = syncedMap[key], abs(existing - rounded) < 0.05 {
+                continue
+            }
+            let quantity = HKQuantity(unit: vo2Unit, doubleValue: rounded)
+            let metadata: [String: Any] = [
+                HKMetadataKeySyncIdentifier: "com.ashtonchang.RunLab.vo2max.\(key)",
+                HKMetadataKeySyncVersion: NSNumber(value: version)
+            ]
+            let sample = HKQuantitySample(
+                type: vo2Type,
+                quantity: quantity,
+                start: item.startDate,
+                end: max(item.startDate, item.endDate),
+                metadata: metadata
+            )
+            toSave.append(sample)
+            pendingUpdates.append((key, rounded))
+        }
+
+        guard !toSave.isEmpty else { return }
+        do {
+            try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, any Error>) in
+                healthStore.save(toSave) { success, error in
+                    if let error {
+                        continuation.resume(throwing: error)
+                    } else if success {
+                        continuation.resume()
+                    } else {
+                        continuation.resume(throwing: NSError(domain: "RunLab.HealthKit", code: -1))
+                    }
+                }
+            }
+            for entry in pendingUpdates {
+                syncedMap[entry.key] = entry.value
+            }
+            UserDefaults.standard.set(syncedMap, forKey: Self.syncedVO2DefaultsKey)
+        } catch {
+            return
         }
     }
 

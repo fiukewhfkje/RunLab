@@ -35,14 +35,33 @@ public struct HealthSyncDelta: Sendable, Equatable {
     }
 }
 
+public struct IndoorVO2HealthSample: Sendable, Equatable {
+    public let sessionID: UUID
+    public let startDate: Date
+    public let endDate: Date
+    public let vo2MaxMLKgMin: Double
+
+    public init(sessionID: UUID, startDate: Date, endDate: Date, vo2MaxMLKgMin: Double) {
+        self.sessionID = sessionID
+        self.startDate = startDate
+        self.endDate = max(startDate, endDate)
+        self.vo2MaxMLKgMin = vo2MaxMLKgMin
+    }
+}
+
 public protocol HealthKitServiceProtocol: Sendable {
     var isHealthDataAvailable: Bool { get }
     func requestReadAuthorization() async throws -> HealthAuthorizationState
     func fetchWorkoutDelta(anchorData: Data?) async throws -> HealthSyncDelta
     func refreshSamples(forWorkoutIDs workoutIDs: [UUID]) async throws -> [HealthKitWorkoutRecord]
     func fetchOutdoorVO2Max(limit: Int) async throws -> [OutdoorVO2MaxSample]
+    func saveIndoorVO2MaxSamples(_ samples: [IndoorVO2HealthSample]) async
     func startObservingWorkouts(onChange: @escaping @Sendable () -> Void) async
     func stopObservingWorkouts() async
+}
+
+public extension HealthKitServiceProtocol {
+    func saveIndoorVO2MaxSamples(_ samples: [IndoorVO2HealthSample]) async {}
 }
 
 public enum BLEConnectionState: Sendable, Equatable {

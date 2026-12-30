@@ -19,7 +19,6 @@
 		546D5360FE90BFCC40BE3376 /* SessionMatchSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = BDF189C6E3C88E049A529341 /* SessionMatchSheet.swift */; };
 		5726C50934C7F431113FEB2E /* SettingsSheetView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 06B352FCB89AE3A17C5C9F41 /* SettingsSheetView.swift */; };
 		62013FBCD4E3B96E2960A8F5 /* BLEProbeSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1B1271EC98BE968C7B462496 /* BLEProbeSheet.swift */; };
-		78FF0C2989E020BF99DAAF78 /* DeviceAgreementSectionView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9E99CEAE1B9CABF7B34F9210 /* DeviceAgreementSectionView.swift */; };
 		916D0E7085E5A07876B12619 /* CaptureTabView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B52E9DB66494031F849B95E3 /* CaptureTabView.swift */; };
 		98FCA0235362F24D07AB4137 /* PersonalRecordsSectionView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 136660080E7295ACD4E2C06D /* PersonalRecordsSectionView.swift */; };
 		9A38255E31E73FF60CC692EF /* StateBannerViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3CB074B2DA202CC1B3A6BBD1 /* StateBannerViews.swift */; };
@@ -58,7 +57,6 @@
 		73668D0627A4DCEB086CB4CF /* TrendsAndComparisonSectionView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TrendsAndComparisonSectionView.swift; sourceTree = "<group>"; };
 		81D50043C754F90E98B8CEA8 /* RootTabView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RootTabView.swift; sourceTree = "<group>"; };
 		8523830002C45A8313CE9CB5 /* SynchronizedChartsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SynchronizedChartsView.swift; sourceTree = "<group>"; };
-		9E99CEAE1B9CABF7B34F9210 /* DeviceAgreementSectionView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeviceAgreementSectionView.swift; sourceTree = "<group>"; };
 		9FD10221535483379459401B /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		AB62B1B2BBE1CD732994330B /* OnboardingSheetView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OnboardingSheetView.swift; sourceTree = "<group>"; };
 		AFF9C70F720AD72B00C89E04 /* WorkoutDetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkoutDetailView.swift; sourceTree = "<group>"; };
@@ -182,7 +180,6 @@
 		D55CD2CC97850F385919946C /* Lab */ = {
 			isa = PBXGroup;
 			children = (
-				9E99CEAE1B9CABF7B34F9210 /* DeviceAgreementSectionView.swift */,
 				3B8B632DD7F0D957737B4FA6 /* LabTabView.swift */,
 				136660080E7295ACD4E2C06D /* PersonalRecordsSectionView.swift */,
 				378DB3D685E4A4B06C96F1CD /* RunCompareView.swift */,
@@ -296,7 +293,6 @@
 			files = (
 				62013FBCD4E3B96E2960A8F5 /* BLEProbeSheet.swift in Sources */,
 				916D0E7085E5A07876B12619 /* CaptureTabView.swift in Sources */,
-				78FF0C2989E020BF99DAAF78 /* DeviceAgreementSectionView.swift in Sources */,
 				BCA3DC1942C04EABB6519FA1 /* FTMSTreadmillManager.swift in Sources */,
 				A77A381E8D3132F4FF3996C1 /* FlatEquivalentDeltaBanner.swift in Sources */,
 				2477035C2CCC542BF91F98C3 /* HealthKitService.swift in Sources */,
@@ -336,7 +332,8 @@
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_CFBundleDisplayName = RunLab;
 				INFOPLIST_KEY_NSBluetoothAlwaysUsageDescription = "RunLab connects read-only to FTMS Bluetooth treadmills to record speed, incline, and distance during your indoor run. RunLab never sends commands to control your treadmill.";
-				INFOPLIST_KEY_NSHealthShareUsageDescription = "RunLab reads your indoor running workouts, heart rate, distance, steps, and outdoor cardio fitness locally on your iPhone to compare Watch and treadmill telemetry. RunLab never writes to Apple Health or uploads your data.";
+				INFOPLIST_KEY_NSHealthShareUsageDescription = "RunLab reads your indoor running workouts, heart rate, distance, steps, and cardio fitness locally on your iPhone.";
+				INFOPLIST_KEY_NSHealthUpdateUsageDescription = "RunLab saves your indoor running VO2 max estimates to Apple Health Cardio Fitness when enabled.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations = UIInterfaceOrientationPortrait;
@@ -480,7 +477,8 @@
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_CFBundleDisplayName = RunLab;
 				INFOPLIST_KEY_NSBluetoothAlwaysUsageDescription = "RunLab connects read-only to FTMS Bluetooth treadmills to record speed, incline, and distance during your indoor run. RunLab never sends commands to control your treadmill.";
-				INFOPLIST_KEY_NSHealthShareUsageDescription = "RunLab reads your indoor running workouts, heart rate, distance, steps, and outdoor cardio fitness locally on your iPhone to compare Watch and treadmill telemetry. RunLab never writes to Apple Health or uploads your data.";
+				INFOPLIST_KEY_NSHealthShareUsageDescription = "RunLab reads your indoor running workouts, heart rate, distance, steps, and cardio fitness locally on your iPhone.";
+				INFOPLIST_KEY_NSHealthUpdateUsageDescription = "RunLab saves your indoor running VO2 max estimates to Apple Health Cardio Fitness when enabled.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations = UIInterfaceOrientationPortrait;

@@ -297,6 +297,15 @@ public final class RunLabAppStore {
         try? await store.savePreferences(preferences)
     }
 
+    public func updateSyncIndoorVO2ToHealth(_ enabled: Bool) async {
+        preferences.syncIndoorVO2ToHealth = enabled
+        try? await store.savePreferences(preferences)
+        if enabled {
+            _ = try? await healthService.requestReadAuthorization()
+            await exportIndoorVO2ToHealthIfEnabled()
+        }
+    }
+
     public func updateProfile(_ profile: UserPhysiologyProfile) async {
         preferences.profile = profile
         try? await store.savePreferences(preferences)
@@ -590,6 +599,30 @@ public final class RunLabAppStore {
         racePredictions = result.predictions
         deviceAgreementSummary = result.agreement
         runningStats = result.stats
+        if !demo {
+            await exportIndoorVO2ToHealthIfEnabled()
+        }
+    }
+
+    private func exportIndoorVO2ToHealthIfEnabled() async {
+        guard !isDemoMode, preferences.syncIndoorVO2ToHealth else { return }
+        let profile = preferences.profile
+        let samples: [IndoorVO2HealthSample] = realSessions.compactMap { session in
+            guard !session.isDemo else { return nil }
+            let estimate = analysisBySessionID[session.id]?.vo2Max.value
+                ?? VO2MaxEstimator.estimateSingleRun(session: session, profile: profile).value
+            guard let estimate, estimate.vo2MaxMLKgMin.isFinite, (20...90).contains(estimate.vo2MaxMLKgMin) else {
+                return nil
+            }
+            return IndoorVO2HealthSample(
+                sessionID: session.id,
+                startDate: session.startDate,
+                endDate: session.endDate,
+                vo2MaxMLKgMin: estimate.vo2MaxMLKgMin
+            )
+        }
+        guard !samples.isEmpty else { return }
+        await healthService.saveIndoorVO2MaxSamples(samples)
     }
 
     private static func exportDateStamp(_ date: Date) -> String {

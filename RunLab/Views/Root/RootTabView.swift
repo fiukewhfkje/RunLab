@@ -18,7 +18,7 @@ struct RootTabView: View {
 
     @State private var launchStage: LaunchStage = .loading
     @State private var selectedTab: RootTab = .overview
-    @State private var labSection: LabSection = .records
+    @State private var labSection: LabSection = .trends
     @State private var selectedWorkoutID: UUID?
     @State private var showingSettings: Bool = false
     @State private var previewAfterSettings = false

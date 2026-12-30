@@ -2,17 +2,15 @@ import RunLabCore
 import SwiftUI
 
 enum LabSection: String, CaseIterable, Identifiable {
-    case records = "PRs"
     case trends = "Trends"
-    case agreement = "Watch vs Belt"
+    case records = "PRs"
 
     var id: String { rawValue }
 
     var accessibilityName: String {
         switch self {
-        case .records: "Personal Records"
         case .trends: "Trends"
-        case .agreement: "Watch vs Belt"
+        case .records: "Personal Records"
         }
     }
 }
@@ -81,8 +79,6 @@ struct LabTabView: View {
     @ViewBuilder
     private var sectionContent: some View {
         switch selectedSection {
-        case .records:
-            PersonalRecordsSectionView(appStore: appStore, onSelectSession: onSelectSession)
         case .trends:
             if appStore.activeSessions.isEmpty && appStore.activeOutdoorVO2Samples.isEmpty {
                 ContentUnavailableView(
@@ -96,8 +92,8 @@ struct LabTabView: View {
                     onSelectSession: onSelectSession
                 )
             }
-        case .agreement:
-            DeviceAgreementSectionView(appStore: appStore, onSelectSession: onSelectSession)
+        case .records:
+            PersonalRecordsSectionView(appStore: appStore, onSelectSession: onSelectSession)
         }
     }
 }
