@@ -13,6 +13,9 @@ struct BLEProbeSheet: View {
     @Environment(\.dismiss) private var dismiss
     @State private var changingReplay = false
     @State private var showingClearConfirmation = false
+    @State private var showCapabilities = false
+    @State private var showRawFrames = false
+    @State private var showReplay = false
     @State private var exportedLogItem: ExportedLogItem?
     @State private var exportError: String?
     private let logExporter = BLERawLogExporter()
@@ -25,85 +28,110 @@ struct BLEProbeSheet: View {
         !captureVM.diagnosticPackets.isEmpty || !captureVM.parserWarnings.isEmpty || captureVM.featureFlags != nil
     }
 
+    private var traceStatusText: String {
+        if captureVM.isRecording {
+            return "Recording live trace"
+        }
+        if captureVM.isConnected {
+            return "Connected — capturing packets"
+        }
+        if captureVM.isReplayMode {
+            return "Synthetic replay active"
+        }
+        if canExport {
+            return "Saved from last session"
+        }
+        return "Connect to your treadmill to start"
+    }
+
+    private var supportedCapabilityCount: Int {
+        guard let flags = captureVM.featureFlags else { return 0 }
+        return [
+            flags.supportsAverageSpeed,
+            flags.supportsTotalDistance,
+            flags.supportsInclination,
+            flags.supportsElevationGain,
+            flags.supportsPace,
+            flags.supportsHeartRate,
+            flags.supportsElapsedTime,
+            flags.supportsForceAndPower,
+            flags.supportsCadence,
+            flags.supportsStepCount,
+            flags.supportsExpendedEnergy
+        ].filter { $0 }.count
+    }
+
     var body: some View {
         NavigationStack {
             List {
-                Section("Synthetic Replay") {
-                    Picker("Scenario", selection: $captureVM.selectedReplayScenario) {
-                        ForEach(FTMSReplayScenario.allCases) { scenario in
-                            Text(scenario.displayName)
-                                .tag(scenario)
-                        }
-                    }
-                    .frame(minHeight: 44)
-                    .disabled(changingReplay || captureVM.isReplayMode)
+                Section {
+                    VStack(alignment: .leading, spacing: RunLabSpacing.sm) {
+                        Text(traceStatusText)
+                            .font(.subheadline.weight(.medium))
+                            .foregroundStyle(canExport || captureVM.isConnected ? .primary : .secondary)
 
-                    if captureVM.isReplayMode {
-                        Button("Stop Replay") {
-                            changeReplay(start: false)
+                        HStack(spacing: RunLabSpacing.md) {
+                            Label(
+                                "\(captureVM.diagnosticPackets.count.formatted()) packets",
+                                systemImage: "waveform.path"
+                            )
+                            Label(
+                                captureVM.featureFlags == nil ? "No flags yet" : "Flags saved",
+                                systemImage: captureVM.featureFlags == nil ? "flag" : "flag.fill"
+                            )
+                            .foregroundStyle(captureVM.featureFlags == nil ? Color.secondary : RunLabTheme.tint)
                         }
-                        .tint(RunLabTheme.tint)
-                        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                        .disabled(changingReplay)
-                    } else {
-                        Button("Start Replay") {
-                            changeReplay(start: true)
-                        }
-                        .tint(RunLabTheme.tint)
-                        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                        .disabled(changingReplay || busy)
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
 
-                        if busy {
-                            Text("Stop recording and disconnect first.")
-                                .font(.footnote)
-                                .foregroundStyle(.secondary)
-                        }
-                    }
-
-                    if captureVM.isReplayMode || captureVM.isConnected {
-                        LabeledContent(
-                            "Speed",
-                            value: captureVM.latestSpeedMetersPerSecond.map {
-                                RunLabFormatting.formatSpeed(metersPerSecond: $0, units: units)
-                            } ?? "—"
-                        )
-                        LabeledContent(
-                            "Incline",
-                            value: captureVM.latestInclinePercent.map {
-                                RunLabFormatting.formatGrade(percent: $0)
-                            } ?? "—"
-                        )
                         if captureVM.isSignalStale {
                             Label("Signal paused", systemImage: "exclamationmark.triangle")
+                                .font(.footnote)
                                 .foregroundStyle(RunLabTheme.warning)
                         }
                     }
-                }
+                    .padding(.vertical, RunLabSpacing.xs)
 
-                Section("Capabilities (0x2ACC)") {
-                    if let flags = captureVM.featureFlags, captureVM.isConnected || captureVM.isReplayMode {
-                        capability("Average Speed", flags.supportsAverageSpeed)
-                        capability("Total Distance", flags.supportsTotalDistance)
-                        capability("Inclination", flags.supportsInclination)
-                        capability("Elevation Gain", flags.supportsElevationGain)
-                        capability("Pace", flags.supportsPace)
-                        capability("Heart Rate", flags.supportsHeartRate)
-                        capability("Elapsed Time", flags.supportsElapsedTime)
-                        capability("Force & Power", flags.supportsForceAndPower)
-                        capability("Cadence", flags.supportsCadence)
-                        capability("Step Count", flags.supportsStepCount)
-                        capability("Expended Energy", flags.supportsExpendedEnergy)
-                    } else {
-                        Text(captureVM.isConnected || captureVM.isReplayMode ? "No flags received" : "Connect or start a replay.")
-                            .foregroundStyle(.secondary)
+                    Button {
+                        exportAndShareLog()
+                    } label: {
+                        Label("Export BLE Trace", systemImage: "square.and.arrow.up")
+                            .font(.headline)
+                            .frame(maxWidth: .infinity, minHeight: 44)
                     }
+                    .buttonStyle(.borderedProminent)
+                    .tint(RunLabTheme.tint)
+                    .disabled(!canExport)
+                    .listRowInsets(EdgeInsets(top: 10, leading: 16, bottom: 10, trailing: 16))
+                    .accessibilityHint("Generates and shares a sanitized JSONL trace file without hardware identifiers.")
+
+                    if let exportError {
+                        Text(exportError)
+                            .font(.footnote)
+                            .foregroundStyle(RunLabTheme.critical)
+                    }
+
+                    if !captureVM.diagnosticPackets.isEmpty || !captureVM.parserWarnings.isEmpty {
+                        Button(role: .destructive) {
+                            showingClearConfirmation = true
+                        } label: {
+                            Label("Clear Trace", systemImage: "trash")
+                                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                        }
+                        .accessibilityHint("Clears buffered frames and parser warnings.")
+                    }
+                } header: {
+                    Text("Trace")
+                } footer: {
+                    Text("Records automatically while connected (up to \(TreadmillCaptureViewModel.defaultMaxDiagnosticPackets.formatted()) packets). Export via AirDrop or Files before starting a new scan or reconnecting.")
                 }
 
                 if !captureVM.parserWarnings.isEmpty {
-                    Section("Parser Warnings") {
+                    Section("Parser Warnings (\(captureVM.parserWarnings.count))") {
                         ForEach(captureVM.parserWarnings, id: \.self) { warning in
                             Label {
                                 Text(warning)
+                                    .font(.subheadline)
                             } icon: {
                                 Image(systemName: "exclamationmark.triangle")
                                     .foregroundStyle(RunLabTheme.warning)
@@ -112,52 +140,98 @@ struct BLEProbeSheet: View {
                     }
                 }
 
-                Section {
-                    if !captureVM.isReplayMode && !captureVM.isConnected
-                        && (!captureVM.diagnosticPackets.isEmpty || !captureVM.parserWarnings.isEmpty) {
-                        Text("Previous session or replay")
-                            .font(.footnote)
-                            .foregroundStyle(.secondary)
-                    }
-
-                    Button {
-                        exportAndShareLog()
+                Section("Details") {
+                    DisclosureGroup(isExpanded: $showCapabilities) {
+                        if let flags = captureVM.featureFlags {
+                            capability("Average Speed", flags.supportsAverageSpeed)
+                            capability("Total Distance", flags.supportsTotalDistance)
+                            capability("Inclination", flags.supportsInclination)
+                            capability("Elevation Gain", flags.supportsElevationGain)
+                            capability("Pace", flags.supportsPace)
+                            capability("Heart Rate", flags.supportsHeartRate)
+                            capability("Elapsed Time", flags.supportsElapsedTime)
+                            capability("Force & Power", flags.supportsForceAndPower)
+                            capability("Cadence", flags.supportsCadence)
+                            capability("Step Count", flags.supportsStepCount)
+                            capability("Expended Energy", flags.supportsExpendedEnergy)
+                        } else {
+                            Text("No capability flags received yet.")
+                                .foregroundStyle(.secondary)
+                        }
                     } label: {
-                        Label("Export BLE Log", systemImage: "square.and.arrow.up")
-                            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                    }
-                    .tint(RunLabTheme.tint)
-                    .disabled(!canExport)
-                    .accessibilityHint("Generates and shares a sanitized JSONL diagnostic file without hardware identifiers.")
-
-                    if let exportError {
-                        Text(exportError)
-                            .font(.footnote)
-                            .foregroundStyle(RunLabTheme.critical)
+                        LabeledContent(
+                            "Capabilities (0x2ACC)",
+                            value: captureVM.featureFlags == nil ? "None" : "\(supportedCapabilityCount)/11"
+                        )
                     }
 
-                    Button(role: .destructive) {
-                        showingClearConfirmation = true
+                    DisclosureGroup(isExpanded: $showRawFrames) {
+                        if captureVM.diagnosticPackets.isEmpty {
+                            Text("No frames received")
+                                .foregroundStyle(.secondary)
+                        } else {
+                            ForEach(captureVM.diagnosticPackets.prefix(100)) { packet in
+                                frame(packet)
+                            }
+                            if captureVM.diagnosticPackets.count > 100 {
+                                Text("Showing latest 100 of \(captureVM.diagnosticPackets.count.formatted()). Export includes all buffered packets.")
+                                    .font(.footnote)
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
                     } label: {
-                        Label("Clear Log", systemImage: "trash")
+                        LabeledContent(
+                            "Raw Frames",
+                            value: "\(captureVM.diagnosticPackets.count.formatted())"
+                        )
+                    }
+
+                    DisclosureGroup("Synthetic Replay", isExpanded: $showReplay) {
+                        Picker("Scenario", selection: $captureVM.selectedReplayScenario) {
+                            ForEach(FTMSReplayScenario.allCases) { scenario in
+                                Text(scenario.displayName)
+                                    .tag(scenario)
+                            }
+                        }
+                        .frame(minHeight: 44)
+                        .disabled(changingReplay || captureVM.isReplayMode)
+
+                        if captureVM.isReplayMode {
+                            Button("Stop Replay") {
+                                changeReplay(start: false)
+                            }
+                            .tint(RunLabTheme.tint)
                             .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                    }
-                    .disabled(captureVM.diagnosticPackets.isEmpty && captureVM.parserWarnings.isEmpty)
-                    .accessibilityHint("Clears frames and parser warnings.")
+                            .disabled(changingReplay)
+                        } else {
+                            Button("Start Replay") {
+                                changeReplay(start: true)
+                            }
+                            .tint(RunLabTheme.tint)
+                            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                            .disabled(changingReplay || busy)
 
-                    if captureVM.diagnosticPackets.isEmpty {
-                        Text("No frames received")
-                            .foregroundStyle(.secondary)
-                    }
+                            if busy {
+                                Text("Stop recording and disconnect first.")
+                                    .font(.footnote)
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
 
-                    ForEach(captureVM.diagnosticPackets.prefix(100)) { packet in
-                        frame(packet)
-                    }
-                } header: {
-                    Text("Raw Frames")
-                } footer: {
-                    if captureVM.diagnosticPackets.count > 100 {
-                        Text("Latest 100 of \(captureVM.diagnosticPackets.count) frames")
+                        if captureVM.isReplayMode || captureVM.isConnected {
+                            LabeledContent(
+                                "Speed",
+                                value: captureVM.latestSpeedMetersPerSecond.map {
+                                    RunLabFormatting.formatSpeed(metersPerSecond: $0, units: units)
+                                } ?? "—"
+                            )
+                            LabeledContent(
+                                "Incline",
+                                value: captureVM.latestInclinePercent.map {
+                                    RunLabFormatting.formatGrade(percent: $0)
+                                } ?? "—"
+                            )
+                        }
                     }
                 }
             }
@@ -178,17 +252,17 @@ struct BLEProbeSheet: View {
                 }
             }
             .confirmationDialog(
-                "Clear BLE Log?",
+                "Clear BLE Trace?",
                 isPresented: $showingClearConfirmation,
                 titleVisibility: .visible
             ) {
-                Button("Clear Log", role: .destructive) {
+                Button("Clear Trace", role: .destructive) {
                     clearExportFile()
                     captureVM.clearDiagnostics()
                 }
                 Button("Cancel", role: .cancel) {}
             } message: {
-                Text("Remove all frames and parser warnings?")
+                Text("Remove all buffered frames and parser warnings?")
             }
             #if canImport(UIKit)
             .sheet(item: $exportedLogItem, onDismiss: clearExportFile) { item in
