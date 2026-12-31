@@ -52,7 +52,7 @@ struct HealthSyncCoordinatorTests {
     }
 
     @MainActor
-    @Test func latestWorkoutIncludesNonRunsWithoutChangingIndoorRecordsOrPostingSuccess() async throws {
+    @Test func latestWorkoutIncludesNonRunsWhileRunningStatsFollowScope() async throws {
         let now = Date()
         let indoor = HealthKitWorkoutRecord(startDate: now.addingTimeInterval(-7200), endDate: now.addingTimeInterval(-6000),
                                             watchTotalDistanceMeters: 2500)
@@ -65,9 +65,71 @@ struct HealthSyncCoordinatorTests {
         await app.bootstrap()
         await app.syncHealthKit()
         #expect(app.latestSession?.healthKitWorkout?.id == lift.id)
+        #expect(app.runScope == .all)
+        #expect(app.runningStats.totalRuns == 2)
+        #expect(app.runningStats.totalDistanceMeters == 7500)
+        app.runScope = .outdoor
+        #expect(app.runningStats.totalDistanceMeters == 5000)
+        app.runScope = .indoor
         #expect(app.runningStats.totalRuns == 1)
         #expect(app.runningStats.totalDistanceMeters == 2500)
         #expect(app.statusNotice == nil)
+    }
+
+    @MainActor
+    @Test func backfillsStoredRunsWithoutBridgingMissingDistanceOrPauses() async throws {
+        let start = Date().addingTimeInterval(-86400)
+        func time(_ seconds: Int) -> Date { start.addingTimeInterval(Double(seconds)) }
+        var watch = HealthKitWorkoutRecord(startDate: start, endDate: time(1500),
+            indoorClassification: .confirmedOutdoor, watchTotalDistanceMeters: 5000,
+            elevationAscendedMeters: 100, watchDistanceSamples: (0..<50).map {
+                QuantityIntervalSample(start: time($0 * 30), end: time(($0 + 1) * 30), value: 100)
+            })
+        let run = MatchedRunSession(healthKitWorkout: watch)
+        watch.id = UUID()
+        watch.indoorClassification = .ambiguousNeedsReview
+        let pending = MatchedRunSession(healthKitWorkout: watch)
+        watch.id = UUID()
+        watch.activity = .walking
+        let walk = MatchedRunSession(healthKitWorkout: watch)
+        let app = RunLabAppStore(store: MockSessionStore(sessions: [run, pending, walk]), healthService: MockHealthKitService(delta: .init()))
+        await app.bootstrap()
+        #expect(app.runningStats.totalRuns == 2)
+        app.runScope = .outdoor
+        #expect(app.selectedRuns.map(\.id) == [run.id])
+        let records = app.runningStats.personalRecords
+        #expect(records.first { $0.category == .fastest5K }?.value == 1500)
+        #expect(!records.contains { $0.category == .fastestFlatEquivalent5K || $0.category == .greatestElevationGain })
+        app.runScope = .indoor
+        #expect(app.runningStats.totalRuns == 0)
+        watch.activity = .running
+        func has5K() -> Bool {
+            RecordsAndStatsEngine.personalRecords(sessions: [.init(healthKitWorkout: watch)]).contains { $0.category == .fastest5K }
+        }
+        watch.pauseIntervals = [.init(start: time(710), end: time(720))]
+        watch.activeDurationSeconds -= 10
+        #expect(!has5K())
+        watch.pauseIntervals = []
+        watch.activeDurationSeconds += 10
+        watch.watchDistanceSamples.remove(at: 20)
+        #expect(!has5K())
+        watch.watchDistanceSamples = [.init(start: start, end: time(1500), value: 5000)]
+        #expect(!has5K())
+    }
+
+    @Test func activityPresentationKeepsIncidentalDistanceOutOfTimedSports() {
+        var workout = HealthKitWorkoutRecord(startDate: Date(), endDate: Date(), watchTotalDistanceMeters: 2000)
+        workout.activity = .other("Yoga")
+        let yoga = MatchedRunSession(healthKitWorkout: workout)
+        #expect(yoga.activitySymbol == "figure.yoga")
+        #expect(yoga.displayDistance == nil)
+        workout.activity = .other("Rowing")
+        let row = MatchedRunSession(healthKitWorkout: workout)
+        #expect(row.displayDistance?.value == 2000)
+        #expect(!RunScope.all.includes(row))
+        workout.activity = .cycling
+        #expect(MatchedRunSession(healthKitWorkout: workout).activitySymbol == "figure.indoor.cycle")
+        #expect(WorkoutActivity.other("New Sport").symbol == "sportscourt")
     }
 
     @Test func wholeRunEstimateRequiresTenValidReadings() {
@@ -209,7 +271,7 @@ struct HealthSyncCoordinatorTests {
         #expect(await health.writes.isEmpty)
 
         await app.updateSyncIndoorVO2ToHealth(true)
-        #expect(app.effectiveVO2Max(for: pending.id).isAvailable)
+        #expect(!app.effectiveVO2Max(for: pending.id).isAvailable)
         #expect(await health.writes.first?.first?.localSessionID == session.id)
         #expect(await health.writes.first?.map(\.sessionID) == [workout.id])
         await app.syncIfStale()

@@ -375,7 +375,7 @@ struct WorkoutsTabView: View {
                         if typeSize.isAccessibilitySize {
                             VStack(alignment: .leading, spacing: 2) {
                                 HStack(alignment: .firstTextBaseline, spacing: RunLabSpacing.xs) {
-                                    Image(systemName: session.activity.symbol)
+                                    Image(systemName: session.activitySymbol)
                                         .font(.subheadline.weight(.semibold))
                                         .foregroundStyle(.secondary)
                                         .accessibilityHidden(true)
@@ -457,7 +457,7 @@ struct WorkoutsTabView: View {
     }
 
     private func activityBadge(for session: MatchedRunSession) -> some View {
-        Image(systemName: session.activity.symbol)
+        Image(systemName: session.activitySymbol)
             .font(.callout.weight(.semibold))
             .foregroundStyle(.primary.opacity(0.88))
             .frame(width: 34, height: 34)
@@ -518,23 +518,14 @@ struct WorkoutsTabView: View {
     }
 
     private func showsDistancePrimary(for session: MatchedRunSession) -> Bool {
-        guard session.primaryDistanceMeters != nil else { return false }
-        switch session.activity {
-        case .running, .walking, .cycling, .swimming, .hiking:
-            return true
-        case .other:
-            return false
-        }
+        session.displayDistance != nil
     }
 
     private func heroValueText(for session: MatchedRunSession, showsDistance: Bool) -> String {
-        guard showsDistance, let distance = session.primaryDistanceMeters else {
+        guard showsDistance, let distance = session.displayDistance else {
             return RunLabFormatting.formatDuration(seconds: session.activeDurationSeconds)
         }
-        if case .swimming = session.activity {
-            return WorkoutDisplaySummary.formatSwimDistance(meters: distance.value, units: appStore.preferences.units)
-        }
-        return RunLabFormatting.formatDistance(meters: distance.value, units: appStore.preferences.units)
+        return WorkoutTelemetryFormatting.formatDistance(meters: distance.value, activity: session.activity, units: appStore.preferences.units)
     }
 
     private func sourceDescription(_ session: MatchedRunSession) -> String? {
@@ -614,39 +605,24 @@ struct WorkoutsTabView: View {
             if let s = analysis?.averageSpeedMetersPerSecond, s > 0, s.isFinite {
                 return s
             }
-            if let d = session.primaryDistanceMeters?.value, d > 0, session.activeDurationSeconds > 0 {
+            if let d = session.displayDistance?.value, d > 0, session.activeDurationSeconds > 0 {
                 return d / session.activeDurationSeconds
             }
             return nil
         }()
 
-        switch session.activity {
-        case .running:
-            if let speed = averageSpeed, speed > 0.1 {
-                let paceText = RunLabFormatting.formatPace(metersPerSecond: speed, units: appStore.preferences.units)
-                if paceText != "—" {
-                    items.append(MetricItem(id: "pace", text: paceText, accessibilityText: "Average pace \(paceText)", isHeartRate: false))
-                }
+        if session.activity == .hiking, let ascent = session.healthKitWorkout?.elevationAscendedMeters,
+           ascent >= 1, ascent.isFinite {
+            let elevation = "+\(RunLabFormatting.formatElevation(meters: ascent, units: appStore.preferences.units))"
+            items.append(MetricItem(id: "elev", text: elevation, accessibilityText: "Elevation gain \(elevation)", isHeartRate: false))
+        } else if session.activity.usesDistance, let speed = averageSpeed {
+            let value = WorkoutTelemetryFormatting.formatSpeedOrPace(
+                metersPerSecond: speed, activity: session.activity, units: appStore.preferences.units
+            )
+            if value != "—" {
+                let label = WorkoutTelemetryFormatting.speedDisplayMode(for: session.activity) == .speed ? "speed" : "pace"
+                items.append(MetricItem(id: label, text: value, accessibilityText: "Average \(label) \(value)", isHeartRate: false))
             }
-        case .walking:
-            if let speed = averageSpeed, speed > 0.3 {
-                let paceText = RunLabFormatting.formatPace(metersPerSecond: speed, units: appStore.preferences.units)
-                if paceText != "—" {
-                    items.append(MetricItem(id: "pace", text: paceText, accessibilityText: "Average pace \(paceText)", isHeartRate: false))
-                }
-            }
-        case .cycling:
-            if let speed = averageSpeed, speed > 0.5 {
-                let speedText = RunLabFormatting.formatSpeed(metersPerSecond: speed, units: appStore.preferences.units)
-                items.append(MetricItem(id: "speed", text: speedText, accessibilityText: "Average speed \(speedText)", isHeartRate: false))
-            }
-        case .hiking:
-            if let ascent = session.healthKitWorkout?.elevationAscendedMeters, ascent >= 1, ascent.isFinite {
-                let elevText = "+\(RunLabFormatting.formatElevation(meters: ascent, units: appStore.preferences.units))"
-                items.append(MetricItem(id: "elev", text: elevText, accessibilityText: "Elevation gain \(elevText)", isHeartRate: false))
-            }
-        case .swimming, .other:
-            break
         }
 
         if let bpmDouble = analysis?.averageHeartRateBPM, bpmDouble.isFinite, bpmDouble > 0 {
@@ -659,15 +635,7 @@ struct WorkoutsTabView: View {
             ))
         }
 
-        let showsCalories: Bool = {
-            switch session.activity {
-            case .swimming, .other:
-                return true
-            case .running, .walking, .cycling, .hiking:
-                return items.count <= 1
-            }
-        }()
-
+        let showsCalories = !distanceIsHero || items.count <= 1
         if showsCalories, let kcalDouble = session.healthKitWorkout?.activeKilocalories, kcalDouble.isFinite, kcalDouble >= 1 {
             let kcal = Int(kcalDouble.rounded())
             items.append(MetricItem(
@@ -747,12 +715,8 @@ struct WorkoutsTabView: View {
         if let source = sourceDescription(session) {
             parts.append(source)
         }
-        if distanceIsHero, let distance = session.primaryDistanceMeters {
-            if case .swimming = session.activity {
-                parts.append(WorkoutDisplaySummary.formatSwimDistance(meters: distance.value, units: appStore.preferences.units))
-            } else {
-                parts.append(RunLabFormatting.formatDistance(meters: distance.value, units: appStore.preferences.units))
-            }
+        if distanceIsHero, let distance = session.displayDistance {
+            parts.append(WorkoutTelemetryFormatting.formatDistance(meters: distance.value, activity: session.activity, units: appStore.preferences.units))
         } else {
             parts.append("Duration \(Duration.seconds(session.activeDurationSeconds).formatted(.units()))")
         }

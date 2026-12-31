@@ -94,7 +94,97 @@ public enum WorkoutActivity: Codable, Sendable, Hashable {
         case .cycling: "figure.outdoor.cycle"
         case .swimming: "figure.pool.swim"
         case .hiking: "figure.hiking"
-        case .other: "figure.mixed.cardio"
+        case .other("American Football"): "figure.american.football"
+        case .other("Archery"): "figure.archery"
+        case .other("Australian Football"): "figure.australian.football"
+        case .other("Badminton"): "figure.badminton"
+        case .other("Barre"): "figure.barre"
+        case .other("Baseball"): "figure.baseball"
+        case .other("Basketball"): "figure.basketball"
+        case .other("Bowling"): "figure.bowling"
+        case .other("Boxing"): "figure.boxing"
+        case .other("Cardio Dance"): "figure.dance"
+        case .other("Climbing"): "figure.climbing"
+        case .other("Cooldown"): "figure.cooldown"
+        case .other("Core Training"): "figure.core.training"
+        case .other("Cricket"): "figure.cricket"
+        case .other("Cross Country Skiing"): "figure.skiing.crosscountry"
+        case .other("Cross Training"): "figure.cross.training"
+        case .other("Curling"): "figure.curling"
+        case .other("Dance"): "figure.dance"
+        case .other("Dance Inspired Training"): "figure.dance"
+        case .other("Disc Sports"): "figure.disc.sports"
+        case .other("Downhill Skiing"): "figure.skiing.downhill"
+        case .other("Elliptical"): "figure.elliptical"
+        case .other("Equestrian Sports"): "figure.equestrian.sports"
+        case .other("Fencing"): "figure.fencing"
+        case .other("Fishing"): "figure.fishing"
+        case .other("Fitness Gaming"): "gamecontroller.fill"
+        case .other("Flexibility"): "figure.flexibility"
+        case .other("Functional Strength Training"): "figure.strengthtraining.functional"
+        case .other("Golf"): "figure.golf"
+        case .other("Gymnastics"): "figure.gymnastics"
+        case .other("Hand Cycling"): "figure.hand.cycling"
+        case .other("Handball"): "figure.handball"
+        case .other("High Intensity Interval Training"): "figure.highintensity.intervaltraining"
+        case .other("Hockey"): "figure.hockey"
+        case .other("Hunting"): "figure.hunting"
+        case .other("Jump Rope"): "figure.jumprope"
+        case .other("Kickboxing"): "figure.kickboxing"
+        case .other("Lacrosse"): "figure.lacrosse"
+        case .other("Martial Arts"): "figure.martial.arts"
+        case .other("Mind and Body"): "figure.mind.and.body"
+        case .other("Mixed Cardio"): "figure.mixed.cardio"
+        case .other("Mixed Metabolic Cardio Training"): "figure.mixed.cardio"
+        case .other("Paddle Sports"): "figure.rower"
+        case .other("Pickleball"): "figure.pickleball"
+        case .other("Pilates"): "figure.pilates"
+        case .other("Play"): "figure.play"
+        case .other("Preparation and Recovery"): "figure.cooldown"
+        case .other("Racquetball"): "figure.racquetball"
+        case .other("Rowing"): "figure.rower"
+        case .other("Rugby"): "figure.rugby"
+        case .other("Sailing"): "figure.sailing"
+        case .other("Skating Sports"): "figure.skating"
+        case .other("Snow Sports"): "snowflake"
+        case .other("Snowboarding"): "figure.snowboarding"
+        case .other("Soccer"): "figure.soccer"
+        case .other("Social Dance"): "figure.socialdance"
+        case .other("Softball"): "figure.softball"
+        case .other("Squash"): "figure.squash"
+        case .other("Stair Climbing"): "figure.stair.stepper"
+        case .other("Stairs"): "figure.stairs"
+        case .other("Step Training"): "figure.step.training"
+        case .other("Surfing Sports"): "figure.surfing"
+        case .other("Swim Bike Run"): "medal.fill"
+        case .other("Table Tennis"): "figure.table.tennis"
+        case .other("Tai Chi"): "figure.taichi"
+        case .other("Tennis"): "figure.tennis"
+        case .other("Track and Field"): "figure.track.and.field"
+        case .other("Traditional Strength Training"), .other("Strength Training"): "figure.strengthtraining.traditional"
+        case .other("Transition"): "arrow.triangle.2.circlepath"
+        case .other("Underwater Diving"): "water.waves"
+        case .other("Volleyball"): "figure.volleyball"
+        case .other("Water Fitness"): "figure.water.fitness"
+        case .other("Water Polo"): "figure.waterpolo"
+        case .other("Water Sports"): "water.waves"
+        case .other("Wheelchair Run Pace"): "figure.roll.runningpace"
+        case .other("Wheelchair Walk Pace"): "figure.roll"
+        case .other("Wrestling"): "figure.wrestling"
+        case .other("Yoga"): "figure.yoga"
+        case .other: "sportscourt"
+        }
+    }
+
+    public var usesDistance: Bool {
+        switch self {
+        case .running, .walking, .hiking, .cycling, .swimming,
+             .other("Hand Cycling"), .other("Wheelchair Walk Pace"), .other("Wheelchair Run Pace"),
+             .other("Downhill Skiing"), .other("Snowboarding"), .other("Snow Sports"),
+             .other("Rowing"), .other("Paddle Sports"), .other("Skating Sports"),
+             .other("Cross Country Skiing"), .other("Swim Bike Run"), .other("Track and Field"):
+            true
+        default: false
         }
     }
 
@@ -493,6 +583,21 @@ public extension MatchedRunSession {
     var isIndoorRun: Bool { isRun && isIndoorFootWorkout }
     var isIndoorFootWorkout: Bool {
         activity.supportsTreadmill && (healthKitWorkout?.indoorClassification ?? .confirmedIndoor) == .confirmedIndoor
+    }
+
+    var displayDistance: (value: Double, provenance: MeasurementProvenance)? {
+        activity.usesDistance ? primaryDistanceMeters : nil
+    }
+
+    var activitySymbol: String {
+        if healthKitWorkout?.indoorClassification == .confirmedIndoor, activity == .cycling { return "figure.indoor.cycle" }
+        if #available(iOS 18, macOS 15, *) {
+            if isIndoorFootWorkout { return isRun ? "figure.run.treadmill" : "figure.walk.treadmill" }
+            if activity == .other("Rowing"), healthKitWorkout?.indoorClassification == .confirmedIndoor {
+                return "figure.indoor.rowing"
+            }
+        }
+        return activity.symbol
     }
 
     var activityTitle: String {

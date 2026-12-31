@@ -55,7 +55,10 @@ public final class RunLabAppStore {
         guidance: nil,
         methodVersion: MethodVersion.deviceAgreementBlandAltman
     )
-    public private(set) var runningStats: RunningStatsSummary = RunningStatsSummary()
+    public var runScope: RunScope = .all
+    private var statsByScope: [RunScope: RunningStatsSummary] = [:]
+    public var runningStats: RunningStatsSummary { statsByScope[runScope] ?? RunningStatsSummary() }
+    public var selectedRuns: [MatchedRunSession] { activeSessions.filter(runScope.includes) }
 
     public private(set) var healthAuthState: HealthAuthorizationState = .notRequested
     public private(set) var isSyncingHealth: Bool = false
@@ -641,7 +644,7 @@ public final class RunLabAppStore {
         let vo2: MetricAvailability<VO2MaxEstimate>
         let predictions: MetricAvailability<RacePredictionSet>
         let agreement: MetricAvailability<DeviceAgreementSummary>
-        let stats: RunningStatsSummary
+        let stats: [RunScope: RunningStatsSummary]
 
         init(sessions: [MatchedRunSession], profile: UserPhysiologyProfile, units: UnitPreference, now: Date) {
             var snapshots: [UUID: WorkoutAnalysisSnapshot] = [:]
@@ -660,7 +663,9 @@ public final class RunLabAppStore {
             vo2 = pooled.isAvailable ? pooled : recent.compactMap { snapshots[$0.id]?.vo2Max }.first(where: \.isAvailable) ?? pooled
             predictions = RaceTimePredictor.predict(sessions: sessions, profile: profile, referenceDate: now)
             agreement = DeviceAgreementAnalyzer.summarize(sessions: sessions.filter(\.isIndoorRun))
-            stats = RecordsAndStatsEngine.summarize(sessions: sessions.filter(\.isIndoorRun), units: units, referenceDate: now)
+            stats = Dictionary(uniqueKeysWithValues: RunScope.allCases.map { scope in
+                (scope, RecordsAndStatsEngine.summarize(sessions: sessions.filter(scope.includes), units: units, referenceDate: now))
+            })
         }
     }
 
@@ -694,7 +699,7 @@ public final class RunLabAppStore {
         longitudinalVO2Max = result.vo2
         racePredictions = result.predictions
         deviceAgreementSummary = result.agreement
-        runningStats = result.stats
+        statsByScope = result.stats
         await exportIndoorVO2ToHealthIfEnabled()
     }
 

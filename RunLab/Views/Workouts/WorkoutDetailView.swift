@@ -264,7 +264,7 @@ struct WorkoutDetailView: View {
         if includeTime {
             items.append(HeroStat(id: "time", label: "Time", value: time(run.activeDurationSeconds), tint: .primary))
         }
-        if let avgSpeed {
+        if run.activity.usesDistance, let avgSpeed {
             let mode = WorkoutTelemetryFormatting.speedDisplayMode(for: run.activity)
             let label = mode == .speed ? "Speed" : "Pace"
             let formatted = WorkoutTelemetryFormatting.formatSpeedOrPace(
@@ -314,7 +314,7 @@ struct WorkoutDetailView: View {
     }
 
     private func heroSummary(_ run: MatchedRunSession, analysis: WorkoutAnalysisSnapshot?, canMatch: Bool) -> some View {
-        let primaryDistance = run.primaryDistanceMeters
+        let primaryDistance = run.displayDistance
         let avgSpeed: Double? = {
             if let s = analysis?.averageSpeedMetersPerSecond, s > 0.1, s.isFinite {
                 return s
@@ -325,6 +325,11 @@ struct WorkoutDetailView: View {
             return nil
         }()
         let stats = computedHeroStats(run: run, analysis: analysis, avgSpeed: avgSpeed, includeTime: primaryDistance != nil)
+        let dateLabel = Label {
+            Text(run.startDate, format: .dateTime.weekday(.abbreviated).month(.abbreviated).day().hour().minute())
+        } icon: {
+            Image(systemName: run.activitySymbol)
+        }
 
         return VStack(alignment: .leading, spacing: RunLabSpacing.md) {
             if run.title != run.activityTitle {
@@ -334,13 +339,13 @@ struct WorkoutDetailView: View {
             }
             ViewThatFits(in: .horizontal) {
                 HStack {
-                    Text(run.startDate, format: .dateTime.weekday(.abbreviated).month(.abbreviated).day().hour().minute())
+                    dateLabel
                         .fixedSize()
                     Spacer()
                     sourceLabel(run).fixedSize()
                 }
                 VStack(alignment: .leading) {
-                    Text(run.startDate, format: .dateTime.weekday(.abbreviated).month(.abbreviated).day().hour().minute())
+                    dateLabel
                     sourceLabel(run)
                 }
             }
@@ -391,13 +396,13 @@ struct WorkoutDetailView: View {
                 if run.treadmillSession?.manualEntry != nil {
                     return (["applewatch", "pencil.line"], "Watch + Manual")
                 }
-                return (["applewatch", run.activity.symbol], "Watch + Treadmill")
+                return (["applewatch", run.activitySymbol], "Watch + Treadmill")
             } else if run.healthKitWorkout != nil {
                 return (["applewatch"], "Watch")
             } else if run.treadmillSession?.manualEntry != nil {
                 return (["pencil.line"], "Manual")
             } else {
-                return ([run.activity.symbol], "Treadmill")
+                return ([run.activitySymbol], "Treadmill")
             }
         }()
 
@@ -509,7 +514,7 @@ struct WorkoutDetailView: View {
 
     private func secondaryMetricRows(_ analysis: WorkoutAnalysisSnapshot, run: MatchedRunSession) -> [MetricRow] {
         var rows: [MetricRow] = []
-        let primaryDistance = run.primaryDistanceMeters
+        let primaryDistance = run.displayDistance
         let avgSpeed: Double? = {
             if let s = analysis.averageSpeedMetersPerSecond, s > 0.1, s.isFinite {
                 return s

@@ -688,7 +688,7 @@ struct SegmentInspectorView: View {
             )
         ]
 
-        if let distance = result.distanceMeters ?? segmentFallbackDistance(result) {
+        if session.activity.usesDistance, let distance = result.distanceMeters ?? segmentFallbackDistance(result) {
             tiles.append(
                 MetricTile(
                     id: "distance",
@@ -700,7 +700,7 @@ struct SegmentInspectorView: View {
             )
         }
 
-        if let speed = result.averageSpeedMetersPerSecond ?? segmentFallbackSpeed(result) {
+        if session.activity.usesDistance, let speed = result.averageSpeedMetersPerSecond ?? segmentFallbackSpeed(result) {
             let mode = WorkoutTelemetryFormatting.speedDisplayMode(for: session.activity)
             let formatted = WorkoutTelemetryFormatting.formatSpeedOrPace(metersPerSecond: speed, activity: session.activity, units: units)
             tiles.append(

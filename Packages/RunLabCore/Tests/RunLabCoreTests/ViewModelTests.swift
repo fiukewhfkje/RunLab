@@ -104,7 +104,7 @@ struct ViewModelTests {
     }
 
     @MainActor
-    @Test("Demo mode toggles cleanly, exposes 14 runs with analytics, and never writes demo sessions to disk")
+    @Test("Demo mode toggles cleanly, exposes 15 runs with analytics, and never writes demo sessions to disk")
     func demoModeIsolationInAppStore() async throws {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("runlab-vm-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: dir) }
@@ -132,6 +132,8 @@ struct ViewModelTests {
         #expect(appStore.longitudinalVO2Max.isAvailable)
         #expect(appStore.racePredictions.isAvailable)
         #expect(appStore.deviceAgreementSummary.isAvailable)
+        #expect(appStore.runningStats.totalRuns == 15)
+        appStore.runScope = .indoor
         #expect(appStore.runningStats.totalRuns == 14)
         #expect(!appStore.runningStats.personalRecords.isEmpty)
 

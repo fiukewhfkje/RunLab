@@ -15,6 +15,19 @@ enum LabSection: String, CaseIterable, Identifiable {
     }
 }
 
+struct RunScopePicker: View {
+    @Binding var selection: RunScope
+
+    var body: some View {
+        Picker("Running history", selection: $selection) {
+            ForEach(RunScope.allCases, id: \.self) { scope in
+                Text(scope.rawValue).tag(scope)
+            }
+        }
+        .pickerStyle(.segmented)
+    }
+}
+
 struct LabTabView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -42,7 +55,9 @@ struct LabTabView: View {
                         .pickerStyle(.segmented)
                         .accessibilityLabel("Lab view section")
 
+                        RunScopePicker(selection: $appStore.runScope)
                         sectionContent
+                            .id(appStore.runScope)
                     }
                     .padding(.horizontal, RunLabSpacing.lg)
                     .padding(.top, RunLabSpacing.md)
@@ -99,7 +114,7 @@ struct LabTabView: View {
             navPath = []
         }
         selectedSection = link.section
-        if link.anchor == .indoorDistance {
+        if link.anchor == .runningDistance {
             forceDistanceToken = link.id
         }
         if let anchor = link.anchor {
@@ -120,24 +135,13 @@ struct LabTabView: View {
     private var sectionContent: some View {
         switch selectedSection {
         case .trends:
-            if appStore.indoorRuns.isEmpty && appStore.activeOutdoorVO2Samples.isEmpty {
-                ContentUnavailableView(
-                    "No Trends Yet",
-                    systemImage: "chart.xyaxis.line",
-                    description: Text("Add an indoor run to see trends.")
-                )
-            } else {
-                TrendsAndComparisonSectionView(
-                    appStore: appStore,
-                    forceDistanceToken: forceDistanceToken
-                )
-            }
+            TrendsAndComparisonSectionView(appStore: appStore, forceDistanceToken: forceDistanceToken)
         case .records:
-            if appStore.indoorRuns.isEmpty {
+            if appStore.runningStats.totalRuns == 0 {
                 ContentUnavailableView(
-                    "No Indoor PRs Yet",
+                    "No Runs in This View",
                     systemImage: "trophy",
-                    description: Text("Add an indoor run to see personal records.")
+                    description: Text("Choose another filter or record a run to see personal records.")
                 )
             } else {
                 PersonalRecordsSectionView(appStore: appStore)

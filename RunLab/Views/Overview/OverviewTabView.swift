@@ -119,7 +119,7 @@ struct OverviewTabView: View {
     private var emptyContent: some View {
         if appStore.healthAuthState == .requested || appStore.healthAuthState == .failed {
             ContentUnavailableView {
-                Label("No Workouts Found", systemImage: "figure.run")
+                Label("No Workouts Found", systemImage: "sportscourt")
             } description: {
                 Text("Record a workout on Apple Watch or check Apple Health access.")
             } actions: {
@@ -165,7 +165,7 @@ struct OverviewTabView: View {
             .padding(.top, RunLabSpacing.xl)
         } else {
             ContentUnavailableView {
-                Label("No Workouts Yet", systemImage: "figure.run")
+                Label("No Workouts Yet", systemImage: "sportscourt")
             } description: {
                 Text("Connect a treadmill or log a workout.")
             } actions: {
@@ -196,7 +196,7 @@ struct OverviewTabView: View {
             latestWorkoutSection(for: latest)
         }
 
-        if !appStore.indoorRuns.isEmpty {
+        if appStore.activeSessions.contains(where: \.isRun) || !appStore.activeOutdoorVO2Samples.isEmpty {
             trendsSection
         }
 
@@ -218,6 +218,9 @@ struct OverviewTabView: View {
             NavigationLink(value: session.id) {
                 VStack(alignment: .leading, spacing: RunLabSpacing.md) {
                     HStack(alignment: .top, spacing: RunLabSpacing.sm) {
+                        Image(systemName: session.activitySymbol)
+                            .foregroundStyle(RunLabTheme.tint)
+                            .accessibilityHidden(true)
                         VStack(alignment: .leading, spacing: 2) {
                             Text(session.title)
                                 .font(.title3.weight(.semibold))
@@ -238,8 +241,8 @@ struct OverviewTabView: View {
                             .accessibilityHidden(true)
                     }
 
-                    if let distance = session.primaryDistanceMeters {
-                        Text(RunLabFormatting.formatDistance(meters: distance.value, units: units))
+                    if let distance = session.displayDistance {
+                        Text(WorkoutTelemetryFormatting.formatDistance(meters: distance.value, activity: session.activity, units: units))
                             .font(.system(size: heroDistanceSize, weight: .bold, design: .rounded))
                             .monospacedDigit()
                             .foregroundStyle(.primary)
@@ -391,12 +394,13 @@ struct OverviewTabView: View {
     }
 
     private var trendsSection: some View {
-        let indoor = resolvedVO2Max
-        let outdoor = appStore.activeOutdoorVO2Samples.first
-        let showsVO2MaxCard = indoor != nil || outdoor != nil || appStore.activeProfile.resolvedMaxHeartRate() == nil
+        let indoor = appStore.runScope == .outdoor ? nil : resolvedVO2Max
+        let outdoor = appStore.runScope == .indoor ? nil : appStore.activeOutdoorVO2Samples.first
+        let showsVO2MaxCard = indoor != nil || outdoor != nil || (appStore.runScope != .outdoor && !appStore.indoorRuns.isEmpty && appStore.activeProfile.resolvedMaxHeartRate() == nil)
 
         return VStack(alignment: .leading, spacing: RunLabSpacing.sm) {
-            sectionHeading("Trends")
+            sectionHeading("Running Trends")
+            RunScopePicker(selection: $appStore.runScope)
 
             if showsVO2MaxCard {
                 if dynamicTypeSize.isAccessibilitySize {
@@ -507,7 +511,7 @@ struct OverviewTabView: View {
         var runs7d = 0
         var runs30d = 0
         var climb30d = 0.0
-        for session in appStore.indoorRuns {
+        for session in appStore.selectedRuns {
             let age = now.timeIntervalSince(session.startDate)
             guard age >= 0 else { continue }
             if age < 7 * 86400 { runs7d += 1 }
@@ -518,8 +522,7 @@ struct OverviewTabView: View {
         }
 
         func formatRunCount(_ count: Int) -> String {
-            let n = max(count, 1)
-            return n == 1 ? "1 run" : "\(n) runs"
+            count == 1 ? "1 run" : "\(count) runs"
         }
 
         let title: String
@@ -529,7 +532,7 @@ struct OverviewTabView: View {
 
         if stats.last7DaysDistanceMeters > 0 {
             let runText = formatRunCount(runs7d)
-            title = "7-Day Indoor"
+            title = "7-Day Distance"
             value = RunLabFormatting.formatDistance(meters: stats.last7DaysDistanceMeters, units: units)
             if stats.last30DaysDistanceMeters > stats.last7DaysDistanceMeters + 1 {
                 let monthDistance = RunLabFormatting.formatDistance(meters: stats.last30DaysDistanceMeters, units: units)
@@ -546,7 +549,7 @@ struct OverviewTabView: View {
             }
         } else if stats.last30DaysDistanceMeters > 0 {
             let runText = formatRunCount(runs30d)
-            title = "30-Day Indoor"
+            title = "30-Day Distance"
             value = RunLabFormatting.formatDistance(meters: stats.last30DaysDistanceMeters, units: units)
             if stats.totalDistanceMeters > stats.last30DaysDistanceMeters + 1 {
                 let totalDistance = RunLabFormatting.formatDistance(meters: stats.totalDistanceMeters, units: units)
@@ -557,7 +560,7 @@ struct OverviewTabView: View {
                     primarySubtitle = runText
                     secondarySubtitle = "Total · \(totalDistance)"
                 }
-            } else if climb30d > 0 {
+            } else if appStore.runScope == .indoor && climb30d > 0 {
                 let climbText = "+\(RunLabFormatting.formatElevation(meters: climb30d, units: units))"
                 if fullWidth && !dynamicTypeSize.isAccessibilitySize {
                     primarySubtitle = "\(runText) · \(climbText)"
@@ -572,9 +575,9 @@ struct OverviewTabView: View {
             }
         } else {
             let runText = formatRunCount(stats.totalRuns)
-            title = "Total Indoor"
+            title = "Total Distance"
             value = RunLabFormatting.formatDistance(meters: stats.totalDistanceMeters, units: units)
-            if stats.totalEquivalentElevationGainMeters > 0 {
+            if appStore.runScope == .indoor && stats.totalEquivalentElevationGainMeters > 0 {
                 let climb = "+\(RunLabFormatting.formatElevation(meters: stats.totalEquivalentElevationGainMeters, units: units))"
                 if fullWidth && !dynamicTypeSize.isAccessibilitySize {
                     primarySubtitle = "\(runText) · \(climb)"
@@ -597,7 +600,7 @@ struct OverviewTabView: View {
             icon: "chart.bar.fill",
             iconColor: RunLabTheme.speed,
             title: title,
-            action: { onOpenLab(.trends, .indoorDistance) },
+            action: { onOpenLab(.trends, .runningDistance) },
             accessibilityLabel: accessibilitySummary,
             accessibilityHint: "Opens Trends in Lab."
         ) {
@@ -798,7 +801,7 @@ struct OverviewTabView: View {
 
     private func recentWorkoutRow(_ session: MatchedRunSession) -> some View {
         let analysis = appStore.analysisBySessionID[session.id]
-        let distance = session.primaryDistanceMeters.map { RunLabFormatting.formatDistance(meters: $0.value, units: units) }
+        let distance = session.displayDistance.map { WorkoutTelemetryFormatting.formatDistance(meters: $0.value, activity: session.activity, units: units) }
         let duration = RunLabFormatting.formatDuration(seconds: session.activeDurationSeconds)
         let summary = workoutMetrics(for: session, analysis: analysis, includeTime: false)
             .map(\.value)
@@ -806,6 +809,9 @@ struct OverviewTabView: View {
 
         return NavigationLink(value: session.id) {
             HStack(spacing: RunLabSpacing.sm) {
+                Image(systemName: session.activitySymbol)
+                    .foregroundStyle(RunLabTheme.tint)
+                    .accessibilityHidden(true)
                 adaptiveRow {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(session.title)
@@ -889,7 +895,7 @@ struct OverviewTabView: View {
         includeTime: Bool = true
     ) -> [WorkoutMetric] {
         var metrics: [WorkoutMetric] = []
-        if let distance = session.primaryDistanceMeters {
+        if let distance = session.displayDistance {
             let duration = session.activeDurationSeconds
             if includeTime {
                 let time = RunLabFormatting.formatDuration(seconds: duration)
@@ -1029,9 +1035,9 @@ struct OverviewTabView: View {
             session.title,
             session.startDate.formatted(date: .abbreviated, time: .shortened)
         ]
-        if let distance = session.primaryDistanceMeters {
+        if let distance = session.displayDistance {
             parts.append(
-                "\(RunLabFormatting.formatDistance(meters: distance.value, units: units)), source \(distance.provenance.displayName)"
+                "\(WorkoutTelemetryFormatting.formatDistance(meters: distance.value, activity: session.activity, units: units)), source \(distance.provenance.displayName)"
             )
         }
         parts.append("Duration \(RunLabFormatting.formatDuration(seconds: session.activeDurationSeconds))")

@@ -16,7 +16,7 @@ Primary user: a high-school junior interested in biomedical engineering who runs
 
 ## Product Purpose
 
-RunLab is a private, local-only native iOS application that closes documented gaps in Apple Fitness and Strava for indoor treadmill runners: estimating indoor cardiovascular fitness (VO₂ max), flat-equivalent finishing times on hilly treadmill runs, indoor race-time predictions, automatic indoor personal records, synchronized multi-channel workout charts, automatic interval detection, and Watch-vs-treadmill measurement agreement analysis.
+RunLab is a private, local-only native iOS application that closes documented gaps in Apple Fitness and Strava for indoor treadmill runners: estimating indoor cardiovascular fitness (VO₂ max), flat-equivalent finishing times on hilly treadmill runs, indoor race-time predictions, automatic running records with indoor and outdoor filters, synchronized multi-channel workout charts, automatic interval detection, and Watch-vs-treadmill measurement agreement analysis.
 
 ## Positioning
 

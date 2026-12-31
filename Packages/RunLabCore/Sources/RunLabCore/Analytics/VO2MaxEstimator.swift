@@ -261,7 +261,7 @@ public enum VO2MaxEstimator: Sendable {
     }
 
     public static func estimate(session: MatchedRunSession, profile: UserPhysiologyProfile) -> MetricAvailability<VO2MaxEstimate> {
-        guard session.isRun, session.healthKitWorkout?.indoorClassification != .confirmedOutdoor else {
+        guard session.isIndoorRun else {
             return refused("RunLab estimates require an indoor run.")
         }
         var progression: [VO2MaxStagePoint] = []
@@ -515,7 +515,7 @@ public enum VO2MaxEstimator: Sendable {
     }
 
     public static func estimateSingleRun(session: MatchedRunSession, profile: UserPhysiologyProfile) -> MetricAvailability<VO2MaxEstimate> {
-        guard session.isRun, session.healthKitWorkout?.indoorClassification != .confirmedOutdoor else {
+        guard session.isIndoorRun else {
             return refused("RunLab estimates require an indoor run.")
         }
         let multi = estimate(session: session, profile: profile)

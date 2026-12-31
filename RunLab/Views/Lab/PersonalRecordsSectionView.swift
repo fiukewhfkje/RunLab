@@ -22,7 +22,7 @@ struct PersonalRecordsSectionView: View {
         VStack(alignment: .leading, spacing: RunLabSpacing.lg) {
             recordsListCard
             VStack(alignment: .leading, spacing: RunLabSpacing.md) {
-                Text("Indoor Totals").runLabSectionHeading()
+                Text("Running Totals").runLabSectionHeading()
                 totalsCard
             }
         }
@@ -35,7 +35,7 @@ struct PersonalRecordsSectionView: View {
                 .font(.title.bold().monospacedDigit())
                 .fontDesign(.rounded)
                 .foregroundStyle(.primary)
-                .accessibilityLabel("Total indoor distance: \(RunLabFormatting.formatDistance(meters: stats.totalDistanceMeters, units: units)).")
+                .accessibilityLabel("Total running distance: \(RunLabFormatting.formatDistance(meters: stats.totalDistanceMeters, units: units)).")
 
             Divider()
 
@@ -50,7 +50,7 @@ struct PersonalRecordsSectionView: View {
                 }
                 compactStat(label: "Time", value: RunLabFormatting.formatDuration(seconds: stats.totalActiveDurationSeconds))
                 if stats.totalEquivalentElevationGainMeters > 0 {
-                    compactStat(label: "Climb", value: RunLabFormatting.formatElevation(meters: stats.totalEquivalentElevationGainMeters, units: units))
+                    compactStat(label: "Indoor Climb", value: RunLabFormatting.formatElevation(meters: stats.totalEquivalentElevationGainMeters, units: units))
                 }
             }
         }
@@ -84,7 +84,7 @@ struct PersonalRecordsSectionView: View {
             categories.append(.greatestElevationGain)
         }
         return VStack(alignment: .leading, spacing: RunLabSpacing.md) {
-            Text("Indoor PRs").runLabSectionHeading()
+            Text("Running PRs").runLabSectionHeading()
             VStack(spacing: 0) {
                 ForEach(categories) { category in
                     if category != categories.first { Divider().padding(.horizontal, RunLabSpacing.lg) }
@@ -96,11 +96,16 @@ struct PersonalRecordsSectionView: View {
                 }
             }
             .runLabSurface()
+            Text("Timed PRs use continuous treadmill or Watch intervals. Workout totals alone count toward longest run.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
         }
     }
 
     private func achievedRecordRow(_ record: PersonalRecord) -> some View {
-        let formattedDate = record.date.formatted(date: .abbreviated, time: .omitted)
+        let date = record.date.formatted(date: .abbreviated, time: .omitted)
+        let activity = appStore.runScope == .all ? appStore.session(byID: record.sessionID)?.activityTitle : nil
+        let formattedDate = [activity, date].compactMap { $0 }.joined(separator: " · ")
         let pace = derivedPace(for: record)
         let tint = symbolColor(for: record.category)
         let stacked = dynamicTypeSize >= .xxLarge
@@ -186,7 +191,7 @@ struct PersonalRecordsSectionView: View {
         case .fastest10K:
             return RunLabFormatting.formatPace(metersPerSecond: 10000.0 / record.value, units: units)
         case .longestDistance, .greatestElevationGain:
-            guard let speed = appStore.analysis(for: record.sessionID)?.averageSpeedMetersPerSecond,
+            guard let speed = appStore.analysisBySessionID[record.sessionID]?.averageSpeedMetersPerSecond,
                   speed.isFinite, speed > 0.1 else { return nil }
             return RunLabFormatting.formatPace(metersPerSecond: speed, units: units)
         default: return nil
@@ -199,7 +204,7 @@ struct PersonalRecordsSectionView: View {
         case .fastest5K: "5K"
         case .fastest10K: "10K"
         case .longestDistance: "Longest Run"
-        case .greatestElevationGain: "Biggest Climb"
+        case .greatestElevationGain: "Indoor Climb"
         default: category.displayName
         }
     }

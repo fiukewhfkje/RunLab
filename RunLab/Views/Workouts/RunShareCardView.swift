@@ -262,10 +262,11 @@ struct RunShareCardPoster: View {
     }
 
     private var effectiveAverageSpeed: Double? {
+        guard session.activity.usesDistance else { return nil }
         if let speed = analysis.averageSpeedMetersPerSecond, speed > 0.1, speed.isFinite {
             return speed
         }
-        if let distance = session.primaryDistanceMeters?.value,
+        if let distance = session.displayDistance?.value,
            distance > 0,
            session.activeDurationSeconds > 0 {
             return distance / session.activeDurationSeconds
@@ -392,7 +393,7 @@ struct RunShareCardPoster: View {
                     .foregroundStyle(RunShareCardPalette.textPrimary)
                 Spacer(minLength: 4)
                 HStack(spacing: 4) {
-                    Image(systemName: session.activity.symbol)
+                    Image(systemName: session.activitySymbol)
                         .font(.system(size: 10, weight: .semibold))
                     Text(session.activityTitle)
                         .font(.system(size: 11, weight: .semibold))
@@ -418,7 +419,7 @@ struct RunShareCardPoster: View {
 
     private var heroMetricsSection: some View {
         let speedMode = WorkoutTelemetryFormatting.speedDisplayMode(for: session.activity)
-        let primaryDistance = session.primaryDistanceMeters
+        let primaryDistance = session.displayDistance
 
         return VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .firstTextBaseline, spacing: 10) {

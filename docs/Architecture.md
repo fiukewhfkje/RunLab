@@ -46,17 +46,17 @@ Every analyzer returns typed results wrapped with `MeasurementProvenance`, `Qual
 - **`CardiacDriftAnalyzer`, `EfficiencyAnalyzer`, `BiomechanicsAnalyzer`** — 30-second binned steady-state HR drift, `m/beat` efficiency proxy, cadence, and boundary-aligned mean step length.
 - **`IntervalDetector`** — Hysteresis-based work-interval detection with HRR-30 and HRR-60 recovery windows.
 - **`LactateThresholdEstimator`** — Experimental HR-speed deflection point (2-segment hinge OLS, zero lactate input).
-- **`DeviceAgreementAnalyzer` & `RecordsAndStatsEngine`** — Signed Watch-vs-treadmill disagreement (`100 × (Watch − treadmill) / treadmill`), Easy/Moderate/Fast binning, and automatic indoor personal records.
+- **`DeviceAgreementAnalyzer` & `RecordsAndStatsEngine`** — Signed Watch-vs-treadmill disagreement (`100 × (Watch − treadmill) / treadmill`), Easy/Moderate/Fast binning, and automatic running records.
 - **`DublinBenchmarkReference`** — Embedded aggregate-only benchmark summary and model-exploration metrics for on-device display in **Lab → Bench**.
 
 ## 4. State Management & SwiftUI Presentation (`RunLabCore/ViewModels/` + `RunLab/Views/`)
 
 - **ViewModels:** `RunLabAppStore` (`@Observable`) owns real vs. in-memory demo session isolation, HealthKit sync, preferences, and matching actions. `TreadmillCaptureViewModel` manages BLE scanning, live/replay recording, stale/pause states, and diagnostic packet logging.
 - **4-Tab Shell** ([RootTabView.swift](../RunLab/Views/Root/RootTabView.swift)):
-  - **Overview** (`OverviewTabView`, `RacePredictionDetailSheet`) — Indoor dashboard, decoupled race predictions, quick actions.
+  - **Overview** (`OverviewTabView`, `RacePredictionDetailSheet`) — Mixed workout history and running trends, decoupled race predictions, quick actions.
   - **Workouts** (`WorkoutsTabView`, `RunCalendarView`, `WorkoutDetailView`, `SynchronizedChartsView`, `SegmentInspectorView`, `RunShareCardView`, `SessionMatchSheet`, `ManualConsoleEntrySheet`) — History list/calendar, synchronized multi-channel Swift Charts cursor, custom boundary segment inspector, shareable PNG summary card (demo-watermarked when synthetic), manual console entry, and match confirmation.
   - **Capture** (`CaptureTabView`, `BLEProbeSheet`) — Foreground live FTMS recording, synthetic replay, capability inspection (`0x2ACC`), raw `0x2ACD` frame log, and `Export Raw BLE Log`.
-  - **Lab** (`LabTabView`, `DeviceAgreementSectionView`, `IndoorRecapCardView`, `PersonalRecordsSectionView`, `RunCompareView`, `TrendsAndComparisonSectionView`) — Watch-vs-treadmill agreement pilot, Dublin validation benchmark explorer, A/B run comparison, trends, indoor PRs, and BME report export.
+  - **Lab** (`LabTabView`, `DeviceAgreementSectionView`, `IndoorRecapCardView`, `PersonalRecordsSectionView`, `RunCompareView`, `TrendsAndComparisonSectionView`) — Watch-vs-treadmill agreement pilot, Dublin validation benchmark explorer, A/B run comparison, trends, running PRs, and BME report export.
 - **Global Sheets:** `OnboardingSheetView`, `SettingsSheetView`, and `MethodologyView`.
 - **Shared Components & Theme:** `RunLabTheme`, `MetricCard`, `ProvenanceBadge`, `DemoModeBanner`, `FlatEquivalentDeltaBanner`, and `StateBannerViews`.
 
@@ -66,9 +66,13 @@ Every analyzer returns typed results wrapped with `MeasurementProvenance`, `Qual
 
 ## Activity boundaries
 
-Workouts and its calendar include all available activities. Overview shows the latest and recent workouts across all activities. Volume, PRs, predictions and RunLab VO₂ max stay focused on indoor running so switching activities cannot change those trends. Compare accepts indoor and outdoor runs. Walking breaks remain part of their recorded run. Older records without an activity type retain their original running behavior.
+Workouts and its calendar include all available activities. Overview shows the latest and recent workouts across all activities. Overview and Lab share a running filter that starts at All on each launch. All includes runs awaiting classification. Indoor and Outdoor require a known setting. The filter scopes distance, counts, time, PRs and the displayed VO₂ sources. RunLab estimates, Health writes, treadmill climb and race predictions remain indoor only. Outdoor Cardio Fitness comes from Health. Compare accepts indoor and outdoor runs. Walking breaks remain part of their recorded run. Older records without an activity type retain their original running behavior.
 
 Watch activity takes precedence over a treadmill selection. A live belt recording and an indoor walk can link automatically if each has exactly one overlapping candidate, both last at least a minute, overlap covers at least 95% of the longer interval, both endpoints differ by at most 30 seconds and shared active time remains. This conservative matching rule avoids guessing between competing workouts. Other pairs remain available for manual review.
+
+Startup and sync rebuild all three summaries from local sessions without resetting the Health anchor. A total supports longest run. Timed PRs prefer continuous belt telemetry and otherwise use one source of stored distance intervals. Each interval must fit entirely inside active time. Missing time, pauses and interruptions split efforts. We interpolate within an interval at its average speed, so a boundary is approximate. The 60-second interval limit and 12 m/s ceiling are conservative screening choices. Coarser data or unexplained active-time discrepancies can leave a PR blank. Outdoor distance never implies treadmill grade.
+
+Workout symbols follow the recorded sport. Distance sports show pace on foot, splits per 100 m or yd in the pool and per 500 m rowing, and speed for rides and similar activities. Other workouts lead with time, heart rate or active energy.
 
 Graphs use available samples. A distance total alone supports average speed but cannot establish a speed trace. Extra sports use existing permissions. No new sport-specific model feeds the running estimates.
 

@@ -50,37 +50,13 @@ enum WorkoutDisplaySummary {
             return "\(count) · \(formatCompactDuration(seconds: totalDuration))"
         }
 
-        switch first {
-        case .running, .walking, .cycling, .hiking:
-            let distances = sessions.compactMap { $0.primaryDistanceMeters?.value }
-            if !distances.isEmpty {
-                let total = RunLabFormatting.formatDistance(meters: distances.reduce(0, +), units: units)
-                return "\(count) · \(total)"
-            }
-            guard totalDuration >= 30 else { return count }
-            return "\(count) · \(formatCompactDuration(seconds: totalDuration))"
-        case .swimming:
-            let distances = sessions.compactMap { $0.primaryDistanceMeters?.value }
-            if !distances.isEmpty {
-                return "\(count) · \(formatSwimDistance(meters: distances.reduce(0, +), units: units))"
-            }
-            guard totalDuration >= 30 else { return count }
-            return "\(count) · \(formatCompactDuration(seconds: totalDuration))"
-        case .other:
-            guard totalDuration >= 30 else { return count }
-            return "\(count) · \(formatCompactDuration(seconds: totalDuration))"
+        let distances = sessions.compactMap { $0.displayDistance?.value }
+        if !distances.isEmpty {
+            let total = WorkoutTelemetryFormatting.formatDistance(meters: distances.reduce(0, +), activity: first, units: units)
+            return "\(count) · \(total)"
         }
-    }
-
-    static func formatSwimDistance(meters: Double, units: UnitPreference) -> String {
-        guard meters.isFinite, meters > 0 else { return "—" }
-        switch units {
-        case .metric:
-            return "\(Int(meters.rounded()).formatted()) m"
-        case .imperial:
-            let yards = meters * 1.0936133
-            return "\(Int(yards.rounded()).formatted()) yd"
-        }
+        guard totalDuration >= 30 else { return count }
+        return "\(count) · \(formatCompactDuration(seconds: totalDuration))"
     }
 
     static func formatCompactDuration(seconds: TimeInterval) -> String {
@@ -230,7 +206,7 @@ struct RunCalendarView<Row: View>: View {
                     let hasSessions = !daySessions.isEmpty
                     let isSelected = date == selection
                     let isToday = calendar.isDateInToday(date)
-                    let dotCount = min(daySessions.count, 3)
+                    let symbols = daySessions.prefix(2).map(\.activitySymbol)
 
                     Button { self.selection = date } label: {
                         VStack(spacing: 3) {
@@ -258,14 +234,17 @@ struct RunCalendarView<Row: View>: View {
 
                             HStack(spacing: 2) {
                                 if hasSessions {
-                                    ForEach(0..<dotCount, id: \.self) { _ in
-                                        Circle()
-                                            .fill(isSelected ? RunLabTheme.tint.opacity(0.65) : RunLabTheme.tint)
-                                            .frame(width: 4, height: 4)
+                                    ForEach(symbols.indices, id: \.self) { index in
+                                        Image(systemName: symbols[index])
+                                            .resizable()
+                                            .scaledToFit()
+                                            .frame(width: 12, height: 12)
+                                            .foregroundStyle(RunLabTheme.tint)
                                     }
+                                    if daySessions.count > 2 { Image(systemName: "plus").font(.caption2) }
                                 } else {
                                     Color.clear
-                                        .frame(width: 4, height: 4)
+                                        .frame(width: 12, height: 12)
                                 }
                             }
                             .accessibilityHidden(true)
@@ -292,6 +271,7 @@ struct RunCalendarView<Row: View>: View {
             parts.append("no workouts")
         } else {
             parts.append(WorkoutDisplaySummary.summary(for: sessions, units: units))
+            parts.append(Set(sessions.map(\.activityTitle)).sorted().joined(separator: ", "))
             if sessions.contains(where: { $0.healthKitWorkout?.indoorClassification == .ambiguousNeedsReview }) {
                 parts.append("needs review")
             }

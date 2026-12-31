@@ -287,7 +287,7 @@ struct RunLabSecondaryButtonStyle: ButtonStyle {
 
 enum LabTrendAnchor: Hashable {
     case vo2Max
-    case indoorDistance
+    case runningDistance
 }
 
 struct LabDeepLink: Equatable {

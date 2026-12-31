@@ -10,19 +10,21 @@ enum WorkoutTelemetryFormatting {
         case pace
         case speed
         case swimPace100
+        case rowingSplit
     }
 
     static func speedDisplayMode(for activity: WorkoutActivity) -> SpeedDisplayMode {
         switch activity {
         case .running, .walking, .hiking: .pace
+        case .other("Rowing"): .rowingSplit
         case .cycling, .other: .speed
         case .swimming: .swimPace100
         }
     }
 
     static func formatDistance(meters: Double, activity: WorkoutActivity, units: UnitPreference) -> String {
-        if activity == .swimming {
-            if units == .imperial {
+        if activity == .swimming || activity == .other("Rowing") {
+            if activity == .swimming && units == .imperial {
                 let yards = (meters / 0.9144).rounded()
                 return "\(yards.formatted(.number.precision(.fractionLength(0)))) yd"
             }
@@ -38,18 +40,16 @@ enum WorkoutTelemetryFormatting {
     ) -> (number: String, unit: String)? {
         guard metersPerSecond.isFinite, metersPerSecond > 0.1 else { return nil }
         switch mode {
-        case .pace:
-            let unitMeters = units == .imperial ? RunLabFormatting.metersPerMile : 1000.0
-            let secondsPerUnit = unitMeters / metersPerSecond
-            guard secondsPerUnit.isFinite, secondsPerUnit > 0, secondsPerUnit < 3600 else { return nil }
-            let rounded = Int(secondsPerUnit.rounded())
-            return (String(format: "%d:%02d", rounded / 60, rounded % 60), units.paceUnitShort)
-        case .swimPace100:
-            let unitMeters = units == .imperial ? 91.44 : 100.0
-            let secondsPer100 = unitMeters / metersPerSecond
-            guard secondsPer100.isFinite, secondsPer100 > 0, secondsPer100 < 3600 else { return nil }
-            let rounded = Int(secondsPer100.rounded())
-            return (String(format: "%d:%02d", rounded / 60, rounded % 60), units == .imperial ? "/100yd" : "/100m")
+        case .pace, .swimPace100, .rowingSplit:
+            let (meters, suffix): (Double, String) = switch mode {
+            case .swimPace100: units == .imperial ? (91.44, "/100yd") : (100, "/100m")
+            case .rowingSplit: (500, "/500m")
+            default: (units == .imperial ? RunLabFormatting.metersPerMile : 1000, units.paceUnitShort)
+            }
+            let seconds = meters / metersPerSecond
+            guard seconds.isFinite, seconds > 0, seconds < 3600 else { return nil }
+            let rounded = Int(seconds.rounded())
+            return (String(format: "%d:%02d", rounded / 60, rounded % 60), suffix)
         case .speed:
             let value = RunLabFormatting.speedValue(metersPerSecond: metersPerSecond, units: units)
             guard value.isFinite, value > 0 else { return nil }
@@ -173,7 +173,7 @@ enum WorkoutTelemetryFormatting {
         origin: Date,
         end: Double
     ) -> (points: [(second: Double, speedMPS: Double)], gapThreshold: Double) {
-        guard let watch = session.healthKitWorkout else { return ([], 10) }
+        guard session.activity.usesDistance, let watch = session.healthKitWorkout else { return ([], 10) }
         let pauses = mergedPauseIntervals(for: session)
         let maxPlausibleSpeed: Double = {
             switch session.activity {
@@ -301,6 +301,7 @@ enum WorkoutTelemetryFormatting {
         origin: Date,
         end: Double
     ) -> [(second: Double, meters: Double)] {
+        guard session.activity.usesDistance else { return [] }
         if let tm = session.treadmillSession {
             let shift = session.matchMetadata?.clockOffsetSeconds ?? 0
             let points = tm.samples.compactMap { sample -> (second: Double, meters: Double)? in
@@ -842,7 +843,7 @@ struct SynchronizedChartsView: View {
             averageSpeedMPS = spdSum / Double(spdCount)
         } else if speedFromWatchFallback && !speedMPSFallback.samples.isEmpty {
             averageSpeedMPS = speedMPSFallback.samples.reduce(0) { $0 + $1.value } / Double(speedMPSFallback.samples.count)
-        } else if let session, let dist = session.primaryDistanceMeters?.value, dist > 0, session.activeDurationSeconds > 0 {
+        } else if let session, let dist = session.displayDistance?.value, dist > 0, session.activeDurationSeconds > 0 {
             averageSpeedMPS = dist / session.activeDurationSeconds
         } else {
             averageSpeedMPS = nil

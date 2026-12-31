@@ -12,10 +12,10 @@ struct TrendsAndComparisonSectionView: View {
 
     var body: some View {
         let now = Date()
-        let sessions = appStore.indoorRuns.reversed()
+        let sessions = appStore.selectedRuns.reversed()
         let volumeSamples: [VolumeSessionSample] = sessions.compactMap { session in
             guard session.startDate <= now else { return nil }
-            let analysis = appStore.analysis(for: session.id)
+            let analysis = appStore.analysisBySessionID[session.id]
             let distance = session.primaryDistanceMeters?.value
                 ?? analysis?.flatEquivalent.value?.actualDistanceMeters
                 ?? 0
@@ -32,7 +32,7 @@ struct TrendsAndComparisonSectionView: View {
         let hasClimb = volumeSamples.contains { $0.elevationGainMeters > 0 }
 
         let indoor = sessions.compactMap { session -> TrendPoint? in
-            guard let estimate = appStore.effectiveVO2Max(for: session.id).value
+            guard session.isIndoorRun, let estimate = appStore.effectiveVO2Max(for: session.id).value
             else { return nil }
             return TrendPoint(
                 id: session.id,
@@ -43,7 +43,7 @@ struct TrendsAndComparisonSectionView: View {
                 color: RunLabTheme.vo2
             )
         }
-        let outdoor = appStore.activeOutdoorVO2Samples.reversed().map {
+        let outdoor: [TrendPoint] = appStore.runScope == .indoor ? [] : appStore.activeOutdoorVO2Samples.reversed().map {
             TrendPoint(
                 id: $0.id,
                 sessionID: nil,
@@ -60,7 +60,7 @@ struct TrendsAndComparisonSectionView: View {
                     VO2TrendCardContent(
                         indoor: indoor,
                         outdoor: outdoor,
-                        pooled: appStore.longitudinalVO2Max.value
+                        pooled: appStore.runScope == .outdoor ? nil : appStore.longitudinalVO2Max.value
                     )
                 }
                 .id(LabTrendAnchor.vo2Max)
@@ -70,7 +70,7 @@ struct TrendsAndComparisonSectionView: View {
                 let climb = hasClimb && (showClimb || !hasDistance)
                 VStack(alignment: .leading, spacing: RunLabSpacing.md) {
                     HStack(alignment: .center, spacing: RunLabSpacing.sm) {
-                        Text(climb ? "Indoor Climb" : "Indoor Distance")
+                        Text(climb ? "Indoor Climb" : "Running Distance")
                             .runLabSectionHeading()
                         Spacer(minLength: RunLabSpacing.xs)
                         if hasDistance && hasClimb {
@@ -90,14 +90,14 @@ struct TrendsAndComparisonSectionView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .runLabSurface()
                 }
-                .id(LabTrendAnchor.indoorDistance)
+                .id(LabTrendAnchor.runningDistance)
             }
 
             if !hasDistance && !hasClimb && indoor.isEmpty && outdoor.isEmpty {
                 ContentUnavailableView(
                     "No Trends Yet",
                     systemImage: "chart.xyaxis.line",
-                    description: Text("Add an indoor run with distance or heart rate data.")
+                    description: Text("Choose another filter or add a run with distance data.")
                 )
             }
         }
@@ -159,7 +159,7 @@ struct TrendsAndComparisonSectionView: View {
     }
 }
 
-// MARK: - Scalable Indoor Volume (1M Daily · 3M Weekly · 1Y Monthly)
+// MARK: - Scalable Running Volume (1M Daily · 3M Weekly · 1Y Monthly)
 
 private struct VolumeSessionSample {
     let id: UUID
@@ -634,7 +634,7 @@ private struct VolumeBarChart: View {
         .frame(height: 184)
         .transaction { $0.animation = nil }
         .sensoryFeedback(.selection, trigger: selectedID) { _, new in new != nil }
-        .accessibilityLabel("Indoor volume, \(scale.periodTitle)")
+        .accessibilityLabel("\(climb ? "Indoor climb" : "Running distance"), \(scale.periodTitle)")
 
         if isScrollable {
             chart

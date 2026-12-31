@@ -1,6 +1,41 @@
 import Foundation
 
+public enum RunScope: String, CaseIterable, Sendable {
+    case all = "All"
+    case indoor = "Indoor"
+    case outdoor = "Outdoor"
+
+    public func includes(_ session: MatchedRunSession) -> Bool {
+        switch self {
+        case .all: session.isRun
+        case .indoor: session.isIndoorRun
+        case .outdoor: session.isRun && session.healthKitWorkout?.indoorClassification == .confirmedOutdoor
+        }
+    }
+}
+
 public enum RecordsAndStatsEngine: Sendable {
+    private static func recordGroups(_ data: RunData) -> [[RunSpan]] {
+        if data.session.isIndoorRun && !data.spans.isEmpty { return data.groups() }
+        guard let watch = data.session.healthKitWorkout,
+              abs(data.seconds - watch.activeDurationSeconds) < 1 else { return [] }
+        let samples = SourceDeduplicator.selectSingleSourceSamples(
+            watch.watchDistanceSamples, preferredSource: watch.source, workoutWindow: watch.window
+        ).selectedSamples
+        var groups: [[RunSpan]] = []
+        var previousEnd = watch.startDate
+        for sample in samples {
+            defer { previousEnd = max(previousEnd, sample.end) }
+            guard sample.start >= previousEnd, sample.duration > 0, sample.duration <= 60,
+                  sample.value <= 12 * sample.duration,
+                  data.windows.contains(where: { $0.start <= sample.start && sample.end <= $0.end }) else { continue }
+            if groups.last?.last?.end != sample.start { groups.append([]) }
+            groups[groups.count - 1].append(RunSpan(start: sample.start, end: sample.end,
+                speed: sample.value / sample.duration, grade: nil))
+        }
+        return groups
+    }
+
     private static func bestWindow(_ group: [RunSpan], target: Double, byTime: Bool, flat: Bool) -> Double? {
         var best: Double?
         for steps in [group, Array(group.reversed())] {
@@ -40,7 +75,7 @@ public enum RecordsAndStatsEngine: Sendable {
         var records: [PersonalRecordCategory: PersonalRecord] = [:]
         for session in sessions where session.isRun {
             let data = RunData(session)
-            let groups = data.groups()
+            let groups = recordGroups(data)
             for category in PersonalRecordCategory.allCases {
                 let value: Double?
                 let unit: String
