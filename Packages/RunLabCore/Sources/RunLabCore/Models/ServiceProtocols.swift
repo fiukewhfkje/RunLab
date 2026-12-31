@@ -66,6 +66,55 @@ extension IndoorVO2HealthSample {
     }
 }
 
+public enum IndoorVO2ExportResult: Sendable, Equatable {
+    case saved(count: Int, skippedCount: Int, savedAt: Date)
+    case upToDate(skippedCount: Int, checkedAt: Date)
+    case noEligibleSamples
+    case healthDataUnavailable
+    case writePermissionNotDetermined
+    case writePermissionDenied
+    case versionLimitReached
+    case notSupported
+    case failed(message: String, at: Date)
+}
+
+public enum IndoorVO2ExportStatus: Sendable, Equatable {
+    case idle
+    case exporting
+    case disabled
+    case demoMode
+    case healthDataUnavailable
+    case noEligibleSamples
+    case saved(count: Int, skippedCount: Int, at: Date)
+    case upToDate(skippedCount: Int, at: Date)
+    case writePermissionNotDetermined
+    case writePermissionDenied
+    case versionLimitReached
+    case notSupported
+    case failed(message: String, at: Date)
+
+    public var isFailure: Bool {
+        switch self {
+        case .writePermissionNotDetermined, .writePermissionDenied,
+             .versionLimitReached, .notSupported, .failed:
+            return true
+        case .idle, .exporting, .disabled, .demoMode,
+             .healthDataUnavailable, .noEligibleSamples, .saved, .upToDate:
+            return false
+        }
+    }
+
+    public var canRetry: Bool {
+        switch self {
+        case .writePermissionNotDetermined, .writePermissionDenied, .failed:
+            return true
+        case .idle, .exporting, .disabled, .demoMode, .healthDataUnavailable,
+             .noEligibleSamples, .saved, .upToDate, .versionLimitReached, .notSupported:
+            return false
+        }
+    }
+}
+
 public protocol HealthKitServiceProtocol: Sendable {
     var isHealthDataAvailable: Bool { get }
     func requestReadAuthorization() async throws -> HealthAuthorizationState
@@ -73,7 +122,7 @@ public protocol HealthKitServiceProtocol: Sendable {
     func fetchWorkoutDelta(anchorData: Data?, forceFullRefresh: Bool) async throws -> HealthSyncDelta
     func refreshSamples(forWorkoutIDs workoutIDs: [UUID]) async throws -> [HealthKitWorkoutRecord]
     func fetchOutdoorVO2Max(limit: Int) async throws -> [OutdoorVO2MaxSample]
-    func saveIndoorVO2MaxSamples(_ samples: [IndoorVO2HealthSample]) async
+    func saveIndoorVO2MaxSamples(_ samples: [IndoorVO2HealthSample]) async -> IndoorVO2ExportResult
 }
 
 public extension HealthKitServiceProtocol {
@@ -81,7 +130,11 @@ public extension HealthKitServiceProtocol {
         try await fetchWorkoutDelta(anchorData: forceFullRefresh ? nil : anchorData)
     }
 
-    func saveIndoorVO2MaxSamples(_ samples: [IndoorVO2HealthSample]) async {}
+    func saveIndoorVO2MaxSamples(_ samples: [IndoorVO2HealthSample]) async -> IndoorVO2ExportResult {
+        guard isHealthDataAvailable else { return .healthDataUnavailable }
+        guard !samples.isEmpty else { return .noEligibleSamples }
+        return .notSupported
+    }
 }
 
 public enum BLEConnectionState: Sendable, Equatable {
@@ -192,6 +245,8 @@ public protocol SessionStoreProtocol: Sendable {
     func savePreferences(_ preferences: AppPreferences) async throws
     func loadHealthKitAnchor() async throws -> Data?
     func saveHealthKitAnchor(_ data: Data?) async throws
+    func loadHiddenHealthKitWorkoutIDs() async throws -> Set<UUID>
+    func saveHiddenHealthKitWorkoutIDs(_ ids: Set<UUID>) async throws
     func loadOutdoorVO2Samples() async throws -> [OutdoorVO2MaxSample]
     func saveOutdoorVO2Samples(_ samples: [OutdoorVO2MaxSample]) async throws
 }

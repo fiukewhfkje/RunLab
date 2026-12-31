@@ -1,3 +1,4 @@
+#if DEBUG
 import RunLabCore
 import SwiftUI
 
@@ -302,4 +303,5 @@ private struct BLELogShareSheet: UIViewControllerRepresentable {
 
     func updateUIViewController(_ uiViewController: UIActivityViewController, context: Context) {}
 }
+#endif
 #endif

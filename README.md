@@ -14,6 +14,12 @@ RunLab is a native iPhone app for runners who want to understand their treadmill
 
 These screenshots use synthetic workouts. The [science walkthrough](docs/ScienceWalkthrough.md) explains the models, and the [core package](Packages/RunLabCore) contains the calculations and tests.
 
+## Explore a workout
+
+- Tap a metric to see what it means and where it came from. Tap a split or detected interval to inspect that part of a workout. Mile and kilometer splits require a recorded distance or speed series.
+- Choose **Compare Runs** from a run’s menu to line up two runs by elapsed percentage. The chart offers heart rate, speed and grade when both runs have samples. Lab shows one-minute recovery when at least two runs in the selected filter have readings.
+- Settings shows the indoor VO₂ export result and offers retry when appropriate. Deleting a workout in RunLab leaves Apple Health unchanged. **Settings → Storage → Restore Hidden Workouts** reimports accessible Health workouts only. Local notes, manual entries and treadmill traces are not backed up there.
+
 ## Quick Start
 
 ### 1. Run the app on iPhone

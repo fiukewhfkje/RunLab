@@ -11,11 +11,12 @@ struct RunCompareView: View {
     @State private var sessionAID: UUID?
     @State private var sessionBID: UUID?
 
-    init(appStore: RunLabAppStore) {
+    init(appStore: RunLabAppStore, initialID: UUID? = nil) {
         self.appStore = appStore
         let sessions = appStore.runningSessions
-        _sessionAID = State(initialValue: sessions.first?.id)
-        _sessionBID = State(initialValue: sessions.dropFirst().first?.id)
+        let first = initialID ?? sessions.first?.id
+        _sessionAID = State(initialValue: first)
+        _sessionBID = State(initialValue: sessions.first { $0.id != first }?.id)
     }
 
     private var sessions: [MatchedRunSession] {
@@ -74,9 +75,10 @@ struct RunCompareView: View {
                         if sessionA.id == sessionB.id {
                             Text("Choose two different runs.")
                         } else if let payload = comparisonPayload {
-                            HeartRateOverlayChartCard(
+                            ComparisonChart(
                                 analysisA: payload.analysisA,
-                                analysisB: payload.analysisB
+                                analysisB: payload.analysisB,
+                                units: units
                             )
 
                             let hiddenIDs: Set<String> = ["efficiency", "cardiac_drift", "device_disagreement"]
@@ -350,37 +352,104 @@ struct RunCompareView: View {
     }
 }
 
-private struct OverlayHeartRateSample: Identifiable {
+
+private enum ComparisonMetric: String, CaseIterable {
+    case heart = "Heart Rate", speed = "Speed", grade = "Grade"
+
+    func value(_ point: SynchronizedTracePoint, units: UnitPreference) -> Double? {
+        guard !point.isGap else { return nil }
+        switch self {
+        case .heart:
+            guard let hr = point.heartRateBPM, hr.isFinite, hr > 0 else { return nil }
+            return hr
+        case .speed:
+            guard let speed = point.speedMetersPerSecond, speed.isFinite, speed >= 0 else { return nil }
+            return speed * (units == .imperial ? 3600 / 1609.344 : 3.6)
+        case .grade:
+            guard let grade = point.inclinePercent, grade.isFinite else { return nil }
+            return grade
+        }
+    }
+
+    func unit(_ units: UnitPreference) -> String {
+        switch self {
+        case .heart: "bpm"
+        case .speed: units == .imperial ? "mph" : "km/h"
+        case .grade: "%"
+        }
+    }
+}
+
+private struct ComparisonChart: View {
+    let analysisA: WorkoutAnalysisSnapshot
+    let analysisB: WorkoutAnalysisSnapshot
+    let units: UnitPreference
+    @State private var selection = ComparisonMetric.heart
+
+    var body: some View {
+        let metrics = ComparisonMetric.allCases.filter { metric in
+            analysisA.synchronizedTrace.contains { metric.value($0, units: units) != nil }
+                && analysisB.synchronizedTrace.contains { metric.value($0, units: units) != nil }
+        }
+        if let first = metrics.first {
+            let active = metrics.contains(selection) ? selection : first
+            if metrics.count > 1 {
+                Picker("Compare", selection: Binding(get: { active }, set: { selection = $0 })) {
+                    ForEach(metrics, id: \.self) { Text($0.rawValue).tag($0) }
+                }
+                .pickerStyle(.segmented)
+            }
+            OverlayChartCard(analysisA: analysisA, analysisB: analysisB, metric: active, units: units)
+                .id(active)
+        } else {
+            Text("These runs have no chart data in common.").foregroundStyle(.secondary)
+        }
+    }
+}
+
+private struct OverlaySample: Identifiable {
     let id: String
     let runLabel: String
     let seriesKey: String
     let elapsedPercent: Double
-    let bpm: Double
+    let reading: Double
     let isSingleton: Bool
 }
 
-private struct HeartRateOverlayChartCard: View {
+private struct OverlayChartCard: View {
     private let accessibilitySummary: String
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     private let averageA: String?
     private let averageB: String?
     private let latestA: String?
     private let latestB: String?
-    private let samplesA: [OverlayHeartRateSample]
-    private let samplesB: [OverlayHeartRateSample]
-    private let combinedSamples: [OverlayHeartRateSample]
+    private let samplesA: [OverlaySample]
+    private let samplesB: [OverlaySample]
+    private let combinedSamples: [OverlaySample]
     private let yDomain: ClosedRange<Double>
     @State private var selectedPercent: Double?
 
-    init(analysisA: WorkoutAnalysisSnapshot, analysisB: WorkoutAnalysisSnapshot) {
-        let valuesA = analysisA.synchronizedTrace.compactMap(Self.validBPM)
-        let valuesB = analysisB.synchronizedTrace.compactMap(Self.validBPM)
-        averageA = Self.averageText(valuesA)
-        averageB = Self.averageText(valuesB)
-        accessibilitySummary = Self.summarySentence(label: "Run A", bpms: valuesA)
-            + " " + Self.summarySentence(label: "Run B", bpms: valuesB)
-        let builtA = Self.buildSamples(from: analysisA.synchronizedTrace, runLabel: "Run A")
-        let builtB = Self.buildSamples(from: analysisB.synchronizedTrace, runLabel: "Run B")
+    private let metric: ComparisonMetric
+    private let unit: String
+
+    init(analysisA: WorkoutAnalysisSnapshot, analysisB: WorkoutAnalysisSnapshot, metric: ComparisonMetric, units: UnitPreference) {
+        self.metric = metric
+        let unit = metric.unit(units)
+        self.unit = unit
+        let read = { (point: SynchronizedTracePoint) in metric.value(point, units: units) }
+        let valuesA = analysisA.synchronizedTrace.compactMap(read)
+        let valuesB = analysisB.synchronizedTrace.compactMap(read)
+        func average(_ values: [Double]) -> String? {
+            guard !values.isEmpty else { return nil }
+            return Self.format(values.reduce(0, +) / Double(values.count), unit: unit)
+        }
+        let a = average(valuesA)
+        let b = average(valuesB)
+        averageA = a
+        averageB = b
+        accessibilitySummary = "\(metric.rawValue) sample averages. A \(a ?? "unavailable"), B \(b ?? "unavailable")"
+        let builtA = Self.buildSamples(from: analysisA.synchronizedTrace, runLabel: "Run A", read: read)
+        let builtB = Self.buildSamples(from: analysisB.synchronizedTrace, runLabel: "Run B", read: read)
         samplesA = builtA
         samplesB = builtB
         latestA = builtA.last?.id
@@ -391,43 +460,23 @@ private struct HeartRateOverlayChartCard: View {
         let values = valuesA + valuesB
         if let rawMin = values.min(), let rawMax = values.max() {
             let span = max(0, rawMax - rawMin)
-            let minSpan = 20.0
-            if span >= minSpan {
-                let pad = span * 0.1
-                self.yDomain = max(0, rawMin - pad)...(rawMax + pad)
-            } else {
-                let center = (rawMin + rawMax) / 2.0
-                self.yDomain = max(0, center - minSpan / 2.0)...(center + minSpan / 2.0)
-            }
+            let center = (rawMin + rawMax) / 2
+            let radius = max(metric == .heart ? 10 : 1, span * 0.6)
+            let lower = metric == .grade ? center - radius : max(0, center - radius)
+            yDomain = lower...(center + radius)
         } else {
-            self.yDomain = 90...190
+            yDomain = 0...1
         }
     }
 
-    private static func validBPM(_ point: SynchronizedTracePoint) -> Double? {
-        guard !point.isGap, let bpm = point.heartRateBPM, bpm.isFinite, bpm > 0 else { return nil }
-        return bpm
-    }
-
-    private static func averageText(_ values: [Double]) -> String? {
-        guard !values.isEmpty else { return nil }
-        return String(format: "%.0f bpm", values.reduce(0, +) / Double(values.count))
-    }
-
-    private static func summarySentence(label: String, bpms: [Double]) -> String {
-        guard !bpms.isEmpty else {
-            return "\(label) has no heart rate trace."
-        }
-        let avg = bpms.reduce(0, +) / Double(bpms.count)
-        let minVal = bpms.min() ?? avg
-        let maxVal = bpms.max() ?? avg
-        return String(format: "%@ avg %.0f bpm, range %.0f to %.0f.", label, avg, minVal, maxVal)
+    private static func format(_ value: Double, unit: String) -> String {
+        String(format: unit == "bpm" ? "%.0f %@" : "%.1f %@", value, unit)
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: RunLabSpacing.md) {
             HStack(alignment: .firstTextBaseline) {
-                Text("Heart Rate")
+                Text(metric.rawValue)
                     .font(.headline)
                     .foregroundStyle(.primary)
                     .accessibilityAddTraits(.isHeader)
@@ -445,7 +494,7 @@ private struct HeartRateOverlayChartCard: View {
 
             VStack(alignment: .leading, spacing: RunLabSpacing.md) {
                 if combinedSamples.isEmpty {
-                    Text("No heart rate data.")
+                    Text("No samples.")
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                         .padding(.vertical, RunLabSpacing.sm)
@@ -454,16 +503,16 @@ private struct HeartRateOverlayChartCard: View {
                     let pointB = selectedPercent.flatMap { Self.nearestSample(in: samplesB, to: $0) }
                     let labelA = selectedPercent.map { String(format: "A · %.0f%%", $0) } ?? "A avg"
                     let labelB = selectedPercent.map { String(format: "B · %.0f%%", $0) } ?? "B avg"
-                    let valueA = selectedPercent != nil ? (pointA.map { String(format: "%.0f bpm", $0.bpm) } ?? "—") : (averageA ?? "—")
-                    let valueB = selectedPercent != nil ? (pointB.map { String(format: "%.0f bpm", $0.bpm) } ?? "—") : (averageB ?? "—")
+                    let valueA = selectedPercent != nil ? (pointA.map { Self.format($0.reading, unit: unit) } ?? "—") : (averageA ?? "—")
+                    let valueB = selectedPercent != nil ? (pointB.map { Self.format($0.reading, unit: unit) } ?? "—") : (averageB ?? "—")
 
                     HStack(alignment: .top) {
                         let layout = dynamicTypeSize >= .xxLarge
                             ? AnyLayout(VStackLayout(alignment: .leading, spacing: RunLabSpacing.md))
                             : AnyLayout(HStackLayout(spacing: RunLabSpacing.sm))
                         layout {
-                            heartRateReadout(labelA, value: valueA, color: RunLabTheme.speed)
-                            heartRateReadout(labelB, value: valueB, color: RunLabTheme.heartRate)
+                            metricReadout(labelA, value: valueA, color: RunLabTheme.speed)
+                            metricReadout(labelB, value: valueB, color: RunLabTheme.heartRate)
                         }
                         Button {
                             selectedPercent = nil
@@ -487,11 +536,11 @@ private struct HeartRateOverlayChartCard: View {
                             if sample.runLabel == "Run A" && !sample.isSingleton {
                                 AreaMark(
                                     x: .value("Elapsed (%)", sample.elapsedPercent),
-                                    yStart: .value("HR (bpm)", yDomain.lowerBound),
-                                    yEnd: .value("HR (bpm)", sample.bpm),
+                                    yStart: .value(metric.rawValue, yDomain.lowerBound),
+                                    yEnd: .value(metric.rawValue, sample.reading),
                                     series: .value("Segment", sample.seriesKey)
                                 )
-                                .interpolationMethod(.catmullRom)
+                                .interpolationMethod(.linear)
                                 .foregroundStyle(LinearGradient(
                                     colors: [RunLabTheme.speed.opacity(0.26), RunLabTheme.speed.opacity(0)],
                                     startPoint: .top, endPoint: .bottom
@@ -500,7 +549,7 @@ private struct HeartRateOverlayChartCard: View {
                             if sample.isSingleton || (selectedPercent == nil && (sample.id == latestA || sample.id == latestB)) {
                                 PointMark(
                                     x: .value("Elapsed (%)", sample.elapsedPercent),
-                                    y: .value("HR (bpm)", sample.bpm)
+                                    y: .value(metric.rawValue, sample.reading)
                                 )
                                 .foregroundStyle(by: .value("Run", sample.runLabel))
                                 .symbolSize(48)
@@ -508,11 +557,11 @@ private struct HeartRateOverlayChartCard: View {
                             if !sample.isSingleton {
                                 LineMark(
                                     x: .value("Elapsed (%)", sample.elapsedPercent),
-                                    y: .value("HR (bpm)", sample.bpm),
+                                    y: .value(metric.rawValue, sample.reading),
                                     series: .value("Segment", sample.seriesKey)
                                 )
                                 .foregroundStyle(by: .value("Run", sample.runLabel))
-                                .interpolationMethod(.catmullRom)
+                                .interpolationMethod(.linear)
                                 .lineStyle(StrokeStyle(lineWidth: 2.5, lineCap: .round, lineJoin: .round, dash: sample.runLabel == "Run B" ? [6, 4] : []))
                             }
                         }
@@ -521,18 +570,18 @@ private struct HeartRateOverlayChartCard: View {
                                 .foregroundStyle(Color.primary.opacity(0.4))
                                 .lineStyle(StrokeStyle(lineWidth: 1.25))
                             if let a = pointA {
-                                PointMark(x: .value("Elapsed (%)", a.elapsedPercent), y: .value("HR (bpm)", a.bpm))
+                                PointMark(x: .value("Elapsed (%)", a.elapsedPercent), y: .value(metric.rawValue, a.reading))
                                     .foregroundStyle(RunLabTheme.speed.opacity(0.28))
                                     .symbolSize(130)
-                                PointMark(x: .value("Elapsed (%)", a.elapsedPercent), y: .value("HR (bpm)", a.bpm))
+                                PointMark(x: .value("Elapsed (%)", a.elapsedPercent), y: .value(metric.rawValue, a.reading))
                                     .foregroundStyle(RunLabTheme.speed)
                                     .symbolSize(48)
                             }
                             if let b = pointB {
-                                PointMark(x: .value("Elapsed (%)", b.elapsedPercent), y: .value("HR (bpm)", b.bpm))
+                                PointMark(x: .value("Elapsed (%)", b.elapsedPercent), y: .value(metric.rawValue, b.reading))
                                     .foregroundStyle(RunLabTheme.heartRate.opacity(0.28))
                                     .symbolSize(130)
-                                PointMark(x: .value("Elapsed (%)", b.elapsedPercent), y: .value("HR (bpm)", b.bpm))
+                                PointMark(x: .value("Elapsed (%)", b.elapsedPercent), y: .value(metric.rawValue, b.reading))
                                     .foregroundStyle(RunLabTheme.heartRate)
                                     .symbolSize(48)
                             }
@@ -545,8 +594,8 @@ private struct HeartRateOverlayChartCard: View {
                     .chartLegend(.hidden)
                     .chartXScale(domain: 0.0...100.0, range: .plotDimension(padding: 5))
                     .chartYScale(domain: yDomain)
-                    .chartXAxisLabel("Run progress")
-                    .chartYAxisLabel("bpm")
+                    .chartXAxisLabel("Elapsed time (%)")
+                    .chartYAxisLabel(unit)
                     .chartXAxis {
                         AxisMarks(values: [0.0, 25, 50, 75, 100]) { value in
                             AxisValueLabel {
@@ -562,8 +611,8 @@ private struct HeartRateOverlayChartCard: View {
                         AxisMarks(values: .automatic(desiredCount: 4)) { value in
                             AxisGridLine().foregroundStyle(Color.primary.opacity(0.06))
                             AxisValueLabel {
-                                if let bpm = value.as(Double.self) {
-                                    Text(String(format: "%.0f", bpm))
+                                if let reading = value.as(Double.self) {
+                                    Text(String(format: metric == .heart ? "%.0f" : "%.1f", reading))
                                         .font(.caption2.monospacedDigit())
                                         .foregroundStyle(.secondary)
                                 }
@@ -608,7 +657,7 @@ private struct HeartRateOverlayChartCard: View {
         }
     }
 
-    private func heartRateReadout(_ label: String, value: String, color: Color) -> some View {
+    private func metricReadout(_ label: String, value: String, color: Color) -> some View {
         LabReadout(label, value: value)
             .foregroundStyle(color)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -631,24 +680,24 @@ private struct HeartRateOverlayChartCard: View {
     }
 
     private static func nearestSample(
-        in samples: [OverlayHeartRateSample],
+        in samples: [OverlaySample],
         to percent: Double
-    ) -> OverlayHeartRateSample? {
+    ) -> OverlaySample? {
         guard !samples.isEmpty else { return nil }
         let candidate = samples.min { abs($0.elapsedPercent - percent) < abs($1.elapsedPercent - percent) }
-        guard let candidate, abs(candidate.elapsedPercent - percent) <= 6 else { return nil }
+        guard let candidate, abs(candidate.elapsedPercent - percent) <= 0.6 else { return nil }
         return candidate
     }
 
-    private static func buildSamples(from trace: [SynchronizedTracePoint], runLabel: String) -> [OverlayHeartRateSample] {
+    private static func buildSamples(from trace: [SynchronizedTracePoint], runLabel: String, read: (SynchronizedTracePoint) -> Double?) -> [OverlaySample] {
         guard !trace.isEmpty else { return [] }
         let totalDuration = max(1.0, trace.last?.elapsedSeconds ?? 0)
 
-        var segments: [[(index: Int, pct: Double, bpm: Double)]] = []
-        var current: [(index: Int, pct: Double, bpm: Double)] = []
+        var segments: [[(index: Int, pct: Double, reading: Double)]] = []
+        var current: [(index: Int, pct: Double, reading: Double)] = []
 
         for (index, point) in trace.enumerated() {
-            guard let bpm = validBPM(point) else {
+            guard let reading = read(point) else {
                 if !current.isEmpty {
                     segments.append(current)
                     current = []
@@ -656,7 +705,7 @@ private struct HeartRateOverlayChartCard: View {
                 continue
             }
             let pct = min(100, max(0, (point.elapsedSeconds / totalDuration) * 100.0))
-            current.append((index: index, pct: pct, bpm: bpm))
+            current.append((index: index, pct: pct, reading: reading))
         }
         if !current.isEmpty {
             segments.append(current)
@@ -666,17 +715,17 @@ private struct HeartRateOverlayChartCard: View {
         let totalValid = segments.reduce(0) { $0 + $1.count }
         let strideStep = max(1, Int(ceil(Double(totalValid) / Double(maxTotalPoints))))
 
-        var output: [OverlayHeartRateSample] = []
+        var output: [OverlaySample] = []
         for (segmentIndex, segment) in segments.enumerated() {
             let seriesKey = "\(runLabel)-\(segmentIndex)"
             if segment.count == 1, let only = segment.first {
                 output.append(
-                    OverlayHeartRateSample(
+                    OverlaySample(
                         id: "\(seriesKey)-\(only.index)",
                         runLabel: runLabel,
                         seriesKey: seriesKey,
                         elapsedPercent: only.pct,
-                        bpm: only.bpm,
+                        reading: only.reading,
                         isSingleton: true
                     )
                 )
@@ -687,12 +736,12 @@ private struct HeartRateOverlayChartCard: View {
                 let isEndpoint = offset == 0 || offset == segment.count - 1
                 if isEndpoint || offset % strideStep == 0 {
                     output.append(
-                        OverlayHeartRateSample(
+                        OverlaySample(
                             id: "\(seriesKey)-\(item.index)",
                             runLabel: runLabel,
                             seriesKey: seriesKey,
                             elapsedPercent: item.pct,
-                            bpm: item.bpm,
+                            reading: item.reading,
                             isSingleton: false
                         )
                     )

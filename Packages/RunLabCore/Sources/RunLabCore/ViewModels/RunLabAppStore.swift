@@ -63,9 +63,15 @@ public final class RunLabAppStore {
     public private(set) var healthAuthState: HealthAuthorizationState = .notRequested
     public private(set) var isSyncingHealth: Bool = false
     public private(set) var lastHealthSyncAt: Date?
+    public private(set) var indoorVO2ExportStatus: IndoorVO2ExportStatus = .idle
+    public private(set) var lastIndoorVO2ExportAt: Date?
+    public private(set) var isExportingIndoorVO2: Bool = false
+    @ObservationIgnored private var vo2ExportGeneration = 0
+    @ObservationIgnored private var activeVO2ExportCount = 0
     public private(set) var statusNotice: AppStatusNotice?
     public private(set) var reconciliationNotices: [HealthReconciliationNotice] = []
     public private(set) var storageSummary: LocalStorageSummary?
+    public private(set) var hiddenHealthKitWorkoutCount: Int = 0
     public private(set) var hasLoaded: Bool = false
 
     private let store: any SessionStoreProtocol
@@ -153,8 +159,10 @@ public final class RunLabAppStore {
 
     private func reloadRealData() async throws {
         let outdoorSamples = try await store.loadOutdoorVO2Samples()
+        let hiddenIDs = try await store.loadHiddenHealthKitWorkoutIDs()
         realSessions = try await store.loadAllSessions().filter { !$0.isDemo }.sorted { $0.startDate > $1.startDate }
         realOutdoorVO2Samples = outdoorSamples.sorted { $0.date > $1.date }
+        hiddenHealthKitWorkoutCount = hiddenIDs.count
     }
 
     public func bootstrap() async {
@@ -210,6 +218,9 @@ public final class RunLabAppStore {
     @ObservationIgnored private var syncWaiters: [CheckedContinuation<Void, Never>] = []
     @ObservationIgnored private var pendingHealthSync = false
     @ObservationIgnored private var pendingFullRefresh = false
+    @ObservationIgnored private var lastHealthSyncSucceeded = false
+    @ObservationIgnored private var activeRestoreCount = 0
+    @ObservationIgnored private var hiddenIDMutationTail: Task<Void, Never>?
 
     public func markHealthAuthorizationAlreadyRequested() {
         if healthAuthState == .notRequested { healthAuthState = .requested }
@@ -235,6 +246,7 @@ public final class RunLabAppStore {
     public func syncHealthKit(forceFullRefresh: Bool = false) async {
         guard healthService.isHealthDataAvailable else {
             healthAuthState = .notAvailableOnDevice
+            lastHealthSyncSucceeded = false
             return
         }
         if isSyncingHealth {
@@ -253,12 +265,12 @@ public final class RunLabAppStore {
         repeat {
             pendingHealthSync = false
             pendingFullRefresh = false
-            await runHealthSync(forceFullRefresh: fullRefresh)
+            lastHealthSyncSucceeded = await runHealthSync(forceFullRefresh: fullRefresh)
             fullRefresh = pendingFullRefresh
         } while pendingHealthSync
     }
 
-    private func runHealthSync(forceFullRefresh: Bool) async {
+    private func runHealthSync(forceFullRefresh: Bool) async -> Bool {
         do {
             let summary = try await HealthSyncCoordinator.performSync(
                 healthService: healthService,
@@ -299,12 +311,14 @@ public final class RunLabAppStore {
             } else {
                 statusNotice = nil
             }
+            return true
         } catch {
             statusNotice = AppStatusNotice(
                 tone: .error,
                 message: "Apple Health sync failed.",
                 detail: error.localizedDescription
             )
+            return false
         }
     }
 
@@ -334,13 +348,98 @@ public final class RunLabAppStore {
     }
 
     public func updateSyncIndoorVO2ToHealth(_ enabled: Bool) async {
+        let previous = preferences.syncIndoorVO2ToHealth
         preferences.syncIndoorVO2ToHealth = enabled
-        try? await store.savePreferences(preferences)
+        do {
+            try await store.savePreferences(preferences)
+        } catch {
+            preferences.syncIndoorVO2ToHealth = previous
+            vo2ExportGeneration += 1
+            indoorVO2ExportStatus = .failed(
+                message: "Could not save VO₂ sync preference.",
+                at: nowProvider()
+            )
+            return
+        }
         if enabled {
-            guard healthService.isHealthDataAvailable, !isDemoMode else { return }
-            healthAuthState = (try? await healthService.requestReadAuthorization()) ?? .failed
-            guard healthAuthState == .requested else { return }
+            guard healthService.isHealthDataAvailable else {
+                healthAuthState = .notAvailableOnDevice
+                vo2ExportGeneration += 1
+                indoorVO2ExportStatus = .healthDataUnavailable
+                return
+            }
+            guard !isDemoMode else {
+                vo2ExportGeneration += 1
+                indoorVO2ExportStatus = .demoMode
+                return
+            }
+            do {
+                healthAuthState = try await healthService.requestReadAuthorization()
+            } catch {
+                healthAuthState = .failed
+                vo2ExportGeneration += 1
+                indoorVO2ExportStatus = .failed(
+                    message: "Apple Health authorization failed.",
+                    at: nowProvider()
+                )
+                return
+            }
+            guard healthAuthState == .requested else {
+                vo2ExportGeneration += 1
+                indoorVO2ExportStatus = healthAuthState == .notAvailableOnDevice
+                    ? .healthDataUnavailable
+                    : .failed(message: "Apple Health authorization failed.", at: nowProvider())
+                return
+            }
             await exportIndoorVO2ToHealthIfEnabled()
+        } else {
+            vo2ExportGeneration += 1
+            indoorVO2ExportStatus = .disabled
+        }
+    }
+
+    public func retryIndoorVO2Export() async {
+        guard !isExportingIndoorVO2 else { return }
+        guard !isDemoMode else {
+            vo2ExportGeneration += 1
+            indoorVO2ExportStatus = .demoMode
+            return
+        }
+        guard preferences.syncIndoorVO2ToHealth else {
+            vo2ExportGeneration += 1
+            indoorVO2ExportStatus = .disabled
+            return
+        }
+        guard healthService.isHealthDataAvailable else {
+            healthAuthState = .notAvailableOnDevice
+            vo2ExportGeneration += 1
+            indoorVO2ExportStatus = .healthDataUnavailable
+            return
+        }
+        if healthAuthState != .requested || indoorVO2ExportStatus == .writePermissionNotDetermined {
+            do {
+                healthAuthState = try await healthService.requestReadAuthorization()
+            } catch {
+                healthAuthState = .failed
+                vo2ExportGeneration += 1
+                indoorVO2ExportStatus = .failed(
+                    message: "Apple Health authorization failed.",
+                    at: nowProvider()
+                )
+                return
+            }
+            guard healthAuthState == .requested else {
+                vo2ExportGeneration += 1
+                indoorVO2ExportStatus = healthAuthState == .notAvailableOnDevice
+                    ? .healthDataUnavailable
+                    : .failed(message: "Apple Health authorization failed.", at: nowProvider())
+                return
+            }
+        }
+        if let job = analyticsJobs[false], job.id == publishedAnalyticsJobID, job.key.profile == preferences.profile {
+            await exportIndoorVO2ToHealthIfEnabled()
+        } else {
+            await recomputeAnalytics()
         }
     }
 
@@ -448,7 +547,7 @@ public final class RunLabAppStore {
         let linked = Set(realSessions.filter(\.isMatched).compactMap { $0.treadmillSession?.id })
         for session in unmatchedTreadmillSessions {
             if let id = session.treadmillSession?.id, linked.contains(id) {
-                try await deleteSession(id: session.id, demo: false)
+                try await deleteSession(id: session.id, demo: false, hideHealthKitWorkout: false)
             }
         }
         let belts = unmatchedTreadmillSessions.filter { $0.treadmillSession?.captureMode == .ftmsLive }
@@ -532,7 +631,7 @@ public final class RunLabAppStore {
 
         try await upsertSession(merged)
         if treadmillSessionWrapper.id != merged.id {
-            try await deleteSession(id: treadmillSessionWrapper.id, demo: merged.isDemo)
+            try await deleteSession(id: treadmillSessionWrapper.id, demo: merged.isDemo, hideHealthKitWorkout: false)
         }
         return merged
     }
@@ -548,30 +647,95 @@ public final class RunLabAppStore {
     }
 
     public func deleteSession(id: UUID) async throws {
-        try await deleteSession(id: id, demo: isDemoMode)
+        try await deleteSession(id: id, demo: isDemoMode, hideHealthKitWorkout: true)
     }
 
-    private func deleteSession(id: UUID, demo: Bool) async throws {
+    private func deleteSession(id: UUID, demo: Bool, hideHealthKitWorkout: Bool) async throws {
         if demo {
             demoSessions.removeAll { $0.id == id }
         } else {
+            if hideHealthKitWorkout,
+               let workoutID = realSessions.first(where: { $0.id == id })?.healthKitWorkout?.id {
+                try await updateHiddenHealthKitWorkoutIDs { $0.insert(workoutID) }
+            }
             try await store.deleteSession(id: id)
             realSessions.removeAll { $0.id == id }
             await refreshStorageSummary()
         }
-        await recomputeAnalytics()
+        await recomputeAnalytics(exportToHealth: false)
     }
 
     public func deleteAllRealSessions() async throws {
+        let diskSessions = try await store.loadAllSessions()
+        let workoutIDs = Set(
+            (realSessions + diskSessions)
+                .filter { !$0.isDemo }
+                .compactMap { $0.healthKitWorkout?.id }
+        )
+        if !workoutIDs.isEmpty {
+            try await updateHiddenHealthKitWorkoutIDs { $0.formUnion(workoutIDs) }
+        }
         try await store.deleteAllRealSessions()
         realSessions = []
         await refreshStorageSummary()
-        await recomputeAnalytics()
+        await recomputeAnalytics(exportToHealth: false)
+        let hasHidden = !workoutIDs.isEmpty || hiddenHealthKitWorkoutCount > 0
         statusNotice = AppStatusNotice(
             tone: .info,
             message: "Deleted all locally stored sessions.",
-            detail: "Your Apple Health data was not modified."
+            detail: hasHidden
+                ? "Hidden Apple Health workouts stay removed until restored in Settings. Your Apple Health data was not modified."
+                : "Your Apple Health data was not modified."
         )
+    }
+
+    public func restoreHiddenHealthKitWorkouts() async throws {
+        guard healthService.isHealthDataAvailable else {
+            healthAuthState = .notAvailableOnDevice
+            throw LocalStoreError.writeFailed("Apple Health is unavailable on this device.")
+        }
+        let previousHidden = try await store.loadHiddenHealthKitWorkoutIDs()
+        guard !previousHidden.isEmpty else {
+            hiddenHealthKitWorkoutCount = 0
+            await refreshStorageSummary()
+            return
+        }
+
+        activeRestoreCount += 1
+        defer { activeRestoreCount -= 1 }
+
+        try await updateHiddenHealthKitWorkoutIDs { $0.subtract(previousHidden) }
+        await refreshStorageSummary()
+
+        if isSyncingHealth {
+            pendingHealthSync = true
+            pendingFullRefresh = true
+            await withCheckedContinuation { syncWaiters.append($0) }
+        } else {
+            await syncHealthKit(forceFullRefresh: true)
+        }
+
+        if !lastHealthSyncSucceeded {
+            try? await updateHiddenHealthKitWorkoutIDs { $0.formUnion(previousHidden) }
+            await refreshStorageSummary()
+            throw LocalStoreError.writeFailed(statusNotice?.detail ?? "Could not restore hidden Apple Health workouts.")
+        }
+    }
+
+    private func updateHiddenHealthKitWorkoutIDs(
+        _ transform: @escaping @Sendable (inout Set<UUID>) -> Void
+    ) async throws {
+        let previous = hiddenIDMutationTail
+        let store = self.store
+        let task = Task<Int, Error> {
+            await previous?.value
+            var ids = try await store.loadHiddenHealthKitWorkoutIDs()
+            transform(&ids)
+            try await store.saveHiddenHealthKitWorkoutIDs(ids)
+            return ids.count
+        }
+        hiddenIDMutationTail = Task { _ = try? await task.value }
+        hiddenHealthKitWorkoutCount = try await task.value
     }
 
     public func exportSessionCSVFile(sessionID: UUID) throws -> URL {
@@ -678,7 +842,7 @@ public final class RunLabAppStore {
     @ObservationIgnored private var publishedAnalyticsJobID: UUID?
     @ObservationIgnored private var analyticsJobs: [Bool: AnalyticsJob] = [:]
 
-    private func recomputeAnalytics() async {
+    private func recomputeAnalytics(exportToHealth: Bool = true) async {
         let demo = isDemoMode
         let now = nowProvider()
         let key = AnalyticsKey(profile: activeProfile, units: preferences.units, day: Calendar.current.startOfDay(for: now))
@@ -700,12 +864,27 @@ public final class RunLabAppStore {
         racePredictions = result.predictions
         deviceAgreementSummary = result.agreement
         statsByScope = result.stats
-        await exportIndoorVO2ToHealthIfEnabled()
+        if exportToHealth { await exportIndoorVO2ToHealthIfEnabled() }
     }
 
     private func exportIndoorVO2ToHealthIfEnabled() async {
-        guard !isDemoMode, preferences.syncIndoorVO2ToHealth, healthService.isHealthDataAvailable,
-              let job = analyticsJobs[false], job.id == publishedAnalyticsJobID,
+        guard activeRestoreCount == 0 else { return }
+        guard !isDemoMode else {
+            vo2ExportGeneration += 1
+            indoorVO2ExportStatus = .demoMode
+            return
+        }
+        guard preferences.syncIndoorVO2ToHealth else {
+            vo2ExportGeneration += 1
+            indoorVO2ExportStatus = .disabled
+            return
+        }
+        guard healthService.isHealthDataAvailable else {
+            vo2ExportGeneration += 1
+            indoorVO2ExportStatus = .healthDataUnavailable
+            return
+        }
+        guard let job = analyticsJobs[false], job.id == publishedAnalyticsJobID,
               job.key.profile == preferences.profile else { return }
         let samples: [IndoorVO2HealthSample] = realSessions.compactMap { session in
             guard !session.isDemo, session.isIndoorRun else { return nil }
@@ -721,8 +900,43 @@ public final class RunLabAppStore {
                 vo2MaxMLKgMin: estimate.vo2MaxMLKgMin
             )
         }
-        guard !samples.isEmpty else { return }
-        await healthService.saveIndoorVO2MaxSamples(samples)
+        guard !samples.isEmpty else {
+            vo2ExportGeneration += 1
+            indoorVO2ExportStatus = .noEligibleSamples
+            return
+        }
+
+        vo2ExportGeneration += 1
+        let generation = vo2ExportGeneration
+        activeVO2ExportCount += 1
+        isExportingIndoorVO2 = true
+        indoorVO2ExportStatus = .exporting
+        let result = await healthService.saveIndoorVO2MaxSamples(samples)
+        activeVO2ExportCount = max(0, activeVO2ExportCount - 1)
+        isExportingIndoorVO2 = activeVO2ExportCount > 0
+        guard generation == vo2ExportGeneration else { return }
+
+        switch result {
+        case .saved(let count, let skippedCount, let savedAt):
+            lastIndoorVO2ExportAt = savedAt
+            indoorVO2ExportStatus = .saved(count: count, skippedCount: skippedCount, at: savedAt)
+        case .upToDate(let skippedCount, let checkedAt):
+            indoorVO2ExportStatus = .upToDate(skippedCount: skippedCount, at: checkedAt)
+        case .noEligibleSamples:
+            indoorVO2ExportStatus = .noEligibleSamples
+        case .healthDataUnavailable:
+            indoorVO2ExportStatus = .healthDataUnavailable
+        case .writePermissionNotDetermined:
+            indoorVO2ExportStatus = .writePermissionNotDetermined
+        case .writePermissionDenied:
+            indoorVO2ExportStatus = .writePermissionDenied
+        case .versionLimitReached:
+            indoorVO2ExportStatus = .versionLimitReached
+        case .notSupported:
+            indoorVO2ExportStatus = .notSupported
+        case .failed(let message, let at):
+            indoorVO2ExportStatus = .failed(message: message, at: at)
+        }
     }
 
     private static func exportDateStamp(_ date: Date) -> String {

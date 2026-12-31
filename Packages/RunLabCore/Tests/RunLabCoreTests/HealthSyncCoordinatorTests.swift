@@ -404,19 +404,162 @@ struct HealthSyncCoordinatorTests {
         #expect(await health.anchors.count == 4)
         #expect(await health.writes.allSatisfy { $0.map(\.sessionID) == [workout.id] })
     }
+
+    @MainActor
+    @Test func indoorVO2ExportReportsStatusAndRetriesFailures() async throws {
+        let now = Date()
+        let start = now.addingTimeInterval(-1800)
+        let workout = HealthKitWorkoutRecord(
+            startDate: start, endDate: now, indoorClassification: .confirmedIndoor,
+            watchTotalDistanceMeters: 4800,
+            heartRateSamples: stride(from: 0.0, through: 1800, by: 5).map {
+                HeartRateSample(timestamp: start.addingTimeInterval($0), bpm: 150)
+            }
+        )
+        let session = MatchedRunSession(healthKitWorkout: workout)
+        let store = MockSessionStore(sessions: [session])
+        try await store.savePreferences(AppPreferences(syncIndoorVO2ToHealth: true,
+                                                       profile: UserPhysiologyProfile(ageYears: 30)))
+        let health = RecordingHealthService()
+        await health.setNextSaveResult(.failed(message: "Apple Health is locked right now.", at: now))
+
+        let app = RunLabAppStore(store: store, healthService: health, nowProvider: { now })
+        await app.bootstrap()
+        #expect(app.indoorVO2ExportStatus == .failed(message: "Apple Health is locked right now.", at: now))
+        #expect(app.indoorVO2ExportStatus.isFailure)
+        #expect(app.indoorVO2ExportStatus.canRetry)
+        #expect(app.lastIndoorVO2ExportAt == nil)
+
+        await health.setNextSaveResult(.saved(count: 1, skippedCount: 0, savedAt: now.addingTimeInterval(30)))
+        await app.retryIndoorVO2Export()
+        #expect(app.indoorVO2ExportStatus == .saved(count: 1, skippedCount: 0, at: now.addingTimeInterval(30)))
+        #expect(!app.indoorVO2ExportStatus.isFailure)
+        #expect(!app.indoorVO2ExportStatus.canRetry)
+        #expect(app.lastIndoorVO2ExportAt == now.addingTimeInterval(30))
+
+        await health.setNextSaveResult(.upToDate(skippedCount: 1, checkedAt: now.addingTimeInterval(60)))
+        await app.syncIfStale()
+        #expect(app.indoorVO2ExportStatus == .upToDate(skippedCount: 1, at: now.addingTimeInterval(60)))
+        #expect(app.lastIndoorVO2ExportAt == now.addingTimeInterval(30))
+
+        await health.setNextSaveResult(.writePermissionDenied)
+        await app.syncIfStale()
+        #expect(app.indoorVO2ExportStatus == .writePermissionDenied)
+        #expect(app.indoorVO2ExportStatus.isFailure)
+        #expect(app.indoorVO2ExportStatus.canRetry)
+        let authCallsBeforeDeniedRetry = await health.authRequestCount
+        await health.setNextSaveResult(.saved(count: 1, skippedCount: 0, savedAt: now.addingTimeInterval(90)))
+        await app.retryIndoorVO2Export()
+        #expect(await health.authRequestCount == authCallsBeforeDeniedRetry)
+        #expect(app.indoorVO2ExportStatus == .saved(count: 1, skippedCount: 0, at: now.addingTimeInterval(90)))
+
+        await health.setNextSaveResult(.writePermissionNotDetermined)
+        await app.syncIfStale()
+        #expect(app.indoorVO2ExportStatus == .writePermissionNotDetermined)
+        #expect(app.indoorVO2ExportStatus.canRetry)
+        await health.setAuthError(LocalStoreError.writeFailed("Denied"))
+        await app.retryIndoorVO2Export()
+        #expect(app.indoorVO2ExportStatus == .failed(message: "Apple Health authorization failed.", at: now))
+        #expect(app.healthAuthState == .failed)
+
+        await health.setAuthError(nil)
+        await health.setAuthState(.requested)
+        await health.setNextSaveResult(.versionLimitReached)
+        await app.retryIndoorVO2Export()
+        #expect(app.indoorVO2ExportStatus == .versionLimitReached)
+        #expect(app.indoorVO2ExportStatus.isFailure)
+        #expect(!app.indoorVO2ExportStatus.canRetry)
+
+        await app.updateSyncIndoorVO2ToHealth(false)
+        #expect(app.indoorVO2ExportStatus == .disabled)
+        #expect(!app.indoorVO2ExportStatus.isFailure)
+    }
+
+    @MainActor
+    @Test func indoorVO2PreferenceSaveFailureRevertsAndReportsError() async throws {
+        let now = Date()
+        let store = PreferenceFailureStore()
+        try await store.seed(AppPreferences(syncIndoorVO2ToHealth: false))
+        let health = RecordingHealthService()
+        let app = RunLabAppStore(store: store, healthService: health, nowProvider: { now })
+        await app.bootstrap()
+
+        await store.setFailSaves(true)
+        await app.updateSyncIndoorVO2ToHealth(true)
+        #expect(!app.preferences.syncIndoorVO2ToHealth)
+        #expect(app.indoorVO2ExportStatus == .failed(message: "Could not save VO₂ sync preference.", at: now))
+        #expect(await health.writes.isEmpty)
+        #expect(await health.authRequestCount == 0)
+    }
+
+    @MainActor
+    @Test func indoorVO2ExportReportsNoEligibleSamplesWhenEmpty() async throws {
+        let now = Date()
+        let store = MockSessionStore()
+        try await store.savePreferences(AppPreferences(syncIndoorVO2ToHealth: true,
+                                                       profile: UserPhysiologyProfile(ageYears: 30)))
+        let health = RecordingHealthService()
+        let app = RunLabAppStore(store: store, healthService: health, nowProvider: { now })
+        await app.bootstrap()
+        #expect(app.indoorVO2ExportStatus == .noEligibleSamples)
+        #expect(!app.indoorVO2ExportStatus.isFailure)
+        #expect(await health.writes.isEmpty)
+
+        await app.toggleDemoMode(true)
+        #expect(app.indoorVO2ExportStatus == .demoMode)
+    }
 }
 
 private actor RecordingHealthService: HealthKitServiceProtocol {
     nonisolated let isHealthDataAvailable = true
     private(set) var writes: [[IndoorVO2HealthSample]] = []
     private(set) var anchors: [Data?] = []
+    private(set) var authRequestCount = 0
+    private var authState: HealthAuthorizationState = .requested
+    private var authError: (any Error)?
+    private var nextSaveResult: IndoorVO2ExportResult?
 
-    func requestReadAuthorization() async throws -> HealthAuthorizationState { .requested }
+    func setAuthState(_ state: HealthAuthorizationState) { authState = state }
+    func setAuthError(_ error: (any Error)?) { authError = error }
+    func setNextSaveResult(_ result: IndoorVO2ExportResult?) { nextSaveResult = result }
+
+    func requestReadAuthorization() async throws -> HealthAuthorizationState {
+        authRequestCount += 1
+        if let authError { throw authError }
+        return authState
+    }
     func fetchWorkoutDelta(anchorData: Data?) async throws -> HealthSyncDelta {
         anchors.append(anchorData)
         return HealthSyncDelta(newAnchorData: Data([1]))
     }
-    func saveIndoorVO2MaxSamples(_ samples: [IndoorVO2HealthSample]) async { writes.append(samples) }
+    func saveIndoorVO2MaxSamples(_ samples: [IndoorVO2HealthSample]) async -> IndoorVO2ExportResult {
+        writes.append(samples)
+        return nextSaveResult ?? .saved(count: samples.count, skippedCount: 0, savedAt: Date())
+    }
     func refreshSamples(forWorkoutIDs workoutIDs: [UUID]) async throws -> [HealthKitWorkoutRecord] { [] }
     func fetchOutdoorVO2Max(limit: Int) async throws -> [OutdoorVO2MaxSample] { [] }
+}
+
+private actor PreferenceFailureStore: SessionStoreProtocol {
+    private var preferences = AppPreferences()
+    private var failSaves = false
+
+    func seed(_ preferences: AppPreferences) { self.preferences = preferences }
+    func setFailSaves(_ fail: Bool) { failSaves = fail }
+
+    func loadAllSessions() async throws -> [MatchedRunSession] { [] }
+    func saveSession(_ session: MatchedRunSession) async throws {}
+    func deleteSession(id: UUID) async throws {}
+    func deleteAllRealSessions() async throws {}
+    func loadPreferences() async throws -> AppPreferences { preferences }
+    func savePreferences(_ preferences: AppPreferences) async throws {
+        if failSaves { throw LocalStoreError.writeFailed("Disk full") }
+        self.preferences = preferences
+    }
+    func loadHealthKitAnchor() async throws -> Data? { nil }
+    func saveHealthKitAnchor(_ data: Data?) async throws {}
+    func loadHiddenHealthKitWorkoutIDs() async throws -> Set<UUID> { [] }
+    func saveHiddenHealthKitWorkoutIDs(_ ids: Set<UUID>) async throws {}
+    func loadOutdoorVO2Samples() async throws -> [OutdoorVO2MaxSample] { [] }
+    func saveOutdoorVO2Samples(_ samples: [OutdoorVO2MaxSample]) async throws {}
 }

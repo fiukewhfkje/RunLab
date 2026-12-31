@@ -258,6 +258,44 @@ struct LocalSessionStoreTests {
             #expect(excluded == true)
         }
     }
+
+    @Test("Persists hidden HealthKit workout IDs, preserves them on delete-all, and quarantines corrupt data")
+    func hiddenHealthKitWorkoutIDPersistence() async throws {
+        let root = makeTempStoreDirectory()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = LocalSessionStore(rootDirectory: root)
+
+        #expect(try await store.loadHiddenHealthKitWorkoutIDs().isEmpty)
+        let firstID = UUID()
+        let secondID = UUID()
+        try await store.saveHiddenHealthKitWorkoutIDs([firstID, secondID])
+
+        let loaded = try await store.loadHiddenHealthKitWorkoutIDs()
+        #expect(loaded == [firstID, secondID])
+
+        let hiddenURL = root.appendingPathComponent("hidden_healthkit_workouts.json")
+        #expect(try hiddenURL.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup == true)
+        #expect(await store.storageSummary().hiddenHealthKitWorkoutCount == 2)
+
+        let session = makeSampleRealSession()
+        try await store.saveSession(session)
+        try await store.deleteSession(id: session.id)
+        #expect(try await store.loadHiddenHealthKitWorkoutIDs() == [firstID, secondID])
+
+        try await store.saveSession(makeSampleRealSession())
+        try await store.deleteAllRealSessions()
+        #expect(try await store.loadAllSessions().isEmpty)
+        #expect(try await store.loadHiddenHealthKitWorkoutIDs() == [firstID, secondID])
+
+        try await store.saveHiddenHealthKitWorkoutIDs([])
+        #expect(!FileManager.default.fileExists(atPath: hiddenURL.path))
+        #expect(await store.storageSummary().hiddenHealthKitWorkoutCount == 0)
+
+        try Data("not valid json".utf8).write(to: hiddenURL)
+        #expect(try await store.loadHiddenHealthKitWorkoutIDs().isEmpty)
+        #expect(await store.lastLoadWarnings.count == 1)
+        #expect(await store.storageSummary().quarantineCount == 1)
+    }
 }
 
 @Suite("CSVExporter Tests")

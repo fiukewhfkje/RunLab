@@ -1,0 +1,21 @@
+import plistlib
+import subprocess
+import sys
+from pathlib import Path
+
+app = Path(sys.argv[1])
+subprocess.run(["codesign", "--verify", "--strict", str(app)], check=True)
+info = plistlib.loads((app / "Info.plist").read_bytes())
+for key in ("NSHealthShareUsageDescription", "NSHealthUpdateUsageDescription", "NSBluetoothAlwaysUsageDescription"):
+    if not info.get(key, "").strip():
+        sys.exit(f"Missing {key}")
+entitlements = plistlib.loads(subprocess.check_output(["codesign", "-d", "--xml", "--entitlements", "-", str(app)]))
+for key in ("com.apple.developer.healthkit", "com.apple.developer.healthkit.background-delivery"):
+    if entitlements.get(key) is not True:
+        sys.exit(f"Missing {key}")
+for binary in [app / info["CFBundleExecutable"], *app.glob("*.dylib")]:
+    data = binary.read_bytes()
+    for label in (b"Preview Onboarding", b"BLE Diagnostics", b"Start Replay"):
+        if label in data:
+            sys.exit(f"Developer control found in {binary.name}: {label.decode()}")
+print("Signature, privacy descriptions, HealthKit entitlements and developer label checks passed.")

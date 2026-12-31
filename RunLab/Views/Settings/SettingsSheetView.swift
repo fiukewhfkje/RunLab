@@ -170,6 +170,7 @@ struct SettingsSheetView: View {
                 physiologyProfileSection
                 appleHealthSection
                 storageSection
+                #if DEBUG
                 if let onPreviewOnboarding {
                     Section("Developer") {
                         Button(action: onPreviewOnboarding) {
@@ -184,6 +185,7 @@ struct SettingsSheetView: View {
                         .disabled(isSaving || !edits.isEmpty || saveError != nil)
                     }
                 }
+                #endif
             }
             .scrollDismissesKeyboard(.interactively)
             .navigationTitle("Settings")
@@ -243,7 +245,7 @@ struct SettingsSheetView: View {
                 }
                 Button("Cancel", role: .cancel) {}
             } message: {
-                Text("Removes workouts from RunLab only. Apple Health is unchanged.")
+                Text("Removes workouts from RunLab only. Imported workouts stay hidden until restored in Storage. Apple Health is unchanged.")
             }
             .alert("Error", isPresented: Binding(
                 get: { deleteErrorMessage != nil },
@@ -367,6 +369,25 @@ struct SettingsSheetView: View {
             if healthAvailable {
                 Toggle("Sync Indoor VO₂ to Health", isOn: syncVO2Binding)
                     .tint(.green)
+
+                if appStore.preferences.syncIndoorVO2ToHealth || appStore.indoorVO2ExportStatus.isFailure {
+                    vo2ExportStatusRow
+
+                    if appStore.preferences.syncIndoorVO2ToHealth && appStore.indoorVO2ExportStatus.canRetry {
+                        Button {
+                            Task { await appStore.retryIndoorVO2Export() }
+                        } label: {
+                            Label {
+                                Text("Retry VO₂ Export")
+                                    .foregroundStyle(.primary)
+                            } icon: {
+                                Image(systemName: "arrow.clockwise")
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                        .disabled(appStore.isExportingIndoorVO2)
+                    }
+                }
             }
 
             LabeledContent("Last Sync") {
@@ -417,6 +438,118 @@ struct SettingsSheetView: View {
         }
     }
 
+    private var vo2ExportStatusRow: some View {
+        VStack(alignment: .leading, spacing: RunLabSpacing.xs) {
+            LabeledContent("VO₂ Export") {
+                vo2ExportStatusValue
+            }
+            if let detail = vo2ExportDetail {
+                Text(detail)
+                    .font(.footnote)
+                    .foregroundStyle(vo2ExportDetailColor)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .padding(.vertical, 2)
+    }
+
+    @ViewBuilder
+    private var vo2ExportStatusValue: some View {
+        switch appStore.indoorVO2ExportStatus {
+        case .idle:
+            Text("Waiting")
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+        case .exporting:
+            HStack(spacing: 6) {
+                ProgressView().controlSize(.small)
+                Text("Exporting…")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+            }
+        case .disabled:
+            Text("Off")
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+        case .demoMode:
+            Text("Paused")
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+        case .healthDataUnavailable, .notSupported:
+            Text("Unavailable")
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+        case .noEligibleSamples:
+            Text("No eligible runs")
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+        case .saved(let count, _, _):
+            Text("Saved \(count)")
+                .font(.subheadline.monospacedDigit())
+                .foregroundStyle(RunLabTheme.positiveDelta)
+        case .upToDate:
+            Text("Up to date")
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+        case .writePermissionNotDetermined:
+            Text("Needs permission")
+                .font(.subheadline)
+                .foregroundStyle(RunLabTheme.warning)
+        case .writePermissionDenied:
+            Text("Permission off")
+                .font(.subheadline)
+                .foregroundStyle(RunLabTheme.warning)
+        case .versionLimitReached:
+            Text("Paused")
+                .font(.subheadline)
+                .foregroundStyle(RunLabTheme.critical)
+        case .failed:
+            Text("Failed")
+                .font(.subheadline)
+                .foregroundStyle(RunLabTheme.critical)
+        }
+    }
+
+    private var vo2ExportDetailColor: Color {
+        switch appStore.indoorVO2ExportStatus {
+        case .failed, .versionLimitReached:
+            RunLabTheme.critical
+        case .writePermissionNotDetermined, .writePermissionDenied:
+            RunLabTheme.warning
+        default:
+            .secondary
+        }
+    }
+
+    private var vo2ExportDetail: String? {
+        switch appStore.indoorVO2ExportStatus {
+        case .demoMode:
+            return "Real indoor VO₂ export is paused while Demo Mode is on."
+        case .saved(let count, let skippedCount, let at):
+            let time = at.formatted(date: .abbreviated, time: .shortened)
+            if skippedCount > 0 {
+                return "\(count) saved, \(skippedCount) already up to date · \(time)"
+            }
+            return "\(count == 1 ? "1 reading" : "\(count) readings") saved · \(time)"
+        case .upToDate(let skippedCount, let at):
+            let label = skippedCount == 1 ? "1 reading" : "\(skippedCount) readings"
+            if let lastSaved = appStore.lastIndoorVO2ExportAt {
+                return "\(label) checked · Last saved \(lastSaved.formatted(date: .abbreviated, time: .shortened))"
+            }
+            return "\(label) up to date · \(at.formatted(date: .abbreviated, time: .shortened))"
+        case .writePermissionNotDetermined:
+            return "Grant Cardio Fitness write access to export indoor VO₂ estimates."
+        case .writePermissionDenied:
+            return "Turn on Cardio Fitness write access in Apple Health, then retry."
+        case .versionLimitReached:
+            return "Sync version limit reached; new exports are paused."
+        case .failed(let message, let at):
+            return "\(message) · \(at.formatted(date: .abbreviated, time: .shortened))"
+        case .idle, .exporting, .disabled, .healthDataUnavailable, .noEligibleSamples, .notSupported:
+            return nil
+        }
+    }
+
     private var storageSection: some View {
         Section("Storage") {
             LabeledContent("Saved Workouts") {
@@ -429,6 +562,40 @@ struct SettingsSheetView: View {
             if let count = appStore.storageSummary?.quarantineCount, count > 0 {
                 LabeledContent("Quarantined", value: "\(count)")
                     .foregroundStyle(RunLabTheme.warning)
+            }
+            if appStore.hiddenHealthKitWorkoutCount > 0 {
+                LabeledContent("Hidden Workouts") {
+                    Text("\(appStore.hiddenHealthKitWorkoutCount)")
+                        .monospacedDigit()
+                }
+                if healthAvailable {
+                    Button {
+                        Task {
+                            do {
+                                try await appStore.restoreHiddenHealthKitWorkouts()
+                                deleteErrorMessage = nil
+                            } catch {
+                                deleteErrorMessage = error.localizedDescription
+                            }
+                        }
+                    } label: {
+                        HStack {
+                            Label {
+                                Text("Restore Hidden Workouts")
+                                    .foregroundStyle(.primary)
+                            } icon: {
+                                Image(systemName: "arrow.counterclockwise")
+                                    .foregroundStyle(.secondary)
+                            }
+                            Spacer()
+                            if appStore.isSyncingHealth {
+                                ProgressView().controlSize(.small)
+                            }
+                        }
+                    }
+                    .disabled(appStore.isSyncingHealth)
+                    .accessibilityValue(appStore.isSyncingHealth ? "Restoring" : "")
+                }
             }
 
             Button(role: .destructive) {

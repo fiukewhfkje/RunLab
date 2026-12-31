@@ -99,12 +99,14 @@ struct CaptureTabView: View {
                         Button(action: onOpenManualEntry) {
                             Label("Log Workout", systemImage: "pencil.line")
                         }
+                        #if DEBUG
                         Button {
                             showingDiagnostics = true
                         } label: {
                             Label("BLE Diagnostics", systemImage: "antenna.radiowaves.left.and.right")
                         }
                         .disabled(saving || pendingRecord != nil)
+                        #endif
                     } label: {
                         Image(systemName: "ellipsis")
                     }
@@ -116,9 +118,11 @@ struct CaptureTabView: View {
                     .accessibilityLabel("Settings")
                 }
             }
+            #if DEBUG
             .sheet(isPresented: $showingDiagnostics) {
                 BLEProbeSheet(captureVM: captureVM, units: units)
             }
+            #endif
             .confirmationDialog(
                 "End Run?",
                 isPresented: $showingEndConfirmation,

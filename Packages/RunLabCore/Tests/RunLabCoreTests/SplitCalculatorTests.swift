@@ -1,0 +1,369 @@
+import Foundation
+import Testing
+@testable import RunLabCore
+
+@Suite("SplitCalculator")
+struct SplitCalculatorTests {
+    let baseDate = Date(timeIntervalSince1970: 1_700_000_000)
+
+    private func treadmillRun(
+        duration: Int,
+        speedAt: (Int) -> Double = { _ in 3.0 },
+        gradeAt: (Int) -> Double? = { _ in 1.0 },
+        hrAt: (Int) -> Double? = { _ in 150.0 },
+        pauses: [TimeIntervalWindow] = [],
+        interruptions: [TimeIntervalWindow] = [],
+        gapRange: Range<Int>? = nil,
+        step: Int = 5
+    ) -> MatchedRunSession {
+        let end = baseDate.addingTimeInterval(Double(duration))
+        var samples: [TreadmillSample] = []
+        var hearts: [HeartRateSample] = []
+        var distance = 0.0
+
+        for t in stride(from: 0, through: duration, by: step) {
+            let ts = baseDate.addingTimeInterval(Double(t))
+            if let gapRange, gapRange.contains(t) {
+                continue
+            }
+            let inPause = pauses.contains { $0.start <= ts && ts < $0.end }
+            let inInterruption = interruptions.contains { $0.start <= ts && ts < $0.end }
+            if !inInterruption {
+                let spd = inPause ? 0.0 : speedAt(t)
+                samples.append(TreadmillSample(
+                    timestamp: ts,
+                    elapsedMonotonicSeconds: Double(t),
+                    speedMetersPerSecond: spd,
+                    inclinePercent: gradeAt(t),
+                    cumulativeDistanceMeters: distance
+                ))
+                if t < duration && !inPause {
+                    distance += spd * Double(step)
+                }
+            }
+            if let bpm = hrAt(t) {
+                hearts.append(HeartRateSample(timestamp: ts, bpm: bpm))
+            }
+        }
+
+        let watch = HealthKitWorkoutRecord(
+            startDate: baseDate,
+            endDate: end,
+            pauseIntervals: pauses,
+            watchTotalDistanceMeters: distance * 0.96,
+            heartRateSamples: hearts
+        )
+        let belt = TreadmillSessionRecord(
+            startDate: baseDate,
+            endDate: end,
+            captureMode: .ftmsLive,
+            samples: samples,
+            interruptionIntervals: interruptions,
+            totalDistanceMeters: distance
+        )
+        return MatchedRunSession(healthKitWorkout: watch, treadmillSession: belt)
+    }
+
+    @Test func exactMetricSplitsNoBogusPartial() throws {
+        // 5000 m at 2.5 m/s over 2000s -> exactly 5 full 1km splits, no partial
+        let session = treadmillRun(
+            duration: 2000,
+            speedAt: { _ in 2.5 },
+            gradeAt: { t in t < 1000 ? 0.0 : 2.0 },
+            hrAt: { t in t < 1000 ? 140.0 : 160.0 }
+        )
+        let result = try #require(SplitCalculator.compute(session: session, units: .metric))
+        #expect(result.splits.count == 5)
+        #expect(result.provenance == .treadmillMeasured)
+        #expect(!result.hasAnyPauses)
+        #expect(!result.hasAnyGaps)
+        #expect(!result.isIncompleteCoverage)
+        #expect(result.splits.allSatisfy { !$0.isPartial })
+        #expect(abs(result.splits[0].durationSeconds - 400.0) < 0.01)
+        #expect(abs(result.splits[0].averageSpeedMetersPerSecond! - 2.5) < 0.001)
+        #expect(abs(result.splits[0].averageInclinePercent! - 0.0) < 0.01)
+        #expect(abs(result.splits[0].averageHeartRateBPM! - 140.0) < 0.01)
+        #expect(abs(result.splits[4].averageInclinePercent! - 2.0) < 0.01)
+        #expect(abs(result.splits[4].averageHeartRateBPM! - 160.0) < 0.01)
+    }
+
+    @Test func imperialSplitsIncludePartialFinalMile() throws {
+        // 5000 m = 3 full miles (4828.032 m) + 171.968 m partial
+        let session = treadmillRun(duration: 2000, speedAt: { _ in 2.5 })
+        let result = try #require(SplitCalculator.compute(session: session, units: .imperial))
+        #expect(result.splits.count == 4)
+        #expect(!result.splits[0].isPartial)
+        #expect(!result.splits[1].isPartial)
+        #expect(!result.splits[2].isPartial)
+        let last = result.splits[3]
+        #expect(last.isPartial)
+        #expect(abs(last.distanceMeters - (5000.0 - 3 * RunLabFormatting.metersPerMile)) < 0.01)
+        #expect(abs(last.durationSeconds - (last.distanceMeters / 2.5)) < 0.05)
+        #expect(abs(last.averageSpeedMetersPerSecond! - 2.5) < 0.001)
+    }
+
+    @Test func pauseInsideSplitIsExcludedFromActiveDurationAndFlagged() throws {
+        // 0..300s @ 3.0 m/s = 900 m
+        // 300..420s PAUSED (120s)
+        // 420..720s @ 3.0 m/s = 900 m (total 1800 m)
+        let pause = TimeIntervalWindow(
+            start: baseDate.addingTimeInterval(300),
+            end: baseDate.addingTimeInterval(420)
+        )
+        let session = treadmillRun(
+            duration: 720,
+            speedAt: { _ in 3.0 },
+            hrAt: { t in (300..<420).contains(t) ? 95.0 : 155.0 },
+            pauses: [pause]
+        )
+        let result = try #require(SplitCalculator.compute(session: session, units: .metric))
+        #expect(result.splits.count == 2)
+        #expect(result.hasAnyPauses)
+        #expect(!result.hasAnyGaps)
+
+        let first = result.splits[0]
+        #expect(!first.isPartial)
+        #expect(first.hasPause)
+        #expect(!first.hasGap)
+        #expect(abs(first.pausedDurationSeconds - 120.0) < 0.1)
+        #expect(abs(first.durationSeconds - (1000.0 / 3.0)) < 0.1)
+        #expect(abs(first.endOffsetSeconds - (1000.0 / 3.0 + 120.0)) < 0.1)
+        #expect(abs(first.averageSpeedMetersPerSecond! - 3.0) < 0.01)
+        // Paused HR (95) must be excluded from split avg HR
+        #expect(abs(first.averageHeartRateBPM! - 155.0) < 0.01)
+
+        let second = result.splits[1]
+        #expect(second.isPartial)
+        #expect(!second.hasPause)
+        #expect(abs(second.distanceMeters - 800.0) < 0.1)
+        #expect(abs(second.durationSeconds - (800.0 / 3.0)) < 0.1)
+    }
+
+    @Test func interruptionGapIsSkippedWithoutFabricatingDistance() throws {
+        // 0..200s @ 3.0 m/s = 600 m
+        // 200..260s BLE interruption (60s) -> 0 m fabricated
+        // 260..500s @ 3.0 m/s = 720 m (total 1320 m recorded)
+        let gap = TimeIntervalWindow(
+            start: baseDate.addingTimeInterval(200),
+            end: baseDate.addingTimeInterval(260)
+        )
+        let session = treadmillRun(
+            duration: 500,
+            speedAt: { _ in 3.0 },
+            interruptions: [gap]
+        )
+        let result = try #require(SplitCalculator.compute(session: session, units: .metric))
+        #expect(result.hasAnyGaps)
+        #expect(result.isIncompleteCoverage)
+        #expect(!result.hasAnyPauses)
+
+        let first = result.splits[0]
+        #expect(first.hasGap)
+        #expect(!first.hasPause)
+        #expect(first.gapDurationSeconds >= 59.0)
+        #expect(abs(first.durationSeconds - (1000.0 / 3.0)) < 0.1)
+        #expect(abs(first.averageSpeedMetersPerSecond! - 3.0) < 0.01)
+        // Last pre-gap sample is at t=195 (dt=65s to t=260), so 195*3 + 240*3 = 1305m with nothing fabricated.
+        #expect(abs(result.recordedDistanceMeters - 1305.0) < 0.01)
+        #expect(result.note != nil)
+    }
+
+    @Test func manualConsoleWithoutTimeSeriesReturnsNil() {
+        let watch = HealthKitWorkoutRecord(
+            startDate: baseDate,
+            endDate: baseDate.addingTimeInterval(1800),
+            watchTotalDistanceMeters: 5000.0
+        )
+        let manual = TreadmillSessionRecord(
+            startDate: baseDate,
+            endDate: baseDate.addingTimeInterval(1800),
+            captureMode: .manualConsole,
+            manualEntry: ManualConsoleEntry(totalDistanceMeters: 5000.0),
+            totalDistanceMeters: 5000.0,
+            totalDistanceProvenance: .manualInput
+        )
+        let session = MatchedRunSession(healthKitWorkout: watch, treadmillSession: manual)
+        #expect(SplitCalculator.compute(session: session, units: .metric) == nil)
+        #expect(SplitCalculator.compute(session: session, units: .imperial) == nil)
+    }
+
+    @Test func manualConsoleWithWatchSamplesUsesWatchProvenance() throws {
+        let source = SampleSourceMetadata(sourceName: "Apple Watch", bundleIdentifier: "com.apple.health.watch", isWatch: true)
+        var distSamples: [QuantityIntervalSample] = []
+        for i in 0..<200 {
+            let s = baseDate.addingTimeInterval(Double(i * 10))
+            let e = baseDate.addingTimeInterval(Double((i + 1) * 10))
+            distSamples.append(QuantityIntervalSample(start: s, end: e, value: 24.0, source: source))
+        }
+        // Watch recorded 4800m; manual console says 5000m
+        let watch = HealthKitWorkoutRecord(
+            startDate: baseDate,
+            endDate: baseDate.addingTimeInterval(2000),
+            watchTotalDistanceMeters: 4800.0,
+            watchDistanceSamples: distSamples
+        )
+        let manual = TreadmillSessionRecord(
+            startDate: baseDate,
+            endDate: baseDate.addingTimeInterval(2000),
+            captureMode: .manualConsole,
+            manualEntry: ManualConsoleEntry(totalDistanceMeters: 5000.0),
+            totalDistanceMeters: 5000.0,
+            totalDistanceProvenance: .manualInput
+        )
+        let session = MatchedRunSession(healthKitWorkout: watch, treadmillSession: manual)
+        let result = try #require(SplitCalculator.compute(session: session, units: .metric))
+        #expect(result.provenance == .watchMeasured)
+        #expect(abs(result.recordedDistanceMeters - 4800.0) < 0.01)
+        #expect(!result.isIncompleteCoverage)
+        #expect(result.splits.count == 5)
+        #expect(result.splits[4].isPartial)
+        #expect(abs(result.splits[4].distanceMeters - 800.0) < 0.01)
+        #expect(result.note != nil)
+    }
+
+    @Test func watchDistanceDeduplicatesSingleSourceAndHandlesOverlap() throws {
+        let watchSrc = SampleSourceMetadata(sourceName: "Apple Watch", bundleIdentifier: "com.apple.health.watch", isWatch: true)
+        let phoneSrc = SampleSourceMetadata(sourceName: "iPhone", bundleIdentifier: "com.apple.health.phone", isWatch: false)
+        var samples: [QuantityIntervalSample] = []
+        for i in 0..<100 {
+            let s = baseDate.addingTimeInterval(Double(i * 10))
+            let e = baseDate.addingTimeInterval(Double((i + 1) * 10))
+            samples.append(QuantityIntervalSample(start: s, end: e, value: 25.0, source: watchSrc))
+            samples.append(QuantityIntervalSample(start: s, end: e, value: 30.0, source: phoneSrc))
+        }
+        let watch = HealthKitWorkoutRecord(
+            startDate: baseDate,
+            endDate: baseDate.addingTimeInterval(1000),
+            source: watchSrc,
+            watchTotalDistanceMeters: 2500.0,
+            watchDistanceSamples: samples
+        )
+        let session = MatchedRunSession(healthKitWorkout: watch)
+        let result = try #require(SplitCalculator.compute(session: session, units: .metric))
+        #expect(abs(result.recordedDistanceMeters - 2500.0) < 0.01)
+        #expect(result.splits.count == 3)
+        #expect(abs(result.splits[2].distanceMeters - 500.0) < 0.01)
+    }
+
+    @Test func missingInclineDoesNotFabricateZeroGrade() throws {
+        let session = treadmillRun(duration: 800, speedAt: { _ in 2.5 }, gradeAt: { _ in nil })
+        let result = try #require(SplitCalculator.compute(session: session, units: .metric))
+        #expect(result.splits.count == 2)
+        #expect(result.splits.allSatisfy { $0.averageInclinePercent == nil })
+    }
+
+    @Test func nonDistanceAndPoolActivitiesReturnNil() {
+        var strength = HealthKitWorkoutRecord(
+            startDate: baseDate,
+            endDate: baseDate.addingTimeInterval(1800),
+            watchTotalDistanceMeters: 500.0
+        )
+        strength.activity = .other("Strength Training")
+        #expect(SplitCalculator.compute(session: MatchedRunSession(healthKitWorkout: strength), units: .imperial) == nil)
+
+        var swim = strength
+        swim.activity = .swimming
+        #expect(SplitCalculator.compute(session: MatchedRunSession(healthKitWorkout: swim), units: .metric) == nil)
+    }
+
+    @Test func demoCohortThresholdAndDropoutRunsProduceHonestSplits() throws {
+        let cohort = DemoDatasetGenerator().generateCohort(referenceDate: baseDate)
+        let threshold = try #require(cohort.sessions.first { $0.title.contains("Threshold") })
+        let tSplits = try #require(SplitCalculator.compute(session: threshold, units: .imperial))
+        #expect(tSplits.splits.count >= 2)
+        #expect(!tSplits.hasAnyGaps)
+
+        let dropout = try #require(cohort.sessions.first { $0.title.contains("Dropout") })
+        let dSplits = try #require(SplitCalculator.compute(session: dropout, units: .imperial))
+        #expect(dSplits.hasAnyGaps)
+        #expect(dSplits.isIncompleteCoverage)
+        #expect(dSplits.splits.contains { $0.hasGap })
+
+        let manual = try #require(cohort.sessions.first { $0.title.contains("Manual Console") })
+        let mSplits = try #require(SplitCalculator.compute(session: manual, units: .metric))
+        #expect(mSplits.provenance == .watchMeasured)
+        #expect(mSplits.note != nil)
+
+        let hills = try #require(cohort.sessions.first { $0.title.contains("Rolling Hills") })
+        let hSplits = try #require(SplitCalculator.compute(session: hills, units: .metric))
+        #expect(hSplits.splits.count == 6)
+        #expect(hSplits.splits[5].isPartial)
+        #expect(abs(hSplits.splits[5].distanceMeters - 20.0) < 0.5)
+    }
+
+    @Test func overlappingWatchDistanceSamplesDoNotDoubleCount() throws {
+        let watchSrc = SampleSourceMetadata(sourceName: "Apple Watch", bundleIdentifier: "com.apple.health.watch", isWatch: true)
+        let samples = [
+            QuantityIntervalSample(start: baseDate, end: baseDate.addingTimeInterval(200), value: 600, source: watchSrc),
+            QuantityIntervalSample(start: baseDate.addingTimeInterval(100), end: baseDate.addingTimeInterval(300), value: 600, source: watchSrc),
+            QuantityIntervalSample(start: baseDate.addingTimeInterval(300), end: baseDate.addingTimeInterval(500), value: 600, source: watchSrc)
+        ]
+        let watch = HealthKitWorkoutRecord(
+            startDate: baseDate,
+            endDate: baseDate.addingTimeInterval(500),
+            source: watchSrc,
+            watchTotalDistanceMeters: 1500,
+            watchDistanceSamples: samples
+        )
+        let result = try #require(SplitCalculator.compute(session: MatchedRunSession(healthKitWorkout: watch), units: .metric))
+        #expect(abs(result.recordedDistanceMeters - 1500.0) < 0.01)
+        #expect(result.splits.count == 2)
+        #expect(abs(result.splits[1].distanceMeters - 500.0) < 0.01)
+    }
+
+    @Test func unpausedMissingSampleHoleIsFlaggedAsGap() throws {
+        let session = treadmillRun(duration: 500, speedAt: { _ in 3.0 }, gapRange: 150..<190)
+        let result = try #require(SplitCalculator.compute(session: session, units: .metric))
+        #expect(result.hasAnyGaps)
+        #expect(!result.hasAnyPauses)
+        #expect(result.splits[0].hasGap)
+        #expect(result.splits[0].gapDurationSeconds >= 39.0)
+        #expect(abs(result.splits[0].averageSpeedMetersPerSecond! - 3.0) < 0.01)
+    }
+
+    @Test func subTenMeterRemainderIsNotEmittedAsPartialSplit() throws {
+        // 1005 m -> 1 full 1km split, 5 m remainder suppressed
+        let session = treadmillRun(duration: 335, speedAt: { _ in 3.0 })
+        let result = try #require(SplitCalculator.compute(session: session, units: .metric))
+        #expect(result.splits.count == 1)
+        #expect(!result.splits[0].isPartial)
+    }
+
+    @Test func pauseExactlyAtSplitBoundaryDoesNotTagAdjacentSplits() throws {
+        // 0..400s @ 2.5 m/s = 1000m, 400..460s PAUSED, 460..860s @ 2.5 m/s = 1000m
+        let pause = TimeIntervalWindow(
+            start: baseDate.addingTimeInterval(400),
+            end: baseDate.addingTimeInterval(460)
+        )
+        let session = treadmillRun(duration: 860, speedAt: { _ in 2.5 }, pauses: [pause])
+        let result = try #require(SplitCalculator.compute(session: session, units: .metric))
+        #expect(result.splits.count == 2)
+        #expect(!result.splits[0].hasPause)
+        #expect(!result.splits[1].hasPause)
+        #expect(!result.hasAnyGaps)
+        #expect(abs(result.splits[0].endOffsetSeconds - 400.0) < 0.01)
+        #expect(abs(result.splits[1].startOffsetSeconds - 460.0) < 0.01)
+    }
+
+    @Test func watchRunningSpeedFallbackWorksWhenDistanceSamplesMissing() throws {
+        let source = SampleSourceMetadata(sourceName: "Apple Watch", bundleIdentifier: "com.apple.health.watch", isWatch: true)
+        var speedSamples: [QuantityIntervalSample] = []
+        for i in 0..<100 {
+            let s = baseDate.addingTimeInterval(Double(i * 10))
+            let e = baseDate.addingTimeInterval(Double((i + 1) * 10))
+            speedSamples.append(QuantityIntervalSample(start: s, end: e, value: 3.0, source: source))
+        }
+        let watch = HealthKitWorkoutRecord(
+            startDate: baseDate,
+            endDate: baseDate.addingTimeInterval(1000),
+            source: source,
+            watchTotalDistanceMeters: 3000.0,
+            watchRunningSpeedSamples: speedSamples
+        )
+        let session = MatchedRunSession(healthKitWorkout: watch)
+        let result = try #require(SplitCalculator.compute(session: session, units: .metric))
+        #expect(result.splits.count == 3)
+        #expect(result.provenance == .watchMeasured)
+        #expect(result.splits.allSatisfy { !$0.isPartial })
+    }
+}

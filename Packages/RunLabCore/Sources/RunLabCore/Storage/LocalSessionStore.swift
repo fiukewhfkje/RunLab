@@ -23,19 +23,22 @@ public struct LocalStorageSummary: Codable, Sendable, Equatable {
     public var totalBytes: Int64
     public var excludedFromBackup: Bool
     public var quarantineCount: Int
+    public var hiddenHealthKitWorkoutCount: Int
 
     public init(
         sessionCount: Int,
         fileCount: Int,
         totalBytes: Int64,
         excludedFromBackup: Bool,
-        quarantineCount: Int = 0
+        quarantineCount: Int = 0,
+        hiddenHealthKitWorkoutCount: Int = 0
     ) {
         self.sessionCount = sessionCount
         self.fileCount = fileCount
         self.totalBytes = totalBytes
         self.excludedFromBackup = excludedFromBackup
         self.quarantineCount = quarantineCount
+        self.hiddenHealthKitWorkoutCount = hiddenHealthKitWorkoutCount
     }
 }
 
@@ -55,6 +58,7 @@ public actor LocalSessionStore: SessionStoreProtocol {
     private let quarantineDirectory: URL
     private let preferencesURL: URL
     private let healthKitAnchorURL: URL
+    private let hiddenHealthKitWorkoutsURL: URL
     private let outdoorVO2URL: URL
 
     private let encoder: JSONEncoder
@@ -66,6 +70,7 @@ public actor LocalSessionStore: SessionStoreProtocol {
         self.quarantineDirectory = rootDirectory.appendingPathComponent("quarantine", isDirectory: true)
         self.preferencesURL = rootDirectory.appendingPathComponent("preferences.json", isDirectory: false)
         self.healthKitAnchorURL = rootDirectory.appendingPathComponent("healthkit_anchor.bin", isDirectory: false)
+        self.hiddenHealthKitWorkoutsURL = rootDirectory.appendingPathComponent("hidden_healthkit_workouts.json", isDirectory: false)
         self.outdoorVO2URL = rootDirectory.appendingPathComponent("outdoor_vo2.json", isDirectory: false)
 
         let encoder = JSONEncoder()
@@ -195,6 +200,38 @@ public actor LocalSessionStore: SessionStoreProtocol {
         try atomicWrite(data: data, to: healthKitAnchorURL)
     }
 
+    public func loadHiddenHealthKitWorkoutIDs() async throws -> Set<UUID> {
+        let fm = FileManager.default
+        guard fm.fileExists(atPath: hiddenHealthKitWorkoutsURL.path) else {
+            return []
+        }
+        do {
+            let data = try Data(contentsOf: hiddenHealthKitWorkoutsURL)
+            let ids = try decoder.decode([UUID].self, from: data)
+            return Set(ids)
+        } catch let error as CocoaError where error.code == .fileReadNoPermission {
+            throw error
+        } catch {
+            quarantineFile(at: hiddenHealthKitWorkoutsURL)
+            lastLoadWarnings.append("Quarantined corrupted hidden workouts file.")
+            return []
+        }
+    }
+
+    public func saveHiddenHealthKitWorkoutIDs(_ ids: Set<UUID>) async throws {
+        let fm = FileManager.default
+        if ids.isEmpty {
+            if fm.fileExists(atPath: hiddenHealthKitWorkoutsURL.path) {
+                try fm.removeItem(at: hiddenHealthKitWorkoutsURL)
+            }
+            return
+        }
+        let sorted = ids.sorted { $0.uuidString.lowercased() < $1.uuidString.lowercased() }
+        let data = try encodePayload(sorted, label: "hidden_healthkit_workouts")
+        try ensureDirectoriesAndProtection()
+        try atomicWrite(data: data, to: hiddenHealthKitWorkoutsURL)
+    }
+
     public func loadOutdoorVO2Samples() async throws -> [OutdoorVO2MaxSample] {
         let fm = FileManager.default
         guard fm.fileExists(atPath: outdoorVO2URL.path) else {
@@ -260,12 +297,21 @@ public actor LocalSessionStore: SessionStoreProtocol {
             quarantineCount = 0
         }
 
+        let hiddenCount: Int
+        if let data = try? Data(contentsOf: hiddenHealthKitWorkoutsURL),
+           let ids = try? decoder.decode([UUID].self, from: data) {
+            hiddenCount = Set(ids).count
+        } else {
+            hiddenCount = 0
+        }
+
         return LocalStorageSummary(
             sessionCount: sessionCount,
             fileCount: fileCount,
             totalBytes: totalBytes,
             excludedFromBackup: excluded,
-            quarantineCount: quarantineCount
+            quarantineCount: quarantineCount,
+            hiddenHealthKitWorkoutCount: hiddenCount
         )
     }
 

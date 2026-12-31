@@ -28,6 +28,12 @@ struct TrendsAndComparisonSectionView: View {
                 elevationGainMeters: max(0, elevation)
             )
         }
+        let recovery = sessions.compactMap { session -> TrendPoint? in
+            guard session.startDate <= now, let value = session.healthKitWorkout?.cardioRecoveryBPM,
+                  value.isFinite, value > 0 else { return nil }
+            return TrendPoint(id: session.id, sessionID: session.id, date: session.startDate,
+                              value: value, source: "Apple Health", color: RunLabTheme.heartRate)
+        }
         let hasDistance = volumeSamples.contains { $0.distanceMeters > 0 }
         let hasClimb = volumeSamples.contains { $0.elevationGainMeters > 0 }
 
@@ -93,7 +99,12 @@ struct TrendsAndComparisonSectionView: View {
                 .id(LabTrendAnchor.runningDistance)
             }
 
-            if !hasDistance && !hasClimb && (!appStore.runningSessions.isEmpty || (indoor.isEmpty && outdoor.isEmpty)) {
+            if recovery.count >= 2 {
+                section("1-Min Cardio Recovery") {
+                    RecoveryHistory(points: recovery).id(appStore.runScope)
+                }
+            }
+            if recovery.count < 2 && !hasDistance && !hasClimb && (!appStore.runningSessions.isEmpty || (indoor.isEmpty && outdoor.isEmpty)) {
                 ContentUnavailableView(
                     "No Trends Yet",
                     systemImage: "chart.xyaxis.line",
@@ -1086,6 +1097,38 @@ private struct VO2HistoryChart: View {
             selectedPointID = nil
         } else if selectedPointID != nearest.id {
             selectedPointID = nearest.id
+        }
+    }
+}
+
+private struct RecoveryHistory: View {
+    let points: [TrendPoint]
+    @State private var selection: Date?
+
+    var body: some View {
+        let selected = selection.flatMap { date in
+            points.min { abs($0.date.timeIntervalSince(date)) < abs($1.date.timeIntervalSince(date)) }
+        }
+        if let point = selected ?? points.last {
+            HStack {
+                Text("\(Int(point.value.rounded())) bpm")
+                    .font(.title2.bold())
+                    .foregroundStyle(point.color)
+                Spacer()
+                Text(point.date, style: .date).foregroundStyle(.secondary)
+            }
+            Chart(points) { sample in
+                PointMark(x: .value("Run", sample.date), y: .value("Drop in bpm", sample.value))
+                    .symbolSize(sample.id == point.id ? 90 : 32)
+                    .foregroundStyle(sample.color.opacity(sample.id == point.id ? 1 : 0.65))
+            }
+            .chartXSelection(value: $selection)
+            .chartXScale(range: .plotDimension(padding: 8))
+            .chartYAxis { AxisMarks(values: .automatic(desiredCount: 4)) }
+            .frame(height: 140)
+            Text("Apple Health’s estimate of how far your heart rate dropped in one minute. Compare runs with similar cooldowns.")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
         }
     }
 }

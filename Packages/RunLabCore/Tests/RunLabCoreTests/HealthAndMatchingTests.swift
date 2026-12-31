@@ -633,13 +633,19 @@ actor MockSessionStore: SessionStoreProtocol {
     private var sessions: [UUID: MatchedRunSession] = [:]
     private var preferences: AppPreferences = AppPreferences()
     private var anchor: Data?
+    private var hiddenHealthKitWorkoutIDs: Set<UUID> = []
     private var vo2Samples: [OutdoorVO2MaxSample] = []
 
-    init(sessions: [MatchedRunSession] = [], anchor: Data? = nil) {
+    init(
+        sessions: [MatchedRunSession] = [],
+        anchor: Data? = nil,
+        hiddenHealthKitWorkoutIDs: Set<UUID> = []
+    ) {
         for session in sessions {
             self.sessions[session.id] = session
         }
         self.anchor = anchor
+        self.hiddenHealthKitWorkoutIDs = hiddenHealthKitWorkoutIDs
     }
 
     func loadAllSessions() async throws -> [MatchedRunSession] {
@@ -673,6 +679,14 @@ actor MockSessionStore: SessionStoreProtocol {
 
     func saveHealthKitAnchor(_ data: Data?) async throws {
         anchor = data
+    }
+
+    func loadHiddenHealthKitWorkoutIDs() async throws -> Set<UUID> {
+        hiddenHealthKitWorkoutIDs
+    }
+
+    func saveHiddenHealthKitWorkoutIDs(_ ids: Set<UUID>) async throws {
+        hiddenHealthKitWorkoutIDs = ids
     }
 
     func loadOutdoorVO2Samples() async throws -> [OutdoorVO2MaxSample] {
