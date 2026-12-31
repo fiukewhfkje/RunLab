@@ -291,4 +291,44 @@ struct ViewModelTests {
         await vm.stopReplay()
         #expect(!vm.isReplayMode)
     }
+
+    @MainActor
+    @Test("TreadmillCaptureViewModel clears list on stopScanning and auto-connects single or preferred treadmill")
+    func captureViewModelScanClearAndAutoConnect() async throws {
+        let ble = IdleBLEClient()
+        let vm = TreadmillCaptureViewModel(liveClient: ble)
+
+        // Single nearby treadmill auto-connects cleanly
+        await vm.startScanning(preferredDeviceName: nil, autoConnect: true, autoConnectDelaySeconds: 0.03)
+        try await Task.sleep(for: .milliseconds(15))
+        let bowflex = DiscoveredTreadmill(id: UUID(), name: "BowFlex T6", rssi: -50, advertisesFTMS: true)
+        ble.emit(.discovered([bowflex]))
+        try await Task.sleep(for: .milliseconds(80))
+        #expect(vm.isConnected)
+        #expect(vm.connectedDeviceName == "BowFlex T6")
+        #expect(vm.discoveredDevices.isEmpty)
+
+        await vm.disconnect()
+        try await Task.sleep(for: .milliseconds(15))
+
+        // Multiple treadmills stay listed (no guessing) and stopScanning clears the list
+        await vm.startScanning(preferredDeviceName: nil, autoConnect: true, autoConnectDelaySeconds: 0.03)
+        try await Task.sleep(for: .milliseconds(15))
+        let other = DiscoveredTreadmill(id: UUID(), name: "Horizon T101", rssi: -62, advertisesFTMS: true)
+        ble.emit(.discovered([bowflex, other]))
+        try await Task.sleep(for: .milliseconds(60))
+        #expect(!vm.isConnected)
+        #expect(vm.discoveredDevices.count == 2)
+
+        await vm.stopScanning()
+        #expect(vm.discoveredDevices.isEmpty)
+
+        // Saved preferred treadmill auto-connects immediately even when another treadmill is present
+        await vm.startScanning(preferredDeviceName: "BowFlex T6", autoConnect: true, autoConnectDelaySeconds: 1.0)
+        try await Task.sleep(for: .milliseconds(15))
+        ble.emit(.discovered([other, bowflex]))
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(vm.isConnected)
+        #expect(vm.connectedDeviceName == "BowFlex T6")
+    }
 }

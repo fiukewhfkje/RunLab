@@ -16,14 +16,14 @@ extension BLEConnectionState {
     var captureStatus: String {
         switch self {
         case .idle: "Not Connected"
-        case .scanning: "Scanning…"
+        case .scanning: "Scanning for treadmills…"
         case .connecting: "Connecting…"
         case .connected: "Connected"
         case .reconnecting: "Reconnecting…"
         case .poweredOff: "Bluetooth Off"
         case .unauthorized: "Permission Needed"
         case .unsupported: "Bluetooth Unavailable"
-        case .disconnected: "Disconnected"
+        case .disconnected(let reason): reason == nil ? "Not Connected" : "Couldn’t Connect"
         }
     }
 }
@@ -247,18 +247,23 @@ struct CaptureTabView: View {
                 .buttonStyle(RunLabSecondaryButtonStyle())
             } else if canScan {
                 Button {
-                    Task { await captureVM.startScanning() }
+                    Task {
+                        await captureVM.startScanning(
+                            preferredDeviceName: appStore.preferences.profile.preferredTreadmillLabel,
+                            autoConnect: true
+                        )
+                    }
                 } label: {
-                    Text("Scan for Treadmill")
+                    Text(isDisconnectedWithError ? "Try Again" : "Scan for Treadmill")
                         .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(RunLabPrimaryButtonStyle())
             }
 
             if let btMessage = bluetoothStateMessage {
-                Text(btMessage)
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                Label(btMessage, systemImage: isDisconnectedWithError ? "exclamationmark.triangle" : "info.circle")
+                    .font(.footnote)
+                    .foregroundStyle(isDisconnectedWithError ? RunLabTheme.warning : .secondary)
                     .multilineTextAlignment(.center)
 
                 if state == .unauthorized {
@@ -273,11 +278,31 @@ struct CaptureTabView: View {
             if !captureVM.isReplayMode && !state.hasActivePeripheral && canScan
                 && !captureVM.discoveredDevices.isEmpty {
                 Divider()
-                VStack(spacing: 0) {
-                    ForEach(Array(captureVM.discoveredDevices.enumerated()), id: \.element.id) { index, device in
-                        discoveredDeviceRow(device)
-                        if index < captureVM.discoveredDevices.count - 1 {
-                            Divider()
+                VStack(spacing: RunLabSpacing.xs) {
+                    HStack {
+                        Text("Nearby Treadmills")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                        Spacer()
+                        if state != .scanning {
+                            Button("Clear") {
+                                captureVM.clearDiscoveredDevices()
+                            }
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(RunLabTheme.tint)
+                            .frame(minWidth: 44, minHeight: 44)
+                            .padding(.vertical, -6)
+                            .contentShape(Rectangle())
+                            .buttonStyle(.plain)
+                        }
+                    }
+
+                    VStack(spacing: 0) {
+                        ForEach(Array(captureVM.discoveredDevices.enumerated()), id: \.element.id) { index, device in
+                            discoveredDeviceRow(device)
+                            if index < captureVM.discoveredDevices.count - 1 {
+                                Divider()
+                            }
                         }
                     }
                 }
@@ -625,6 +650,13 @@ struct CaptureTabView: View {
         case .connecting, .reconnecting: true
         default: false
         }
+    }
+
+    private var isDisconnectedWithError: Bool {
+        if case .disconnected(let reason) = state, reason != nil {
+            return true
+        }
+        return false
     }
 
     private var liveStatusLabel: String {

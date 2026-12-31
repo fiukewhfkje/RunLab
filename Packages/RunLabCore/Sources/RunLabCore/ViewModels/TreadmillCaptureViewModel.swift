@@ -30,6 +30,10 @@ public final class TreadmillCaptureViewModel {
     private var activeReplayClient: FTMSReplayClient?
     @ObservationIgnored private var liveEventsTask: Task<Void, Never>?
     @ObservationIgnored private var replayEventsTask: Task<Void, Never>?
+    @ObservationIgnored private var autoConnectTask: Task<Void, Never>?
+    private var autoConnectEnabled = false
+    private var preferredAutoConnectName: String?
+    private var autoConnectDelaySeconds: TimeInterval = 2.0
 
     private var recordedSamples: [TreadmillSample] = []
     private var pauseIntervals: [TimeIntervalWindow] = []
@@ -44,6 +48,7 @@ public final class TreadmillCaptureViewModel {
     }
 
     deinit {
+        autoConnectTask?.cancel()
         liveEventsTask?.cancel()
         replayEventsTask?.cancel()
     }
@@ -53,29 +58,59 @@ public final class TreadmillCaptureViewModel {
         return false
     }
 
-    public func startScanning() async {
+    public func startScanning(
+        preferredDeviceName: String? = nil,
+        autoConnect: Bool = false,
+        autoConnectDelaySeconds: TimeInterval = 2.0
+    ) async {
         if isReplayMode { await stopReplay() }
+        autoConnectTask?.cancel()
+        autoConnectTask = nil
+        autoConnectEnabled = autoConnect
+        let trimmed = preferredDeviceName?.trimmingCharacters(in: .whitespacesAndNewlines)
+        preferredAutoConnectName = (trimmed?.isEmpty == false) ? trimmed : nil
+        self.autoConnectDelaySeconds = max(0, autoConnectDelaySeconds)
+        discoveredDevices = []
         resetTelemetryCounters()
         await liveClient.startScanning()
     }
 
     public func stopScanning() async {
+        autoConnectTask?.cancel()
+        autoConnectTask = nil
+        autoConnectEnabled = false
+        discoveredDevices = []
         await liveClient.stopScanning()
+    }
+
+    public func clearDiscoveredDevices() {
+        autoConnectTask?.cancel()
+        autoConnectTask = nil
+        autoConnectEnabled = false
+        discoveredDevices = []
     }
 
     public func connect(to device: DiscoveredTreadmill) async {
         if isReplayMode { await stopReplay() }
+        autoConnectTask?.cancel()
+        autoConnectTask = nil
+        autoConnectEnabled = false
+        discoveredDevices = []
         resetTelemetryCounters()
         connectedDeviceName = device.name
         await liveClient.connect(to: device.id)
     }
 
     public func disconnect() async {
+        autoConnectTask?.cancel()
+        autoConnectTask = nil
+        autoConnectEnabled = false
         if isReplayMode {
             await stopReplay()
         } else {
             await liveClient.disconnect()
             connectedDeviceName = nil
+            discoveredDevices = []
             isSignalStale = false
         }
     }
@@ -232,11 +267,28 @@ public final class TreadmillCaptureViewModel {
         switch event {
         case .stateChanged(let state):
             connectionState = state
-            if case .connected(let name) = state {
+            switch state {
+            case .connected(let name):
+                autoConnectTask?.cancel()
+                autoConnectTask = nil
+                autoConnectEnabled = false
                 connectedDeviceName = name
+            case .idle:
+                autoConnectTask?.cancel()
+                autoConnectTask = nil
+            case .disconnected, .poweredOff, .unauthorized, .unsupported:
+                autoConnectTask?.cancel()
+                autoConnectTask = nil
+                autoConnectEnabled = false
+                if case .disconnected = state {
+                    connectedDeviceName = nil
+                }
+            default:
+                break
             }
         case .discovered(let devices):
             discoveredDevices = devices
+            evaluateAutoConnect(for: devices)
         case .featureFlagsRead(let flags):
             featureFlags = flags
         case .sampleReceived(let sample):
@@ -282,6 +334,49 @@ public final class TreadmillCaptureViewModel {
                 pauseIntervals.append(TimeIntervalWindow(start: start, end: at))
                 staleStartedAt = nil
             }
+        }
+    }
+
+    private func evaluateAutoConnect(for devices: [DiscoveredTreadmill]) {
+        guard autoConnectEnabled, connectionState == .scanning, !devices.isEmpty else {
+            if devices.isEmpty {
+                autoConnectTask?.cancel()
+                autoConnectTask = nil
+            }
+            return
+        }
+
+        if let preferred = preferredAutoConnectName?.lowercased(),
+           let match = devices.first(where: { $0.name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == preferred }) {
+            autoConnectTask?.cancel()
+            autoConnectTask = nil
+            autoConnectEnabled = false
+            Task { [weak self] in
+                await self?.connect(to: match)
+            }
+            return
+        }
+
+        if devices.count == 1, let sole = devices.first {
+            guard autoConnectTask == nil else { return }
+            let delay = autoConnectDelaySeconds
+            autoConnectTask = Task { [weak self] in
+                if delay > 0 {
+                    do { try await Task.sleep(for: .seconds(delay)) } catch { return }
+                }
+                guard let self,
+                      !Task.isCancelled,
+                      self.autoConnectEnabled,
+                      self.connectionState == .scanning,
+                      self.discoveredDevices.count == 1,
+                      self.discoveredDevices.first?.id == sole.id else {
+                    return
+                }
+                await self.connect(to: sole)
+            }
+        } else {
+            autoConnectTask?.cancel()
+            autoConnectTask = nil
         }
     }
 }

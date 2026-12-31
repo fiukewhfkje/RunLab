@@ -22,8 +22,12 @@ final class FTMSTreadmillManager: NSObject, TreadmillBLEClientProtocol,
     private var flushTask: Task<Void, Never>?
     private var isStale = false
     private var reconnectTask: Task<Void, Never>?
+    private var scanTimeoutTask: Task<Void, Never>?
+    private var connectTimeoutTask: Task<Void, Never>?
 
     deinit {
+        scanTimeoutTask?.cancel()
+        connectTimeoutTask?.cancel()
         reconnectTask?.cancel()
         staleTask?.cancel()
         flushTask?.cancel()
@@ -38,6 +42,8 @@ final class FTMSTreadmillManager: NSObject, TreadmillBLEClientProtocol,
 
     func startScanning() {
         guard selected == nil else { return }
+        scanTimeoutTask?.cancel()
+        scanTimeoutTask = nil
         scanRequested = true
         peripherals.removeAll()
         discoveries.removeAll()
@@ -47,7 +53,12 @@ final class FTMSTreadmillManager: NSObject, TreadmillBLEClientProtocol,
 
     func stopScanning() {
         scanRequested = false
+        scanTimeoutTask?.cancel()
+        scanTimeoutTask = nil
         if central.isScanning { central.stopScan() }
+        peripherals.removeAll()
+        discoveries.removeAll()
+        emit(.discovered([]))
         if selected == nil && central.state == .poweredOn { emit(.stateChanged(.idle)) }
     }
 
@@ -58,6 +69,7 @@ final class FTMSTreadmillManager: NSObject, TreadmillBLEClientProtocol,
                 if central.isScanning { central.stopScan() }
                 central.scanForPeripherals(withServices: nil)
                 emit(.stateChanged(.scanning))
+                startScanTimeout()
             } else if selected == nil {
                 emit(.stateChanged(.idle))
             }
@@ -72,6 +84,45 @@ final class FTMSTreadmillManager: NSObject, TreadmillBLEClientProtocol,
         }
     }
 
+    private func startScanTimeout() {
+        scanTimeoutTask?.cancel()
+        scanTimeoutTask = Task { [weak self] in
+            do { try await Task.sleep(for: .seconds(15)) } catch { return }
+            guard let self, !Task.isCancelled, self.scanRequested else { return }
+            self.scanRequested = false
+            self.scanTimeoutTask = nil
+            if self.central.isScanning { self.central.stopScan() }
+            if self.discoveries.isEmpty {
+                self.peripherals.removeAll()
+                self.emit(.discovered([]))
+                self.emit(.stateChanged(.disconnected(reason: "No treadmill found nearby. Wake the treadmill and try again.")))
+            } else {
+                self.emit(.stateChanged(.idle))
+            }
+        }
+    }
+
+    static func matchesTreadmillDiscovery(isFTMS: Bool, name: String?) -> Bool {
+        if isFTMS { return true }
+        guard let raw = name?.trimmingCharacters(in: .whitespacesAndNewlines), !raw.isEmpty else {
+            return false
+        }
+        let lower = raw.lowercased()
+        let brandSubstrings = [
+            "treadmill", "bowflex", "jrny", "nautilus", "horizon", "nordictrack",
+            "proform", "pro-form", "technogym", "lifefitness", "life fitness",
+            "precor", "woodway", "peloton", "landice", "ftms", "schwinn",
+            "wahoo", "assault", "startrac", "star trac", "sole f", "sole s",
+            "sole tt", "solef", "matrix t", "7.0at", "7.4at", "7.8at"
+        ]
+        if brandSubstrings.contains(where: { lower.contains($0) }) {
+            return true
+        }
+        let tokens = Set(lower.components(separatedBy: CharacterSet.alphanumerics.inverted).filter { !$0.isEmpty })
+        let modelTokens: Set<String> = ["t6", "t10", "t22", "t101", "t202", "f63", "f65", "f80", "f85", "tt8", "sole"]
+        return !tokens.isDisjoint(with: modelTokens)
+    }
+
     func centralManager(_ central: CBCentralManager, didDiscover peripheral: CBPeripheral,
                         advertisementData: [String: Any], rssi RSSI: NSNumber) {
         guard scanRequested else { return }
@@ -82,29 +133,48 @@ final class FTMSTreadmillManager: NSObject, TreadmillBLEClientProtocol,
             .trimmingCharacters(in: .whitespacesAndNewlines)
         let peripheralName = peripheral.name?.trimmingCharacters(in: .whitespacesAndNewlines)
         let realName = [localName, peripheralName].compactMap { $0 }.first { !$0.isEmpty }
+        let existing = discoveries[id]
+        let combinedFTMS = isFTMS || (existing?.advertisesFTMS ?? false)
+        let name = realName ?? existing?.deviceName
+
+        guard Self.matchesTreadmillDiscovery(isFTMS: combinedFTMS, name: name) else {
+            return
+        }
 
         peripherals[id] = peripheral
-        let existing = discoveries[id]
-        let name = realName ?? existing?.deviceName
         let rssiValue = RSSI.intValue == 127 ? -100 : RSSI.intValue
         discoveries[id] = .init(
             id: id,
             name: name,
             rssi: rssiValue,
-            advertisesFTMS: isFTMS || (existing?.advertisesFTMS ?? false)
+            advertisesFTMS: combinedFTMS
         )
         emit(.discovered(discoveries.values.sorted(by: DiscoveredTreadmill.scanOrder)))
     }
 
     func connect(to deviceID: UUID) {
         guard selected == nil, central.state == .poweredOn, let device = peripherals[deviceID] else { return }
-        stopScanning()
+        let chosenLabel = discoveries[deviceID]?.name ?? "Treadmill"
+        scanRequested = false
+        scanTimeoutTask?.cancel()
+        scanTimeoutTask = nil
+        if central.isScanning { central.stopScan() }
+        peripherals.removeAll()
+        discoveries.removeAll()
+        emit(.discovered([]))
+
         selected = device
-        label = discoveries[deviceID]?.name ?? "FTMS Treadmill"
+        label = chosenLabel
         assembler = .init()
         features = nil
         isStale = false
         emit(.stateChanged(.connecting(deviceName: label)))
+        connectTimeoutTask?.cancel()
+        connectTimeoutTask = Task { [weak self] in
+            do { try await Task.sleep(for: .seconds(12)) } catch { return }
+            guard let self, !Task.isCancelled, self.selected === device else { return }
+            self.finish("Couldn’t connect to \(self.label). Wake the treadmill and try again.")
+        }
         central.connect(device)
     }
 
@@ -120,11 +190,18 @@ final class FTMSTreadmillManager: NSObject, TreadmillBLEClientProtocol,
     }
 
     private func finish(_ reason: String?) {
+        scanTimeoutTask?.cancel()
+        scanTimeoutTask = nil
+        connectTimeoutTask?.cancel()
+        connectTimeoutTask = nil
         reconnectTask?.cancel()
         reconnectTask = nil
         staleTask?.cancel()
         staleTask = nil
         flush()
+        peripherals.removeAll()
+        discoveries.removeAll()
+        emit(.discovered([]))
         if let device = selected {
             selected = nil
             device.delegate = nil
@@ -150,7 +227,7 @@ final class FTMSTreadmillManager: NSObject, TreadmillBLEClientProtocol,
     }
 
     func centralManager(_ central: CBCentralManager, didFailToConnect peripheral: CBPeripheral, error: Error?) {
-        if peripheral === selected { finish("Connection failed") }
+        if peripheral === selected { finish("Couldn’t connect to \(label). Wake the treadmill and try again.") }
     }
 
     func centralManager(_ central: CBCentralManager, didDisconnectPeripheral peripheral: CBPeripheral, error: Error?) {
@@ -158,11 +235,11 @@ final class FTMSTreadmillManager: NSObject, TreadmillBLEClientProtocol,
         staleTask?.cancel()
         staleTask = nil
         flush()
-        guard central.state == .poweredOn, reconnectTask == nil else { return finish("Connection lost") }
+        guard central.state == .poweredOn, reconnectTask == nil else { return finish("Connection lost. Try scanning again.") }
         reconnectTask = Task { [weak self] in
             do { try await Task.sleep(for: .seconds(20)) } catch { return }
             guard !Task.isCancelled else { return }
-            self?.finish("Connection lost")
+            self?.finish("Connection lost. Try scanning again.")
         }
         emit(.stateChanged(.reconnecting(deviceName: label)))
         central.connect(peripheral)
@@ -171,7 +248,7 @@ final class FTMSTreadmillManager: NSObject, TreadmillBLEClientProtocol,
     func peripheral(_ peripheral: CBPeripheral, didDiscoverServices error: Error?) {
         guard peripheral === selected else { return }
         guard error == nil, let ftms = peripheral.services?.first(where: { $0.uuid == service }) else {
-            return finish("Fitness Machine Service unavailable")
+            return finish("\(label) doesn’t support Bluetooth FTMS telemetry.")
         }
         peripheral.discoverCharacteristics([feature, telemetry], for: ftms)
     }
@@ -180,7 +257,9 @@ final class FTMSTreadmillManager: NSObject, TreadmillBLEClientProtocol,
         guard peripheral === selected, service.uuid == self.service else { return }
         guard error == nil, let characteristics = service.characteristics,
               let data = characteristics.first(where: { $0.uuid == telemetry }),
-              data.properties.contains(.notify) else { return finish("Treadmill notifications unavailable") }
+              data.properties.contains(.notify) else {
+            return finish("Couldn’t read treadmill telemetry from \(label). Try again.")
+        }
         if let flags = characteristics.first(where: { $0.uuid == feature && $0.properties.contains(.read) }) {
             peripheral.readValue(for: flags)
         }
@@ -190,7 +269,11 @@ final class FTMSTreadmillManager: NSObject, TreadmillBLEClientProtocol,
     func peripheral(_ peripheral: CBPeripheral, didUpdateNotificationStateFor characteristic: CBCharacteristic,
                     error: Error?) {
         guard peripheral === selected, characteristic.uuid == telemetry else { return }
-        guard error == nil, characteristic.isNotifying else { return finish("Subscription failed") }
+        guard error == nil, characteristic.isNotifying else {
+            return finish("Couldn’t start live updates from \(label). Try again.")
+        }
+        connectTimeoutTask?.cancel()
+        connectTimeoutTask = nil
         reconnectTask?.cancel()
         reconnectTask = nil
         emit(.stateChanged(.connected(deviceName: label)))
