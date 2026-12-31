@@ -399,19 +399,19 @@ struct CSVExporterTests {
 struct DemoDatasetGeneratorTests {
     private let fixedDate = Date(timeIntervalSince1970: 1_767_000_000)
 
-    @Test("Generates deterministic cohort of 14 demo sessions, 4 outdoor VO2 readings, and teen profile")
+    @Test("Generates deterministic cohort of 18 demo sessions, 4 outdoor VO2 readings, and teen profile")
     func reproducibilityAndCohortShape() {
         let generator = DemoDatasetGenerator()
         let first = generator.generateCohort(referenceDate: fixedDate)
         let second = generator.generateCohort(referenceDate: fixedDate)
 
         #expect(first == second)
-        #expect(first.sessions.count == 14)
+        #expect(first.sessions.count == 18)
         #expect(first.outdoorVO2Samples.count == 4)
         #expect(first.demoProfile.ageYears == 17)
         #expect(first.demoProfile.restingHeartRateBPM == 54)
         #expect(first.sessions.allSatisfy { $0.isDemo })
-        #expect(Set(first.sessions.map(\.id)).count == 14)
+        #expect(Set(first.sessions.map(\.id)).count == 18)
 
         for session in first.sessions {
             if let hk = session.healthKitWorkout {

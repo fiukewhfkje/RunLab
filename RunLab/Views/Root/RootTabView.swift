@@ -114,7 +114,7 @@ struct RootTabView: View {
                 onOpenCapture: { selectedTab = .capture },
                 onOpenSettings: { showingSettings = true }
             )
-            .tabItem { Label("Runs", systemImage: "figure.run") }
+            .tabItem { Label("Workouts", systemImage: "list.bullet") }
             .tag(RootTab.workouts)
 
             CaptureTabView(

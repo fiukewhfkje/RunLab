@@ -64,7 +64,7 @@ public enum SessionMatcher: Sendable {
             return (session.id, treadmill.window)
         }
         var ids = Set<UUID>()
-        for session in sessions where session.treadmillSession == nil {
+        for session in sessions where session.isIndoorFootWorkout && session.treadmillSession == nil {
             guard let workout = session.healthKitWorkout else { continue }
             for (id, window) in treadmills where gap(workout.window, window) <= defaultGapTolerance {
                 ids.insert(session.id)
@@ -81,6 +81,7 @@ public enum SessionMatcher: Sendable {
         treadmillSessions: [TreadmillSessionRecord],
         maxGapToleranceSeconds: TimeInterval = defaultGapTolerance
     ) -> [SessionMatchCandidate] {
+        guard workout.indoorClassification == .confirmedIndoor, (workout.activity ?? .running).supportsTreadmill else { return [] }
         let tolerance = max(0, maxGapToleranceSeconds)
         let workoutWindow = workout.window
         let workoutPauses = clampedMergedWindows(workout.pauseIntervals, inside: workoutWindow)
@@ -236,7 +237,7 @@ public enum SessionMatcher: Sendable {
         )
 
         return MatchedRunSession(
-            title: "Indoor Run",
+            title: "Indoor " + (workout.activity ?? .running).name,
             healthKitWorkout: workout,
             treadmillSession: treadmill,
             matchMetadata: metadata,

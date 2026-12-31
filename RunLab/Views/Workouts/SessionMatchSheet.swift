@@ -52,13 +52,13 @@ struct SessionMatchSheet: View {
         NavigationStack {
             List {
                 if let sourceRun {
-                    Section("Selected Run") {
+                    Section("Selected Workout") {
                         sourceHeader(sourceRun)
                     }
                 }
 
                 if options.isEmpty {
-                    ContentUnavailableView("No Nearby Runs", systemImage: "clock")
+                    ContentUnavailableView("No Nearby Workouts", systemImage: "clock")
                 } else {
                     Section("Candidates") {
                         ForEach(options) { pair in candidateRow(pair) }
@@ -108,7 +108,7 @@ struct SessionMatchSheet: View {
                     .background(RunLabTheme.surfacePrimary)
                 }
             }
-            .navigationTitle("Match Run")
+            .navigationTitle("Match Workout")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
@@ -174,7 +174,7 @@ struct SessionMatchSheet: View {
     private func sourceHeader(_ run: MatchedRunSession) -> some View {
         let isWatch = run.healthKitWorkout != nil
         return HStack(spacing: RunLabSpacing.md) {
-            Image(systemName: isWatch ? "applewatch" : (run.treadmillSession?.manualEntry != nil ? "pencil.line" : "figure.run"))
+            Image(systemName: isWatch ? "applewatch" : (run.treadmillSession?.manualEntry != nil ? "pencil.line" : run.activity.symbol))
                 .font(.title3)
                 .foregroundStyle(.secondary)
                 .frame(width: 28)

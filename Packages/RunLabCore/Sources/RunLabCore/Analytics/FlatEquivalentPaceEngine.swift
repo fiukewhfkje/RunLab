@@ -16,6 +16,9 @@ public enum FlatEquivalentPaceEngine: Sendable {
     }
 
     public static func evaluate(session: MatchedRunSession) -> MetricAvailability<FlatEquivalentResult> {
+        guard session.isIndoorRun else {
+            return .unavailable(reason: "Requires an indoor run.", guidance: nil, methodVersion: MethodVersion.flatEquivalentMinetti)
+        }
         var moving = 0.0, known = 0.0, distance = 0.0, flat = 0.0, climb = 0.0, sum = 0.0
         var peak = -Double.infinity
         func add(_ dt: Double, _ meters: Double, _ incline: Double?) {

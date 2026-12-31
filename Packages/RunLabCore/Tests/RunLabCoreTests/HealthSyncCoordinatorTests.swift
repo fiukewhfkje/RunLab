@@ -4,6 +4,53 @@ import Testing
 
 @Suite("Health sync and Cardio Fitness")
 struct HealthSyncCoordinatorTests {
+    @Test func mixedHistorySurvivesReplayAndForcedRefreshWithDeletion() async throws {
+        let now = Date()
+        func workout(_ activity: WorkoutActivity, _ classification: IndoorClassification) -> HealthKitWorkoutRecord {
+            var record = HealthKitWorkoutRecord(
+                startDate: now.addingTimeInterval(-900), endDate: now, indoorClassification: classification
+            )
+            record.activity = activity
+            return record
+        }
+        let walk = workout(.walking, .confirmedOutdoor)
+        let bike = workout(.cycling, .confirmedIndoor)
+        let yoga = workout(.other("Yoga"), .unknown)
+        let swim = workout(.swimming, .ambiguousNeedsReview)
+        let pending = workout(.walking, .ambiguousNeedsReview)
+        let delta = HealthSyncDelta(addedOrUpdatedWorkouts: [walk, bike, yoga, swim, pending], newAnchorData: Data([4]))
+        let store = MockSessionStore()
+        let health = MockHealthKitService(delta: delta)
+        let first = try await HealthSyncCoordinator.performSync(healthService: health, store: store).reconciliation
+        #expect(first.sessions.map(\.title) == ["Outdoor Walk", "Indoor Cycle", "Yoga", "Swim", "Walk (Needs Indoor Review)"])
+        #expect(first.ambiguousWorkoutIDs == [pending.id])
+        #expect(first.notices.filter { $0.kind == .ambiguousIndoorNeedsReview }.map(\.workoutID) == [pending.id])
+        let replay = try await HealthSyncCoordinator.performSync(healthService: health, store: store).reconciliation
+        #expect(replay.addedSessionIDs.isEmpty)
+        #expect(Set(replay.updatedSessionIDs) == Set(first.addedSessionIDs))
+
+        var refreshed = walk
+        refreshed.heartRateSamples = [HeartRateSample(timestamp: now, bpm: 110)]
+        refreshed.activeKilocalories = 80
+        refreshed.totalKilocalories = 95
+        refreshed.cardioRecoveryBPM = 22
+        let update = MockHealthKitService(
+            delta: HealthSyncDelta(deletedWorkoutIDs: [bike.id], newAnchorData: Data([5])),
+            refreshedWorkouts: [refreshed]
+        )
+        let result = try await HealthSyncCoordinator.performSync(healthService: update, store: store, forceFullRefresh: true)
+        #expect(await update.lastReceivedAnchor == Data([4]))
+        #expect(await update.forcedRefresh)
+        #expect(result.refreshedWorkoutCount == 1)
+        #expect(try await store.loadHealthKitAnchor() == Data([5]))
+        let saved = try await store.loadAllSessions()
+        #expect(saved.count == 4)
+        #expect(!saved.contains { $0.activity == .cycling })
+        #expect(saved.first { $0.activity == .walking && $0.healthKitWorkout?.id == walk.id }?.healthKitWorkout == refreshed)
+        let partial = HealthSyncCoordinator.reconcile(existingSessions: saved, delta: .init(addedOrUpdatedWorkouts: [walk]))
+        #expect(partial.sessions.first { $0.healthKitWorkout?.id == walk.id }?.healthKitWorkout == refreshed)
+    }
+
     @Test func wholeRunEstimateRequiresTenValidReadings() {
         let start = Date()
         let profile = UserPhysiologyProfile(ageYears: 30)

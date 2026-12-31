@@ -30,6 +30,10 @@ struct WorkoutDetailView: View {
         return appStore.activeSessions.first { $0.treadmillSession?.id == beltID }
     }
 
+    private func deleteTitle(for run: MatchedRunSession) -> String {
+        run.isRun ? "Delete Run" : "Delete Workout"
+    }
+
     var body: some View {
         let run = session
         Group {
@@ -59,7 +63,7 @@ struct WorkoutDetailView: View {
                                     export(run.id)
                                 }
                                 Divider()
-                                Button("Delete Run", systemImage: "trash", role: .destructive) {
+                                Button(deleteTitle(for: run), systemImage: "trash", role: .destructive) {
                                     confirmDelete = true
                                 }
                             }
@@ -67,10 +71,10 @@ struct WorkoutDetailView: View {
                     }
                     .onAppear { beltID = run.treadmillSession?.id }
             } else {
-                ContentUnavailableView("Run Unavailable", systemImage: "figure.run")
+                ContentUnavailableView("Workout Unavailable", systemImage: "figure.mixed.cardio")
             }
         }
-        .navigationTitle("Run")
+        .navigationTitle(run?.activityTitle ?? "Workout")
         .navigationBarTitleDisplayMode(.inline)
         .sheet(isPresented: $showSegmentInspector) {
             if let run, let analysis = appStore.analysis(for: run.id) {
@@ -129,7 +133,7 @@ struct WorkoutDetailView: View {
                 }
             }
         }
-        .alert("Delete Run?", isPresented: $confirmDelete) {
+        .alert(run.map { "\(deleteTitle(for: $0))?" } ?? "Delete Workout?", isPresented: $confirmDelete) {
             Button("Delete", role: .destructive) {
                 guard let run else { return }
                 Task {
@@ -144,7 +148,7 @@ struct WorkoutDetailView: View {
             }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("Removes this run locally. Apple Health is unchanged.")
+            Text("Removes this \(run?.isRun == true ? "run" : "workout") locally. Apple Health is unchanged.")
         }
         .fileExporter(isPresented: $exporting, document: document, contentType: .commaSeparatedText,
                       defaultFilename: filename) { result in
@@ -174,17 +178,17 @@ struct WorkoutDetailView: View {
 
     @ViewBuilder
     private func actions(_ run: MatchedRunSession) -> some View {
-        if !run.isMatched && appStore.hasMatchCandidates(for: run.id) {
+        if run.isIndoorFootWorkout && !run.isMatched && appStore.hasMatchCandidates(for: run.id) {
             Button(run.healthKitWorkout == nil ? "Match with Watch" : "Match with Treadmill",
                    systemImage: "link") { matching = true }
         }
-        if run.treadmillSession == nil {
+        if run.isIndoorFootWorkout && run.treadmillSession == nil {
             Button("Add Incline", systemImage: "arrow.up.right") {
                 focusInclineOnManual = true
                 manual = true
             }
-        } else if run.treadmillSession?.manualEntry != nil {
-            Button("Edit Run", systemImage: "pencil.line") {
+        } else if run.isIndoorFootWorkout && run.treadmillSession?.manualEntry != nil {
+            Button(run.isRun ? "Edit Run" : "Edit Workout", systemImage: "pencil.line") {
                 focusInclineOnManual = false
                 manual = true
             }
@@ -193,7 +197,7 @@ struct WorkoutDetailView: View {
 
     private func content(_ run: MatchedRunSession) -> some View {
         let analysis = appStore.analysis(for: run.id)
-        let canMatch = !run.isMatched && appStore.hasMatchCandidates(for: run.id)
+        let canMatch = run.isIndoorFootWorkout && !run.isMatched && appStore.hasMatchCandidates(for: run.id)
         return ScrollView {
             VStack(alignment: .leading, spacing: RunLabSpacing.lg) {
                 heroSummary(run, analysis: analysis, canMatch: canMatch)
@@ -201,23 +205,27 @@ struct WorkoutDetailView: View {
                 warningsBanner(run)
 
                 if let analysis {
-                    if case let .available(result, _, quality, _, _) = analysis.flatEquivalent {
+                    if run.isIndoorRun, case let .available(result, _, quality, _, _) = analysis.flatEquivalent {
                         FlatEquivalentDeltaBanner(result: result, units: units, quality: quality)
                     }
 
-                    let intervals = analysis.intervals.value?.intervals ?? []
-                    if analysis.synchronizedTrace.contains(where: {
-                        !$0.isGap && ($0.heartRateBPM != nil || $0.speedMetersPerSecond != nil || $0.inclinePercent != nil)
-                    }) {
-                        SynchronizedChartsView(trace: analysis.synchronizedTrace, intervals: intervals, units: units)
+                    let intervals = run.isIndoorRun ? (analysis.intervals.value?.intervals ?? []) : []
+                    if WorkoutTelemetryFormatting.hasPlottableChartData(session: run, analysis: analysis) {
+                        SynchronizedChartsView(
+                            trace: analysis.synchronizedTrace,
+                            intervals: intervals,
+                            units: units,
+                            session: run
+                        )
                     }
 
-                    if hasSecondaryMetrics(analysis, run: run) {
+                    let rows = secondaryMetricRows(analysis, run: run)
+                    if !rows.isEmpty {
                         heading("Metrics")
-                        metricsCard(analysis, run: run)
+                        metricsCard(rows)
                     }
 
-                    if !intervals.isEmpty {
+                    if run.isIndoorRun && !intervals.isEmpty {
                         heading("Intervals")
                         intervalsGrid(intervals)
                     }
@@ -239,6 +247,72 @@ struct WorkoutDetailView: View {
             .padding(.top, RunLabSpacing.xs)
     }
 
+    private struct HeroStat: Identifiable {
+        let id: String
+        let label: String
+        let value: String
+        let tint: Color
+    }
+
+    private func computedHeroStats(
+        run: MatchedRunSession,
+        analysis: WorkoutAnalysisSnapshot?,
+        avgSpeed: Double?,
+        includeTime: Bool
+    ) -> [HeroStat] {
+        var items: [HeroStat] = []
+        if includeTime {
+            items.append(HeroStat(id: "time", label: "Time", value: time(run.activeDurationSeconds), tint: .primary))
+        }
+        if let avgSpeed {
+            let mode = WorkoutTelemetryFormatting.speedDisplayMode(for: run.activity)
+            let label = mode == .speed ? "Speed" : "Pace"
+            let formatted = WorkoutTelemetryFormatting.formatSpeedOrPace(
+                metersPerSecond: avgSpeed,
+                activity: run.activity,
+                units: units
+            )
+            items.append(HeroStat(id: "speed_pace", label: label, value: formatted, tint: RunLabTheme.speed))
+        }
+        if let hr = analysis?.averageHeartRateBPM {
+            items.append(HeroStat(id: "avg_hr", label: "Avg HR", value: "\(number(hr, 0)) bpm", tint: RunLabTheme.heartRate))
+        }
+
+        if run.isIndoorRun {
+            if let grade = analysis?.averageInclinePercent {
+                items.append(HeroStat(id: "grade", label: "Grade", value: RunLabFormatting.formatGrade(percent: grade), tint: RunLabTheme.incline))
+            } else if let peak = analysis?.peakHeartRateBPM {
+                items.append(HeroStat(id: "peak_hr", label: "Peak HR", value: "\(number(peak, 0)) bpm", tint: RunLabTheme.heartRate))
+            }
+        } else if run.activity == .swimming {
+            if let peak = analysis?.peakHeartRateBPM {
+                items.append(HeroStat(id: "peak_hr", label: "Peak HR", value: "\(number(peak, 0)) bpm", tint: RunLabTheme.heartRate))
+            }
+        } else if run.isIndoorFootWorkout, let grade = analysis?.averageInclinePercent {
+            items.append(HeroStat(id: "grade", label: "Grade", value: RunLabFormatting.formatGrade(percent: grade), tint: RunLabTheme.incline))
+        } else if let climb = climbMeters(for: run) {
+            items.append(HeroStat(id: "climb", label: "Climb", value: "+\(RunLabFormatting.formatElevation(meters: climb, units: units))", tint: RunLabTheme.incline))
+        } else if let peak = analysis?.peakHeartRateBPM {
+            items.append(HeroStat(id: "peak_hr", label: "Peak HR", value: "\(number(peak, 0)) bpm", tint: RunLabTheme.heartRate))
+        }
+
+        if items.count < 3, let active = run.healthKitWorkout?.activeKilocalories, active.isFinite, active > 0 {
+            items.append(HeroStat(id: "active_energy", label: "Active", value: "\(number(active, 0)) kcal", tint: .primary))
+        }
+        if items.count < 3, let recovery = run.healthKitWorkout?.cardioRecoveryBPM, recovery.isFinite, recovery > 0 {
+            items.append(HeroStat(id: "cardio_recovery", label: "Recovery", value: "\(number(recovery, 0)) bpm", tint: .primary))
+        }
+        return Array(items.prefix(4))
+    }
+
+    private func climbMeters(for run: MatchedRunSession) -> Double? {
+        guard run.activity != .swimming,
+              let elevation = run.healthKitWorkout?.elevationAscendedMeters,
+              elevation.isFinite,
+              elevation > 0 else { return nil }
+        return elevation
+    }
+
     private func heroSummary(_ run: MatchedRunSession, analysis: WorkoutAnalysisSnapshot?, canMatch: Bool) -> some View {
         let primaryDistance = run.primaryDistanceMeters
         let avgSpeed: Double? = {
@@ -250,24 +324,31 @@ struct WorkoutDetailView: View {
             }
             return nil
         }()
+        let stats = computedHeroStats(run: run, analysis: analysis, avgSpeed: avgSpeed, includeTime: primaryDistance != nil)
 
         return VStack(alignment: .leading, spacing: RunLabSpacing.md) {
-            VStack(alignment: .leading, spacing: 4) {
-                HStack(alignment: .firstTextBaseline, spacing: RunLabSpacing.sm) {
-                    Text(run.title)
-                        .font(.headline)
-                        .foregroundStyle(.primary)
-                        .lineLimit(2)
-                    Spacer(minLength: RunLabSpacing.xs)
+            if run.title != run.activityTitle {
+                Text(run.title)
+                    .font(.headline)
+                    .lineLimit(2)
+            }
+            ViewThatFits(in: .horizontal) {
+                HStack {
+                    Text(run.startDate, format: .dateTime.weekday(.abbreviated).month(.abbreviated).day().hour().minute())
+                        .fixedSize()
+                    Spacer()
+                    sourceLabel(run).fixedSize()
+                }
+                VStack(alignment: .leading) {
+                    Text(run.startDate, format: .dateTime.weekday(.abbreviated).month(.abbreviated).day().hour().minute())
                     sourceLabel(run)
                 }
-                Text(run.startDate, format: .dateTime.weekday(.abbreviated).month(.abbreviated).day().hour().minute())
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
             }
+            .font(.subheadline)
+            .foregroundStyle(.secondary)
 
             if let primary = primaryDistance {
-                Text(distance(primary.value))
+                Text(WorkoutTelemetryFormatting.formatDistance(meters: primary.value, activity: run.activity, units: units))
                     .font(.largeTitle.bold())
                     .fontDesign(.rounded)
                     .foregroundStyle(.primary)
@@ -280,9 +361,10 @@ struct WorkoutDetailView: View {
                     .padding(.vertical, 2)
             }
 
-            Divider()
-
-            heroStatStrip(run: run, analysis: analysis, avgSpeed: avgSpeed, includeTime: primaryDistance != nil)
+            if !stats.isEmpty {
+                Divider()
+                heroStatStrip(stats)
+            }
 
             if canMatch {
                 Button {
@@ -309,13 +391,13 @@ struct WorkoutDetailView: View {
                 if run.treadmillSession?.manualEntry != nil {
                     return (["applewatch", "pencil.line"], "Watch + Manual")
                 }
-                return (["applewatch", "figure.run"], "Watch + Treadmill")
+                return (["applewatch", run.activity.symbol], "Watch + Treadmill")
             } else if run.healthKitWorkout != nil {
                 return (["applewatch"], "Watch")
             } else if run.treadmillSession?.manualEntry != nil {
                 return (["pencil.line"], "Manual")
             } else {
-                return (["figure.run"], "Treadmill")
+                return ([run.activity.symbol], "Treadmill")
             }
         }()
 
@@ -335,26 +417,7 @@ struct WorkoutDetailView: View {
     }
 
     @ViewBuilder
-    private func heroStatStrip(run: MatchedRunSession, analysis: WorkoutAnalysisSnapshot?, avgSpeed: Double?, includeTime: Bool) -> some View {
-        let stats: [(label: String, value: String, tint: Color)] = {
-            var items: [(String, String, Color)] = []
-            if includeTime {
-                items.append(("Time", time(run.activeDurationSeconds), .primary))
-            }
-            if let avgSpeed {
-                items.append(("Pace", RunLabFormatting.formatPace(metersPerSecond: avgSpeed, units: units), RunLabTheme.speed))
-            }
-            if let hr = analysis?.averageHeartRateBPM {
-                items.append(("Avg HR", "\(number(hr, 0)) bpm", RunLabTheme.heartRate))
-            }
-            if let grade = analysis?.averageInclinePercent {
-                items.append(("Grade", RunLabFormatting.formatGrade(percent: grade), RunLabTheme.incline))
-            } else if let peak = analysis?.peakHeartRateBPM {
-                items.append(("Peak HR", "\(number(peak, 0)) bpm", RunLabTheme.heartRate))
-            }
-            return items
-        }()
-
+    private func heroStatStrip(_ stats: [HeroStat]) -> some View {
         if typeSize.isAccessibilitySize {
             LazyVGrid(
                 columns: [
@@ -363,13 +426,13 @@ struct WorkoutDetailView: View {
                 ],
                 spacing: RunLabSpacing.sm
             ) {
-                ForEach(stats, id: \.label) { stat in
+                ForEach(stats) { stat in
                     heroStatCell(stat.label, stat.value, tint: stat.tint)
                 }
             }
         } else {
             HStack(spacing: RunLabSpacing.md) {
-                ForEach(Array(stats.enumerated()), id: \.element.label) { index, stat in
+                ForEach(Array(stats.enumerated()), id: \.element.id) { index, stat in
                     if index > 0 {
                         Divider()
                     }
@@ -446,56 +509,72 @@ struct WorkoutDetailView: View {
 
     private func secondaryMetricRows(_ analysis: WorkoutAnalysisSnapshot, run: MatchedRunSession) -> [MetricRow] {
         var rows: [MetricRow] = []
+        let primaryDistance = run.primaryDistanceMeters
+        let avgSpeed: Double? = {
+            if let s = analysis.averageSpeedMetersPerSecond, s > 0.1, s.isFinite {
+                return s
+            }
+            if let d = primaryDistance?.value, d > 0, run.activeDurationSeconds > 0 {
+                return d / run.activeDurationSeconds
+            }
+            return nil
+        }()
+        let heroIDs = Set(
+            computedHeroStats(run: run, analysis: analysis, avgSpeed: avgSpeed, includeTime: primaryDistance != nil)
+                .map(\.id)
+        )
 
-        let vo2Result = appStore.effectiveVO2Max(for: run.id)
-        switch vo2Result {
-        case .available(let v, _, _, _, _):
-            rows.append(
-                MetricRow(
-                    id: "vo2max",
-                    title: "VO₂ Max",
-                    value: number(v.vo2MaxMLKgMin),
-                    unit: nil,
-                    subtitle: nil,
-                    accent: RunLabTheme.vo2
+        if run.isIndoorRun {
+            let vo2Result = appStore.effectiveVO2Max(for: run.id)
+            switch vo2Result {
+            case .available(let v, _, _, _, _):
+                rows.append(
+                    MetricRow(
+                        id: "vo2max",
+                        title: "VO₂ Max",
+                        value: number(v.vo2MaxMLKgMin),
+                        unit: nil,
+                        subtitle: nil,
+                        accent: RunLabTheme.vo2
+                    )
                 )
-            )
-        case .unavailable(let reason, _, _):
-            let opensSettings = reason.localizedCaseInsensitiveContains("Settings") && onOpenSettings != nil
-            rows.append(
-                MetricRow(
-                    id: "vo2max_unavailable",
-                    title: "VO₂ Max",
-                    value: reason,
-                    unit: nil,
-                    subtitle: nil,
-                    accent: opensSettings ? RunLabTheme.tint : .secondary,
-                    isPlaceholder: true,
-                    action: opensSettings ? onOpenSettings : nil
+            case .unavailable(let reason, _, _):
+                let opensSettings = reason.localizedCaseInsensitiveContains("Settings") && onOpenSettings != nil
+                rows.append(
+                    MetricRow(
+                        id: "vo2max_unavailable",
+                        title: "VO₂ Max",
+                        value: reason,
+                        unit: nil,
+                        subtitle: nil,
+                        accent: opensSettings ? RunLabTheme.tint : .secondary,
+                        isPlaceholder: true,
+                        action: opensSettings ? onOpenSettings : nil
+                    )
                 )
-            )
+            }
+
+            if !analysis.flatEquivalent.isAvailable,
+               run.treadmillSession == nil || run.treadmillSession?.manualEntry != nil {
+                rows.append(
+                    MetricRow(
+                        id: "flat_pace_add",
+                        title: "Flat Pace",
+                        value: "Add incline",
+                        unit: nil,
+                        subtitle: nil,
+                        accent: RunLabTheme.tint,
+                        isPlaceholder: true,
+                        action: {
+                            focusInclineOnManual = true
+                            manual = true
+                        }
+                    )
+                )
+            }
         }
 
-        if !analysis.flatEquivalent.isAvailable,
-           run.treadmillSession == nil || run.treadmillSession?.manualEntry != nil {
-            rows.append(
-                MetricRow(
-                    id: "flat_pace_add",
-                    title: "Flat Pace",
-                    value: "Add incline",
-                    unit: nil,
-                    subtitle: nil,
-                    accent: RunLabTheme.tint,
-                    isPlaceholder: true,
-                    action: {
-                        focusInclineOnManual = true
-                        manual = true
-                    }
-                )
-            )
-        }
-
-        if analysis.averageInclinePercent != nil, let peak = analysis.peakHeartRateBPM {
+        if !heroIDs.contains("peak_hr"), let peak = analysis.peakHeartRateBPM, peak.isFinite, peak > 0 {
             rows.append(
                 MetricRow(
                     id: "peak_hr",
@@ -508,72 +587,148 @@ struct WorkoutDetailView: View {
             )
         }
 
-        var stepLengthMeters: Double?
-        if case let .available(v, _, _, _, _) = analysis.biomechanics {
+        if !heroIDs.contains("climb"),
+           let climb = climbMeters(for: run),
+           !(run.isIndoorRun && analysis.flatEquivalent.isAvailable) {
             rows.append(
                 MetricRow(
-                    id: "cadence",
-                    title: "Cadence",
-                    value: number(v.cadenceStepsPerMinute, 0),
-                    unit: "spm",
+                    id: "climb",
+                    title: "Climb",
+                    value: "+\(number(RunLabFormatting.elevationValue(meters: climb, units: units), 0))",
+                    unit: units.elevationUnitShort,
                     subtitle: nil,
-                    accent: nil
-                )
-            )
-            stepLengthMeters = v.averageStepLengthMeters
-        }
-        if stepLengthMeters == nil, let watch = run.healthKitWorkout {
-            let valid = watch.watchStrideLengthSamples.map(\.value).filter { $0.isFinite && $0 > 0.3 && $0 < 3.0 }
-            if !valid.isEmpty {
-                stepLengthMeters = valid.reduce(0, +) / Double(valid.count)
-            }
-        }
-        if let length = stepLengthMeters {
-            rows.append(
-                MetricRow(
-                    id: "step_length",
-                    title: "Step Length",
-                    value: number(length * (units == .imperial ? RunLabFormatting.feetPerMeter : 1), 2),
-                    unit: units.stepLengthUnitShort,
-                    subtitle: nil,
-                    accent: nil
+                    accent: RunLabTheme.incline
                 )
             )
         }
-        if let watch = run.healthKitWorkout {
-            if let active = watch.activeKilocalories {
-                rows.append(MetricRow(id: "active_energy", title: "Active Calories", value: number(active, 0),
-                                      unit: "kcal", subtitle: nil, accent: nil))
-            }
-            if let recovery = watch.cardioRecoveryBPM {
-                rows.append(MetricRow(id: "cardio_recovery", title: "Cardio Recovery", value: number(recovery, 0),
-                                      unit: "bpm", subtitle: "Peak to 1 min after finish", accent: nil))
-            }
-            let gct = watch.watchGroundContactTimeSamples.map(\.value).filter { $0.isFinite && $0 >= 100 && $0 <= 500 }
-            if !gct.isEmpty {
-                let avgGCT = gct.reduce(0, +) / Double(gct.count)
+
+        if run.activity.isFootActivity {
+            let stepSummary = WorkoutTelemetryFormatting.stepCountSummary(for: run, analysis: analysis)
+            if let cadence = stepSummary?.cadenceSPM {
                 rows.append(
                     MetricRow(
-                        id: "ground_contact",
-                        title: "Ground Contact",
-                        value: number(avgGCT, 0),
-                        unit: "ms",
+                        id: "cadence",
+                        title: "Cadence",
+                        value: number(cadence, 0),
+                        unit: "spm",
+                        subtitle: nil,
+                        accent: nil
+                    )
+                )
+            }
+            if let totalSteps = stepSummary?.totalSteps, totalSteps.isFinite, totalSteps >= 1 {
+                rows.append(
+                    MetricRow(
+                        id: "steps",
+                        title: "Steps",
+                        value: number(totalSteps, 0),
+                        unit: nil,
+                        subtitle: nil,
+                        accent: nil
+                    )
+                )
+            }
+
+            var stepLengthMeters = analysis.biomechanics.value?.averageStepLengthMeters
+            if stepLengthMeters == nil, run.isRun, let watch = run.healthKitWorkout {
+                let valid = watch.watchStrideLengthSamples.map(\.value).filter { $0.isFinite && $0 > 0.3 && $0 < 3.0 }
+                if !valid.isEmpty {
+                    stepLengthMeters = valid.reduce(0, +) / Double(valid.count)
+                }
+            }
+            if let length = stepLengthMeters, length.isFinite, length > 0 {
+                rows.append(
+                    MetricRow(
+                        id: "step_length",
+                        title: "Step Length",
+                        value: number(length * (units == .imperial ? RunLabFormatting.feetPerMeter : 1), 2),
+                        unit: units.stepLengthUnitShort,
                         subtitle: nil,
                         accent: nil
                     )
                 )
             }
         }
+
+        if let watch = run.healthKitWorkout {
+            if !heroIDs.contains("active_energy"), let active = watch.activeKilocalories, active.isFinite, active > 0 {
+                let totalSubtitle: String? = {
+                    guard let total = watch.totalKilocalories, total.isFinite, total > active + 1 else { return nil }
+                    return "\(number(total, 0)) kcal total"
+                }()
+                rows.append(
+                    MetricRow(
+                        id: "active_energy",
+                        title: "Active Calories",
+                        value: number(active, 0),
+                        unit: "kcal",
+                        subtitle: totalSubtitle,
+                        accent: nil
+                    )
+                )
+            } else if !heroIDs.contains("active_energy"), let total = watch.totalKilocalories, total.isFinite, total > 0 {
+                rows.append(
+                    MetricRow(
+                        id: "total_energy",
+                        title: "Total Calories",
+                        value: number(total, 0),
+                        unit: "kcal",
+                        subtitle: nil,
+                        accent: nil
+                    )
+                )
+            }
+
+            if !heroIDs.contains("cardio_recovery"), let recovery = watch.cardioRecoveryBPM, recovery.isFinite, recovery > 0 {
+                rows.append(
+                    MetricRow(
+                        id: "cardio_recovery",
+                        title: "Cardio Recovery",
+                        value: number(recovery, 0),
+                        unit: "bpm",
+                        subtitle: "Peak to 1 min after finish",
+                        accent: nil
+                    )
+                )
+            }
+
+            if run.isRun {
+                let gct = watch.watchGroundContactTimeSamples.map(\.value).filter { $0.isFinite && $0 >= 100 && $0 <= 500 }
+                if !gct.isEmpty {
+                    let avgGCT = gct.reduce(0, +) / Double(gct.count)
+                    rows.append(
+                        MetricRow(
+                            id: "ground_contact",
+                            title: "Ground Contact",
+                            value: number(avgGCT, 0),
+                            unit: "ms",
+                            subtitle: nil,
+                            accent: nil
+                        )
+                    )
+                }
+            }
+        }
+
+        let pauses = WorkoutTelemetryFormatting.mergedPauseIntervals(for: run)
+        let pausedSeconds = pauses.reduce(0.0) { $0 + $1.duration }
+        if pausedSeconds >= 5 {
+            rows.append(
+                MetricRow(
+                    id: "paused_time",
+                    title: "Paused",
+                    value: time(pausedSeconds),
+                    unit: nil,
+                    subtitle: pauses.count > 1 ? "\(pauses.count) pauses" : nil,
+                    accent: nil
+                )
+            )
+        }
         return rows
     }
 
-    private func hasSecondaryMetrics(_ analysis: WorkoutAnalysisSnapshot, run: MatchedRunSession) -> Bool {
-        !secondaryMetricRows(analysis, run: run).isEmpty
-    }
-
-    private func metricsCard(_ analysis: WorkoutAnalysisSnapshot, run: MatchedRunSession) -> some View {
-        let rows = secondaryMetricRows(analysis, run: run)
-        return VStack(spacing: 0) {
+    private func metricsCard(_ rows: [MetricRow]) -> some View {
+        VStack(spacing: 0) {
             ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
                 if index > 0 {
                     Divider()
@@ -781,7 +936,6 @@ struct WorkoutDetailView: View {
     private func bpm(_ n: Double?) -> String { n.map { "\(number($0, 0))" } ?? "—" }
     private func hrrValue(_ n: Double?) -> String { n.map { number($0, 0) } ?? "—" }
     private func time(_ n: Double) -> String { RunLabFormatting.formatDuration(seconds: n) }
-    private func distance(_ n: Double) -> String { RunLabFormatting.formatDistance(meters: n, units: units) }
 }
 
 private struct RunCSV: FileDocument {

@@ -105,12 +105,15 @@ public final class RunLabAppStore {
         return preferences.profile
     }
 
+    public var runningSessions: [MatchedRunSession] { activeSessions.filter(\.isRun) }
+    public var indoorRuns: [MatchedRunSession] { activeSessions.filter(\.isIndoorRun) }
+
     public var latestSession: MatchedRunSession? {
-        activeSessions.first
+        indoorRuns.first
     }
 
     public var unmatchedHealthWorkouts: [MatchedRunSession] {
-        activeSessions.filter { $0.healthKitWorkout != nil && $0.treadmillSession == nil }
+        activeSessions.filter { $0.isIndoorFootWorkout && $0.healthKitWorkout != nil && $0.treadmillSession == nil }
     }
 
     public var unmatchedTreadmillSessions: [MatchedRunSession] {
@@ -126,7 +129,11 @@ public final class RunLabAppStore {
     }
 
     public func analysis(for sessionID: UUID) -> WorkoutAnalysisSnapshot? {
-        analysisBySessionID[sessionID]
+        guard var snapshot = analysisBySessionID[sessionID] else { return nil }
+        if snapshot.synchronizedTrace.isEmpty, let session = session(byID: sessionID) {
+            snapshot.synchronizedTrace = WorkoutAnalyzer.synchronizedTrace(session: session)
+        }
+        return snapshot
     }
 
     public func effectiveVO2Max(for sessionID: UUID) -> MetricAvailability<VO2MaxEstimate> {
@@ -253,6 +260,7 @@ public final class RunLabAppStore {
                 now: nowProvider()
             )
             try await reloadRealData()
+            try await linkIndoorWalks()
             lastHealthSyncAt = summary.syncedAt
             reconciliationNotices = summary.reconciliation.notices
             markHealthAuthorizationAlreadyRequested()
@@ -280,7 +288,7 @@ public final class RunLabAppStore {
             } else if realSessions.isEmpty && !isDemoMode {
                 statusNotice = AppStatusNotice(
                     tone: .info,
-                    message: "No indoor running workouts returned from Apple Health.",
+                    message: "No workouts returned from Apple Health.",
                     detail: "Because Apple Health hides denied permissions as empty results, verify RunLab's read access in the Health app if you expected workouts."
                 )
             } else if added > 0 || updated > 0 || summary.refreshedWorkoutCount > 0 {
@@ -353,11 +361,13 @@ public final class RunLabAppStore {
         startDate: Date,
         durationSeconds: TimeInterval,
         entry: ManualConsoleEntry,
+        activity: WorkoutActivity = .running,
         notes: String? = nil
     ) async throws -> MatchedRunSession {
         let now = nowProvider()
         let clampedDuration = max(60, durationSeconds)
-        let treadmillRecord = TreadmillSessionRecord(
+        guard activity.supportsTreadmill else { throw LocalStoreError.writeFailed("Choose Run or Walk.") }
+        var treadmillRecord = TreadmillSessionRecord(
             startDate: startDate,
             endDate: startDate.addingTimeInterval(clampedDuration),
             captureMode: .manualConsole,
@@ -369,14 +379,16 @@ public final class RunLabAppStore {
             totalDistanceProvenance: .manualInput
         )
 
+        treadmillRecord.activity = activity
         var updated: MatchedRunSession
         if let sessionID {
-            guard var existing = session(byID: sessionID) else {
+            guard var existing = session(byID: sessionID), existing.isIndoorFootWorkout else {
                 throw LocalStoreError.writeFailed("Session no longer exists.")
             }
             if let treadmill = existing.treadmillSession, treadmill.manualEntry == nil {
                 throw LocalStoreError.writeFailed("Manual totals cannot replace recorded telemetry.")
             }
+            treadmillRecord.activity = existing.activity
             existing.treadmillSession = treadmillRecord
             existing.title = title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? existing.title : title
             if let notes { existing.notes = notes }
@@ -393,7 +405,7 @@ public final class RunLabAppStore {
             updated = existing
         } else {
             updated = MatchedRunSession(
-                title: title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "Manual Treadmill Run" : title,
+                title: title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "Manual Treadmill \(activity.name)" : title,
                 notes: notes,
                 treadmillSession: treadmillRecord,
                 isDemo: isDemoMode,
@@ -423,8 +435,40 @@ public final class RunLabAppStore {
             createdAt: now,
             updatedAt: now
         )
+        if !session.isDemo, let existing = realSessions.first(where: { $0.treadmillSession?.id == record.id }) {
+            try await linkIndoorWalks()
+            return realSessions.first { $0.treadmillSession?.id == record.id } ?? existing
+        }
         try await upsertSession(session)
-        return session
+        try await linkIndoorWalks()
+        return activeSessions.first { $0.treadmillSession?.id == record.id } ?? session
+    }
+
+    private func linkIndoorWalks() async throws {
+        guard !isDemoMode else { return }
+        let linked = Set(realSessions.filter(\.isMatched).compactMap { $0.treadmillSession?.id })
+        for session in unmatchedTreadmillSessions {
+            if let id = session.treadmillSession?.id, linked.contains(id) {
+                try await deleteSession(id: session.id, demo: false)
+            }
+        }
+        let belts = unmatchedTreadmillSessions.filter { $0.treadmillSession?.captureMode == .ftmsLive }
+        guard !belts.isEmpty else { return }
+        let watches = unmatchedHealthWorkouts
+        func overlaps(_ watch: MatchedRunSession, _ belt: MatchedRunSession) -> Bool {
+            guard let a = watch.healthKitWorkout?.window, let b = belt.treadmillSession?.window else { return false }
+            return a.overlapDuration(with: b) > 0
+        }
+        for belt in belts {
+            let matches = watches.filter { overlaps($0, belt) }
+            guard matches.count == 1, let watch = matches.first, watch.activity == .walking,
+                  belts.filter({ overlaps(watch, $0) }).count == 1,
+                  let a = watch.healthKitWorkout?.window, let b = belt.treadmillSession?.window,
+                  min(a.duration, b.duration) >= 60, a.overlapDuration(with: b) >= 0.95 * max(a.duration, b.duration),
+                  abs(a.start.timeIntervalSince(b.start)) <= 30, abs(a.end.timeIntervalSince(b.end)) <= 30 else { continue }
+            _ = try await mergeSession(workoutSessionID: watch.id, treadmillSessionID: belt.id,
+                                       clockOffsetSeconds: 0, userConfirmed: false)
+        }
     }
 
     public func matchCandidates(for session: MatchedRunSession) -> [SessionMatchCandidate] {
@@ -449,9 +493,17 @@ public final class RunLabAppStore {
         treadmillSessionID: UUID,
         clockOffsetSeconds: TimeInterval = 0
     ) async throws -> MatchedRunSession {
+        try await mergeSession(workoutSessionID: workoutSessionID, treadmillSessionID: treadmillSessionID,
+                               clockOffsetSeconds: clockOffsetSeconds, userConfirmed: true)
+    }
+
+    private func mergeSession(workoutSessionID: UUID, treadmillSessionID: UUID,
+                              clockOffsetSeconds: TimeInterval, userConfirmed: Bool) async throws -> MatchedRunSession {
         guard let workoutSession = session(byID: workoutSessionID),
+              workoutSession.isIndoorFootWorkout, workoutSession.treadmillSession == nil,
               let workout = workoutSession.healthKitWorkout,
               let treadmillSessionWrapper = session(byID: treadmillSessionID),
+              treadmillSessionWrapper.healthKitWorkout == nil,
               workoutSession.isDemo == treadmillSessionWrapper.isDemo,
               let treadmill = treadmillSessionWrapper.treadmillSession
         else {
@@ -465,8 +517,15 @@ public final class RunLabAppStore {
             clockOffsetSeconds: clockOffsetSeconds,
             confirmedAt: now
         )
+        if !userConfirmed {
+            merged.matchMetadata?.userConfirmed = false
+            merged.matchMetadata?.confirmedAt = nil
+            guard merged.matchMetadata?.matchedMovingIntervals.isEmpty == false else { return treadmillSessionWrapper }
+        }
         merged.id = workoutSession.id
-        merged.title = workoutSession.title != "Indoor Run" ? workoutSession.title : treadmillSessionWrapper.title
+        merged.treadmillSession?.activity = workoutSession.activity
+        merged.title = workoutSession.title == "Indoor Run" && treadmillSessionWrapper.activity == .running
+            ? treadmillSessionWrapper.title : workoutSession.title
         merged.notes = workoutSession.notes ?? treadmillSessionWrapper.notes
         merged.isDemo = workoutSession.isDemo
         merged.createdAt = min(workoutSession.createdAt, treadmillSessionWrapper.createdAt)
@@ -481,14 +540,12 @@ public final class RunLabAppStore {
 
     public func confirmAmbiguousIndoorWorkout(sessionID: UUID, isIndoor: Bool) async throws {
         guard var existing = session(byID: sessionID), var hk = existing.healthKitWorkout else { return }
-        if isIndoor {
-            hk.indoorClassification = .confirmedIndoor
-            existing.healthKitWorkout = hk
-            existing.updatedAt = nowProvider()
-            try await upsertSession(existing)
-        } else {
-            try await deleteSession(id: sessionID)
-        }
+        guard hk.indoorClassification == .ambiguousNeedsReview, existing.activity.supportsTreadmill else { return }
+        hk.indoorClassification = isIndoor ? .confirmedIndoor : .confirmedOutdoor
+        existing.healthKitWorkout = hk
+        if existing.title.contains("Needs Indoor Review") { existing.title = existing.activityTitle }
+        existing.updatedAt = nowProvider()
+        try await upsertSession(existing)
     }
 
     public func deleteSession(id: UUID) async throws {
@@ -594,7 +651,7 @@ public final class RunLabAppStore {
             var snapshots: [UUID: WorkoutAnalysisSnapshot] = [:]
             var estimates: [UUID: MetricAvailability<VO2MaxEstimate>] = [:]
             for session in sessions {
-                let snapshot = WorkoutAnalyzer.analyze(session: session, profile: profile)
+                let snapshot = WorkoutAnalyzer.analyze(session: session, profile: profile, includeTrace: session.isIndoorRun)
                 snapshots[session.id] = snapshot
                 estimates[session.id] = snapshot.vo2Max.isAvailable
                     ? snapshot.vo2Max : VO2MaxEstimator.estimateSingleRun(session: session, profile: profile)
@@ -603,11 +660,11 @@ public final class RunLabAppStore {
             effectiveVO2 = estimates
             matchableIDs = SessionMatcher.matchableSessionIDs(in: sessions)
             let pooled = VO2MaxEstimator.estimateLongitudinal(sessions: sessions, profile: profile, referenceDate: now)
-            let recent = sessions.filter { (0...56 * 86400).contains(now.timeIntervalSince($0.startDate)) }
+            let recent = sessions.filter { $0.isIndoorRun && (0...56 * 86400).contains(now.timeIntervalSince($0.startDate)) }
             vo2 = pooled.isAvailable ? pooled : recent.compactMap { snapshots[$0.id]?.vo2Max }.first(where: \.isAvailable) ?? pooled
             predictions = RaceTimePredictor.predict(sessions: sessions, profile: profile, referenceDate: now)
-            agreement = DeviceAgreementAnalyzer.summarize(sessions: sessions)
-            stats = RecordsAndStatsEngine.summarize(sessions: sessions, units: units, referenceDate: now)
+            agreement = DeviceAgreementAnalyzer.summarize(sessions: sessions.filter(\.isIndoorRun))
+            stats = RecordsAndStatsEngine.summarize(sessions: sessions.filter(\.isIndoorRun), units: units, referenceDate: now)
         }
     }
 
@@ -650,7 +707,7 @@ public final class RunLabAppStore {
               let job = analyticsJobs[false], job.id == publishedAnalyticsJobID,
               job.key.profile == preferences.profile else { return }
         let samples: [IndoorVO2HealthSample] = realSessions.compactMap { session in
-            guard !session.isDemo, session.healthKitWorkout?.indoorClassification != .ambiguousNeedsReview else { return nil }
+            guard !session.isDemo, session.isIndoorRun else { return nil }
             guard let estimate = effectiveVO2BySessionID[session.id]?.value,
                   estimate.vo2MaxMLKgMin.isFinite, (20...90).contains(estimate.vo2MaxMLKgMin) else {
                 return nil

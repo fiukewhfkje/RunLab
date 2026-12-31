@@ -13,13 +13,13 @@ struct RunCompareView: View {
 
     init(appStore: RunLabAppStore) {
         self.appStore = appStore
-        let sessions = appStore.activeSessions
+        let sessions = appStore.runningSessions
         _sessionAID = State(initialValue: sessions.first?.id)
         _sessionBID = State(initialValue: sessions.dropFirst().first?.id)
     }
 
     private var sessions: [MatchedRunSession] {
-        appStore.activeSessions
+        appStore.runningSessions
     }
 
     private var units: UnitPreference {

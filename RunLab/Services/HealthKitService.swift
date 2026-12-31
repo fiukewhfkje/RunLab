@@ -4,7 +4,7 @@ import HealthKit
 import RunLabCore
 
 /// Apple HealthKit client for RunLab.
-/// Reads indoor running workouts/telemetry and optionally saves indoor VO₂ max estimates to Cardio Fitness.
+/// Reads workouts and associated measurements and optionally saves indoor VO₂ max estimates to Cardio Fitness.
 public actor HealthKitService: HealthKitServiceProtocol {
     private let healthStore: HKHealthStore
     private var observerQuery: HKObserverQuery?
@@ -97,37 +97,29 @@ public actor HealthKitService: HealthKitServiceProtocol {
     }
 
     public func fetchWorkoutDelta(anchorData: Data?) async throws -> HealthSyncDelta {
-        guard isHealthDataAvailable else {
-            return HealthSyncDelta()
-        }
+        try await fetchWorkoutDelta(anchorData: anchorData, forceFullRefresh: false)
+    }
 
-        let needsBackfill = anchorData.map { !$0.starts(with: Self.anchorVersion) } ?? false
-        let initialAnchor = Self.unarchiveAnchor(from: anchorData)
-        let runningPredicate = HKQuery.predicateForWorkouts(with: .running)
-        let anchorBatch = try await executeAnchoredWorkoutQuery(
-            predicate: runningPredicate,
-            anchor: initialAnchor
-        )
+    public func fetchWorkoutDelta(anchorData: Data?, forceFullRefresh: Bool) async throws -> HealthSyncDelta {
+        guard isHealthDataAvailable else { return HealthSyncDelta() }
 
-        let workouts = needsBackfill
-            ? try await executeWorkoutSampleQuery(predicate: runningPredicate)
-            : anchorBatch.addedWorkouts
-        let syncedAt = Date()
-        var workoutRecords: [HealthKitWorkoutRecord] = []
-        workoutRecords.reserveCapacity(workouts.count)
-
-        for workout in workouts {
-            let classification = Self.classifyIndoor(workout)
-            if classification == .confirmedOutdoor {
-                continue
-            }
-            let record = await buildWorkoutRecord(
-                from: workout,
-                classification: classification,
-                syncedAt: syncedAt
+        let (anchor, legacyAnchor) = Self.unarchiveAnchors(from: anchorData)
+        let batch = try await executeAnchoredWorkoutQuery(predicate: nil, anchor: anchor)
+        var deletedIDs = Set(batch.deletedWorkoutIDs)
+        if let legacyAnchor {
+            let legacy = try await executeAnchoredWorkoutQuery(
+                predicate: HKQuery.predicateForWorkouts(with: .running),
+                anchor: legacyAnchor
             )
-            workoutRecords.append(record)
+            deletedIDs.formUnion(legacy.deletedWorkoutIDs)
         }
+        let workouts = forceFullRefresh && anchor != nil
+            ? try await executeWorkoutSampleQuery(predicate: nil)
+            : batch.addedWorkouts
+        let syncedAt = Date()
+        let workoutRecords = try await buildRecords(
+            from: workouts.filter { !deletedIDs.contains($0.uuid) }, syncedAt: syncedAt
+        )
 
         let vo2Samples = try? await fetchOutdoorVO2Max(limit: HKObjectQueryNoLimit)
         let restingSamples = try? await executeQuantitySampleQuery(
@@ -138,12 +130,12 @@ public actor HealthKitService: HealthKitServiceProtocol {
             sortDescriptors: [NSSortDescriptor(key: HKSampleSortIdentifierEndDate, ascending: false)]
         )
         let detectedAgeYears = readAgeYearsSafely(referenceDate: syncedAt)
-        let archivedAnchor = anchorBatch.newAnchor.flatMap(Self.archiveAnchor)
+        let archivedAnchor = batch.newAnchor.flatMap(Self.archiveAnchor)
 
         try Task.checkCancellation()
         return HealthSyncDelta(
             addedOrUpdatedWorkouts: workoutRecords,
-            deletedWorkoutIDs: anchorBatch.deletedWorkoutIDs,
+            deletedWorkoutIDs: Array(deletedIDs),
             outdoorVO2MaxSamples: vo2Samples ?? [],
             didFetchOutdoorVO2Max: vo2Samples != nil,
             detectedAgeYears: detectedAgeYears,
@@ -160,24 +152,16 @@ public actor HealthKitService: HealthKitServiceProtocol {
 
         let predicate = HKQuery.predicateForObjects(with: Set(workoutIDs))
         let workouts = try await executeWorkoutSampleQuery(predicate: predicate)
-        let syncedAt = Date()
+        return try await buildRecords(from: workouts, syncedAt: Date())
+    }
 
+    private func buildRecords(from workouts: [HKWorkout], syncedAt: Date) async throws -> [HealthKitWorkoutRecord] {
         var records: [HealthKitWorkoutRecord] = []
         records.reserveCapacity(workouts.count)
-
-        for workout in workouts where workout.workoutActivityType == .running {
-            let classification = Self.classifyIndoor(workout)
-            if classification == .confirmedOutdoor {
-                continue
-            }
-            let record = await buildWorkoutRecord(
-                from: workout,
-                classification: classification,
-                syncedAt: syncedAt
-            )
-            records.append(record)
+        for workout in workouts {
+            try Task.checkCancellation()
+            records.append(await buildWorkoutRecord(from: workout, syncedAt: syncedAt))
         }
-
         return records
     }
 
@@ -302,10 +286,9 @@ public actor HealthKitService: HealthKitServiceProtocol {
         stopActiveObserverQuery()
 
         let workoutType = HKWorkoutType.workoutType()
-        let predicate = HKQuery.predicateForWorkouts(with: .running)
         let query = HKObserverQuery(
             sampleType: workoutType,
-            predicate: predicate
+            predicate: nil
         ) { _, completionHandler, error in
             if error == nil {
                 onChange()
@@ -331,9 +314,9 @@ public actor HealthKitService: HealthKitServiceProtocol {
 
     private func buildWorkoutRecord(
         from workout: HKWorkout,
-        classification: IndoorClassification,
         syncedAt: Date
     ) async -> HealthKitWorkoutRecord {
+        let activity = Self.activity(for: workout.workoutActivityType)
         let source = Self.sourceMetadata(
             from: workout.sourceRevision,
             device: workout.device
@@ -349,84 +332,25 @@ public actor HealthKitService: HealthKitServiceProtocol {
         let rawHR = (try? await fetchHeartRateSamples(predicate: associatedPredicate, unit: hrUnit)) ?? []
         let dedupedHR = SourceDeduplicator.deduplicateHeartRateSamples(rawHR)
 
-        let rawDistance = (try? await fetchIntervalSamples(
-            typeIdentifier: .distanceWalkingRunning,
-            predicate: associatedPredicate,
-            unit: .meter()
-        )) ?? []
-        let distanceSelection = SourceDeduplicator.selectSingleSourceSamples(
-            rawDistance,
-            preferredSource: source,
-            workoutWindow: workoutWindow
-        )
-
-        var rawSteps = (try? await fetchIntervalSamples(
-            typeIdentifier: .stepCount,
-            predicate: associatedPredicate,
-            unit: .count()
-        )) ?? []
-        if rawSteps.isEmpty {
-            let fallbackPredicate = HKQuery.predicateForSamples(
-                withStart: workout.startDate,
-                end: workout.endDate,
-                options: []
-            )
-            rawSteps = (try? await fetchIntervalSamples(
-                typeIdentifier: .stepCount,
-                predicate: fallbackPredicate,
-                unit: .count()
+        func intervals(_ type: HKQuantityTypeIdentifier, unit: HKUnit) async -> [QuantityIntervalSample] {
+            var samples = (try? await fetchIntervalSamples(
+                typeIdentifier: type, predicate: associatedPredicate, unit: unit
             )) ?? []
-        }
-        let stepSelection = SourceDeduplicator.selectSingleSourceSamples(
-            rawSteps,
-            preferredSource: source,
-            workoutWindow: workoutWindow
-        )
-
-        let rawStride = (try? await fetchIntervalSamples(
-            typeIdentifier: .runningStrideLength,
-            predicate: associatedPredicate,
-            unit: .meter()
-        )) ?? []
-        let strideSelection = SourceDeduplicator.selectSingleSourceSamples(
-            rawStride,
-            preferredSource: source,
-            workoutWindow: workoutWindow
-        )
-
-        let rawSpeed = (try? await fetchIntervalSamples(
-            typeIdentifier: .runningSpeed,
-            predicate: associatedPredicate,
-            unit: speedUnit
-        )) ?? []
-        let speedSelection = SourceDeduplicator.selectSingleSourceSamples(
-            rawSpeed,
-            preferredSource: source,
-            workoutWindow: workoutWindow
-        )
-
-        let rawGCT = (try? await fetchIntervalSamples(
-            typeIdentifier: .runningGroundContactTime,
-            predicate: associatedPredicate,
-            unit: gctUnit
-        )) ?? []
-        let gctSelection = SourceDeduplicator.selectSingleSourceSamples(
-            rawGCT,
-            preferredSource: source,
-            workoutWindow: workoutWindow
-        )
-
-        let distanceType = HKQuantityType(.distanceWalkingRunning)
-        let statsDistance = workout.statistics(for: distanceType)?.sumQuantity()?.doubleValue(for: .meter())
-        let watchTotalDistanceMeters: Double?
-        if let statsDistance, statsDistance.isFinite, statsDistance > 0 {
-            watchTotalDistanceMeters = statsDistance
-        } else {
-            let total = distanceSelection.selectedSamples.reduce(0.0) { sum, sample in
-                sample.value.isFinite && sample.value > 0 ? sum + sample.value : sum
+            if type == .stepCount && samples.isEmpty {
+                let window = HKQuery.predicateForSamples(withStart: workout.startDate, end: workout.endDate)
+                samples = (try? await fetchIntervalSamples(typeIdentifier: type, predicate: window, unit: unit)) ?? []
             }
-            watchTotalDistanceMeters = total.isFinite && total > 0 ? total : nil
+            return SourceDeduplicator.selectSingleSourceSamples(
+                samples, preferredSource: source, workoutWindow: workoutWindow
+            ).selectedSamples
         }
+
+        let distance = activity.isFootActivity ? await intervals(.distanceWalkingRunning, unit: .meter()) : []
+        let steps = activity.isFootActivity ? await intervals(.stepCount, unit: .count()) : []
+        let stride = activity == .running ? await intervals(.runningStrideLength, unit: .meter()) : []
+        let speed = activity == .running ? await intervals(.runningSpeed, unit: speedUnit) : []
+        let contact = activity == .running ? await intervals(.runningGroundContactTime, unit: gctUnit) : []
+        let watchTotalDistanceMeters = Self.distanceMeters(for: workout, samples: distance)
 
         let rawElevation = (workout.metadata?[HKMetadataKeyElevationAscended] as? HKQuantity)?
             .doubleValue(for: .meter())
@@ -462,12 +386,12 @@ public actor HealthKitService: HealthKitServiceProtocol {
             return value.isFinite && value > 0 ? value : nil
         }()
 
-        return HealthKitWorkoutRecord(
+        var record = HealthKitWorkoutRecord(
             id: workout.uuid,
             startDate: workout.startDate,
             endDate: workout.endDate,
             activeDurationSeconds: workout.duration,
-            indoorClassification: classification,
+            indoorClassification: Self.classifyIndoor(workout, activity: activity),
             source: source,
             pauseIntervals: pauseIntervals,
             watchTotalDistanceMeters: watchTotalDistanceMeters,
@@ -475,14 +399,16 @@ public actor HealthKitService: HealthKitServiceProtocol {
             activeKilocalories: activeKilocalories,
             totalKilocalories: totalKilocalories,
             cardioRecoveryBPM: recovery,
-            watchDistanceSamples: distanceSelection.selectedSamples,
+            watchDistanceSamples: distance,
             heartRateSamples: dedupedHR,
-            stepCountSamples: stepSelection.selectedSamples,
-            watchStrideLengthSamples: strideSelection.selectedSamples,
-            watchRunningSpeedSamples: speedSelection.selectedSamples,
-            watchGroundContactTimeSamples: gctSelection.selectedSamples,
+            stepCountSamples: steps,
+            watchStrideLengthSamples: stride,
+            watchRunningSpeedSamples: speed,
+            watchGroundContactTimeSamples: contact,
             lastSyncedAt: syncedAt
         )
+        record.activity = activity
+        return record
     }
 
     private func fetchHeartRateSamples(
@@ -629,9 +555,131 @@ public actor HealthKitService: HealthKitServiceProtocol {
         return value
     }
 
-    private static func classifyIndoor(_ workout: HKWorkout) -> IndoorClassification {
+    private static func activity(for type: HKWorkoutActivityType) -> WorkoutActivity {
+        switch type {
+        case .americanFootball: .other("American Football")
+        case .archery: .other("Archery")
+        case .australianFootball: .other("Australian Football")
+        case .badminton: .other("Badminton")
+        case .baseball: .other("Baseball")
+        case .basketball: .other("Basketball")
+        case .bowling: .other("Bowling")
+        case .boxing: .other("Boxing")
+        case .climbing: .other("Climbing")
+        case .cricket: .other("Cricket")
+        case .crossTraining: .other("Cross Training")
+        case .curling: .other("Curling")
+        case .cycling: .cycling
+        case .dance: .other("Dance")
+        case .danceInspiredTraining: .other("Dance Inspired Training")
+        case .elliptical: .other("Elliptical")
+        case .equestrianSports: .other("Equestrian Sports")
+        case .fencing: .other("Fencing")
+        case .fishing: .other("Fishing")
+        case .functionalStrengthTraining: .other("Functional Strength Training")
+        case .golf: .other("Golf")
+        case .gymnastics: .other("Gymnastics")
+        case .handball: .other("Handball")
+        case .hiking: .hiking
+        case .hockey: .other("Hockey")
+        case .hunting: .other("Hunting")
+        case .lacrosse: .other("Lacrosse")
+        case .martialArts: .other("Martial Arts")
+        case .mindAndBody: .other("Mind and Body")
+        case .mixedMetabolicCardioTraining: .other("Mixed Metabolic Cardio Training")
+        case .paddleSports: .other("Paddle Sports")
+        case .play: .other("Play")
+        case .preparationAndRecovery: .other("Preparation and Recovery")
+        case .racquetball: .other("Racquetball")
+        case .rowing: .other("Rowing")
+        case .rugby: .other("Rugby")
+        case .running: .running
+        case .sailing: .other("Sailing")
+        case .skatingSports: .other("Skating Sports")
+        case .snowSports: .other("Snow Sports")
+        case .soccer: .other("Soccer")
+        case .softball: .other("Softball")
+        case .squash: .other("Squash")
+        case .stairClimbing: .other("Stair Climbing")
+        case .surfingSports: .other("Surfing Sports")
+        case .swimming: .swimming
+        case .tableTennis: .other("Table Tennis")
+        case .tennis: .other("Tennis")
+        case .trackAndField: .other("Track and Field")
+        case .traditionalStrengthTraining: .other("Traditional Strength Training")
+        case .volleyball: .other("Volleyball")
+        case .walking: .walking
+        case .waterFitness: .other("Water Fitness")
+        case .waterPolo: .other("Water Polo")
+        case .waterSports: .other("Water Sports")
+        case .wrestling: .other("Wrestling")
+        case .yoga: .other("Yoga")
+        case .barre: .other("Barre")
+        case .coreTraining: .other("Core Training")
+        case .crossCountrySkiing: .other("Cross Country Skiing")
+        case .downhillSkiing: .other("Downhill Skiing")
+        case .flexibility: .other("Flexibility")
+        case .highIntensityIntervalTraining: .other("High Intensity Interval Training")
+        case .jumpRope: .other("Jump Rope")
+        case .kickboxing: .other("Kickboxing")
+        case .pilates: .other("Pilates")
+        case .snowboarding: .other("Snowboarding")
+        case .stairs: .other("Stairs")
+        case .stepTraining: .other("Step Training")
+        case .wheelchairWalkPace: .other("Wheelchair Walk Pace")
+        case .wheelchairRunPace: .other("Wheelchair Run Pace")
+        case .taiChi: .other("Tai Chi")
+        case .mixedCardio: .other("Mixed Cardio")
+        case .handCycling: .other("Hand Cycling")
+        case .discSports: .other("Disc Sports")
+        case .fitnessGaming: .other("Fitness Gaming")
+        case .cardioDance: .other("Cardio Dance")
+        case .socialDance: .other("Social Dance")
+        case .pickleball: .other("Pickleball")
+        case .cooldown: .other("Cooldown")
+        case .swimBikeRun: .other("Swim Bike Run")
+        case .transition: .other("Transition")
+        case .underwaterDiving: .other("Underwater Diving")
+        case .other: .other("Other Workout")
+        @unknown default: .other("Workout")
+        }
+    }
+
+    private static func distanceMeters(for workout: HKWorkout, samples: [QuantityIntervalSample]) -> Double? {
+        let type: HKQuantityTypeIdentifier?
+        switch workout.workoutActivityType {
+        case .running, .walking, .hiking: type = .distanceWalkingRunning
+        case .cycling, .handCycling: type = .distanceCycling
+        case .swimming: type = .distanceSwimming
+        case .wheelchairWalkPace, .wheelchairRunPace: type = .distanceWheelchair
+        case .downhillSkiing, .snowboarding, .snowSports: type = .distanceDownhillSnowSports
+        case .rowing, .paddleSports, .skatingSports, .crossCountrySkiing:
+            if #available(iOS 18, macOS 15, *) {
+                switch workout.workoutActivityType {
+                case .rowing: type = .distanceRowing
+                case .paddleSports: type = .distancePaddleSports
+                case .skatingSports: type = .distanceSkatingSports
+                default: type = .distanceCrossCountrySkiing
+                }
+            } else {
+                type = nil
+            }
+        default: return nil
+        }
+        if let type, let meters = workout.statistics(for: HKQuantityType(type))?.sumQuantity()?.doubleValue(for: .meter()),
+           meters.isFinite, meters > 0 {
+            return meters
+        }
+        if let meters = workout.totalDistance?.doubleValue(for: .meter()), meters.isFinite, meters > 0 {
+            return meters
+        }
+        let total = samples.reduce(0.0) { $0 + $1.value }
+        return total.isFinite && total > 0 ? total : nil
+    }
+
+    private static func classifyIndoor(_ workout: HKWorkout, activity: WorkoutActivity) -> IndoorClassification {
         guard let isIndoor = workout.metadata?[HKMetadataKeyIndoorWorkout] as? Bool else {
-            return .ambiguousNeedsReview
+            return activity.supportsTreadmill ? .ambiguousNeedsReview : .unknown
         }
         return isIndoor ? .confirmedIndoor : .confirmedOutdoor
     }
@@ -690,16 +738,20 @@ public actor HealthKitService: HealthKitServiceProtocol {
         )
     }
 
-    private static let anchorVersion = Data("RunLab.workouts.v3:".utf8)
+    private static let anchorVersion = Data("RunLab.workouts.v4:".utf8)
 
     private static func archiveAnchor(_ anchor: HKQueryAnchor) -> Data? {
         try? anchorVersion + NSKeyedArchiver.archivedData(withRootObject: anchor, requiringSecureCoding: true)
     }
 
-    private static func unarchiveAnchor(from data: Data?) -> HKQueryAnchor? {
-        guard let data else { return nil }
-        let archive = data.starts(with: anchorVersion) ? Data(data.dropFirst(anchorVersion.count)) : data
-        return try? NSKeyedUnarchiver.unarchivedObject(ofClass: HKQueryAnchor.self, from: archive)
+    private static func unarchiveAnchors(from data: Data?) -> (current: HKQueryAnchor?, legacy: HKQueryAnchor?) {
+        guard let data else { return (nil, nil) }
+        let legacyVersion = Data("RunLab.workouts.v3:".utf8)
+        let current = data.starts(with: anchorVersion)
+        let prefixLength = current ? anchorVersion.count : (data.starts(with: legacyVersion) ? legacyVersion.count : 0)
+        let archive = Data(data.dropFirst(prefixLength))
+        let anchor = try? NSKeyedUnarchiver.unarchivedObject(ofClass: HKQueryAnchor.self, from: archive)
+        return current ? (anchor, nil) : (nil, anchor)
     }
 }
 #endif

@@ -331,8 +331,8 @@
 				CURRENT_PROJECT_VERSION = 2;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_CFBundleDisplayName = RunLab;
-				INFOPLIST_KEY_NSBluetoothAlwaysUsageDescription = "RunLab connects read-only to FTMS Bluetooth treadmills to record speed, incline, and distance during your indoor run. RunLab never sends commands to control your treadmill.";
-				INFOPLIST_KEY_NSHealthShareUsageDescription = "RunLab reads your indoor runs, heart rate, cardio recovery, active and resting energy, distance, steps, running metrics, date of birth, and cardio fitness to analyze workouts on this iPhone.";
+				INFOPLIST_KEY_NSBluetoothAlwaysUsageDescription = "RunLab connects read-only to FTMS Bluetooth treadmills to record speed, incline, and distance during your treadmill workout. RunLab never sends commands to control your treadmill.";
+				INFOPLIST_KEY_NSHealthShareUsageDescription = "RunLab reads your workouts, heart rate, cardio recovery, active and resting energy, distance, steps, running metrics, date of birth, and cardio fitness to analyze workouts on this iPhone.";
 				INFOPLIST_KEY_NSHealthUpdateUsageDescription = "RunLab saves your indoor running VO2 max estimates to Apple Health Cardio Fitness when enabled.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
@@ -476,8 +476,8 @@
 				CURRENT_PROJECT_VERSION = 2;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_CFBundleDisplayName = RunLab;
-				INFOPLIST_KEY_NSBluetoothAlwaysUsageDescription = "RunLab connects read-only to FTMS Bluetooth treadmills to record speed, incline, and distance during your indoor run. RunLab never sends commands to control your treadmill.";
-				INFOPLIST_KEY_NSHealthShareUsageDescription = "RunLab reads your indoor runs, heart rate, cardio recovery, active and resting energy, distance, steps, running metrics, date of birth, and cardio fitness to analyze workouts on this iPhone.";
+				INFOPLIST_KEY_NSBluetoothAlwaysUsageDescription = "RunLab connects read-only to FTMS Bluetooth treadmills to record speed, incline, and distance during your treadmill workout. RunLab never sends commands to control your treadmill.";
+				INFOPLIST_KEY_NSHealthShareUsageDescription = "RunLab reads your workouts, heart rate, cardio recovery, active and resting energy, distance, steps, running metrics, date of birth, and cardio fitness to analyze workouts on this iPhone.";
 				INFOPLIST_KEY_NSHealthUpdateUsageDescription = "RunLab saves your indoor running VO2 max estimates to Apple Health Cardio Fitness when enabled.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;

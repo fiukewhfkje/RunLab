@@ -261,6 +261,9 @@ public enum VO2MaxEstimator: Sendable {
     }
 
     public static func estimate(session: MatchedRunSession, profile: UserPhysiologyProfile) -> MetricAvailability<VO2MaxEstimate> {
+        guard session.isRun, session.healthKitWorkout?.indoorClassification != .confirmedOutdoor else {
+            return refused("RunLab estimates require an indoor run.")
+        }
         var progression: [VO2MaxStagePoint] = []
         for stage in extractSteadyStages(from: session) where stage.speedKmh > 8.04 && stage.meanHeartRateBPM >= 110 {
             if let previous = progression.last, stage.estimatedVO2MLKgMin <= previous.estimatedVO2MLKgMin { break }
@@ -512,6 +515,9 @@ public enum VO2MaxEstimator: Sendable {
     }
 
     public static func estimateSingleRun(session: MatchedRunSession, profile: UserPhysiologyProfile) -> MetricAvailability<VO2MaxEstimate> {
+        guard session.isRun, session.healthKitWorkout?.indoorClassification != .confirmedOutdoor else {
+            return refused("RunLab estimates require an indoor run.")
+        }
         let multi = estimate(session: session, profile: profile)
         if multi.isAvailable { return multi }
 
@@ -587,7 +593,7 @@ public enum VO2MaxEstimator: Sendable {
     public static func estimateLongitudinal(sessions: [MatchedRunSession], profile: UserPhysiologyProfile,
         windowDays: Int = 28, referenceDate: Date = Date()) -> MetricAvailability<VO2MaxEstimate> {
         guard let target = profile.resolvedMaxHeartRate() else { return refused("Missing age or maximum heart rate.") }
-        let recent = sessions.filter { (0...max(0, Double(windowDays) * 86400)).contains(referenceDate.timeIntervalSince($0.startDate)) }
+        let recent = sessions.filter { $0.isIndoorRun && (0...max(0, Double(windowDays) * 86400)).contains(referenceDate.timeIntervalSince($0.startDate)) }
         var stages = recent.flatMap { extractSteadyStages(from: $0) }.filter {
             $0.speedKmh > 8.04 && $0.meanHeartRateBPM >= 110 && $0.meanHeartRateBPM <= target.bpm * 0.85
         }

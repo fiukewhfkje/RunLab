@@ -3,7 +3,7 @@
 RunLab v0.2 is split into two layers: a cross-platform Swift 6 package (**`RunLabCore`**, iOS 17+ / macOS 14+) containing all models, parsing, matching, storage, analytics, exporters, and state management, and a native SwiftUI + Swift Charts iOS target (**`RunLab`**) providing hardware adapters and UI views. Project generation is declared in [project.yml](../project.yml).
 
 ```text
-Apple Watch / HealthKit (read-only) ──► HealthKitService ──┐
+Apple Watch / HealthKit             ──► HealthKitService ──┐
 BowFlex T6 / FTMS BLE (read-only)   ──► FTMSTreadmillManager├──► RunLabAppStore / TreadmillCaptureViewModel
 Synthetic Replay / Demo Fixtures    ──► FTMSReplayClient ───┘              │
                                                                            ▼
@@ -20,18 +20,18 @@ Synthetic Replay / Demo Fixtures    ──► FTMSReplayClient ───┘     
 
 ## 1. Hardware & Import Layer (`RunLab/Services/` + `RunLabCore/BLE/` + `RunLabCore/Health/`)
 
-- **`HealthKitService`** ([HealthKitService.swift](../RunLab/Services/HealthKitService.swift)) — Actor implementing `HealthKitServiceProtocol`. Calls `requestAuthorization(toShare: nil, read:)` (strictly zero write permissions) for workouts, heart rate, `restingHeartRate`, walking/running distance, step count, running speed/stride/ground-contact/vertical oscillation, outdoor `vo2Max`, and `dateOfBirth`. Uses `HKAnchoredObjectQuery` + `HKObserverQuery` for incremental sync and handles both `.pause` and `.motionPaused` auto-pause workout events. Health values are never written to logs.
+- **`HealthKitService`** ([HealthKitService.swift](../RunLab/Services/HealthKitService.swift)) — Imports all accessible workout types using a versioned HealthKit anchor. On upgrade it backfills history and checks the old running anchor for pending deletions. Only eligible indoor runs can write Cardio Fitness estimates, with permission and sync enabled.
 - **`SourceDeduplicator`** ([SourceDeduplicator.swift](../Packages/RunLabCore/Sources/RunLabCore/Health/SourceDeduplicator.swift)) — Prevents Watch + iPhone double-counting by preferring the workout's owning Watch source, then a single Watch with highest coverage, then a single fallback source.
 - **`HealthSyncCoordinator`** ([HealthSyncCoordinator.swift](../Packages/RunLabCore/Sources/RunLabCore/Health/HealthSyncCoordinator.swift)) — Coordinates delta imports, sample refreshes for delayed Watch data, deleted-workout reconciliation, and anchor persistence only after successful local writes.
 - **`FTMSTreadmillManager`** ([FTMSTreadmillManager.swift](../RunLab/Services/FTMSTreadmillManager.swift)) — `@MainActor` CoreBluetooth client implementing `TreadmillBLEClientProtocol`. Discovers Fitness Machine Service (`0x1826`), reads feature flags (`0x2ACC`), and subscribes to Treadmill Data notifications (`0x2ACD`). Never references or writes to the Fitness Machine Control Point (`0x2AD9`). Tracks stale frames, disconnects, and reconnects.
 - **`FTMSParser` & `FTMSSessionAssembler`** ([FTMSParser.swift](../Packages/RunLabCore/Sources/RunLabCore/BLE/FTMSParser.swift), [FTMSSessionAssembler.swift](../Packages/RunLabCore/Sources/RunLabCore/BLE/FTMSSessionAssembler.swift)) — Length-checked little-endian decoder honoring inverted Bit 0 ("More Data") for instantaneous speed, joining split complementary packets received within 0.4 s, handling counter jitter/resets, and integrating speed over contiguous intervals only when distance is absent (labeled `derived`).
 - **`FTMSReplayClient` & `BLERawLogExporter`** ([FTMSReplayClient.swift](../Packages/RunLabCore/Sources/RunLabCore/BLE/FTMSReplayClient.swift), [BLERawLogExporter.swift](../Packages/RunLabCore/Sources/RunLabCore/BLE/BLERawLogExporter.swift)) — Replays deterministic synthetic packet scenarios (`captureMode: .syntheticDemo`) through the same parser/assembler path and exports sanitized JSONL diagnostics (`runlab_ble_probe_v1`).
-- **`SessionMatcher`** ([SessionMatcher.swift](../Packages/RunLabCore/Sources/RunLabCore/Health/SessionMatcher.swift)) — Matches HealthKit workouts to treadmill sessions by absolute timestamp overlap with explicit user confirmation. Retains original timestamps and never auto-shifts HR peaks to align with belt speed changes.
+- **`SessionMatcher`** ([SessionMatcher.swift](../Packages/RunLabCore/Sources/RunLabCore/Health/SessionMatcher.swift)) — Matches HealthKit workouts to treadmill sessions by absolute timestamp overlap. Unambiguous indoor walks can link automatically. Retains original timestamps and never auto-shifts HR peaks to align with belt speed changes.
 
 ## 2. Persistence, Privacy & Export Layer (`RunLabCore/Storage/`)
 
 - **`LocalSessionStore`** ([LocalSessionStore.swift](../Packages/RunLabCore/Sources/RunLabCore/Storage/LocalSessionStore.swift)) — Actor persisting sessions, preferences, HealthKit anchor, and outdoor VO₂ max history under `Application Support/RunLab/RealData/`. Uses temp-file **atomic writes**, sets `isExcludedFromBackup = true`, and applies `FileProtectionType.completeUnlessOpen` on iOS. Rejects demo saves (`demoSessionRejected`) and automatically moves corrupted or `.syntheticDemo`-flagged files into `quarantine/`.
-- **`DemoDatasetGenerator`** ([DemoDatasetGenerator.swift](../Packages/RunLabCore/Sources/RunLabCore/Storage/DemoDatasetGenerator.swift)) — Generates 14 deterministic in-memory synthetic runs covering rolling hills, progression, intervals, steady base, ramp test, long endurance, tempo, BLE dropout/counter reset, missing incline, and the Easy/Moderate/Fast agreement pilot.
+- **`DemoDatasetGenerator`** ([DemoDatasetGenerator.swift](../Packages/RunLabCore/Sources/RunLabCore/Storage/DemoDatasetGenerator.swift)) — Generates 18 deterministic in-memory workouts including an incline walk, cycling, strength training, an outdoor run and 14 treadmill runs covering rolling hills, progression, intervals, steady base, ramp test, long endurance, tempo, BLE dropout/counter reset, missing incline, and the Easy/Moderate/Fast agreement pilot.
 - **`CSVExporter` & `BMEReportExporter`** ([CSVExporter.swift](../Packages/RunLabCore/Sources/RunLabCore/Storage/CSVExporter.swift), [BMEReportExporter.swift](../Packages/RunLabCore/Sources/RunLabCore/Storage/BMEReportExporter.swift)) — Produces schema-versioned RFC 4180 CSVs (session, time-series, and longitudinal summaries) and Markdown/HTML BME pilot reports. `ExportPrivacySanitizer` strips MAC addresses, UUIDs, control characters, and labeled serial numbers; temp files are backup-excluded, protected on iOS, and cleaned up after sharing.
 
 ## 3. Pure Analytics Layer (`RunLabCore/Analytics/` & `RunLabCore/Models/`)
@@ -63,3 +63,13 @@ Every analyzer returns typed results wrapped with `MeasurementProvenance`, `Qual
 ## 5. Verification Strategy
 
 `cd Packages/RunLabCore && swift test` executes **95 tests across 18 suites** covering unit behavior, parser fuzzing (500 deterministic payloads), 3-hour end-to-end stress, 30 concurrent actor storage operations, adversarial physiology boundaries, demo/real isolation, export schema/privacy sanitization, and 13 Python-to-Swift numerical parity vectors (`< 1e-6` tolerance from `dublin_math_parity_vectors.json`). Hardware-level checks remain tracked in [DeviceVerificationChecklist.md](DeviceVerificationChecklist.md).
+
+## Activity boundaries
+
+Workouts and its calendar include all available activities. Overview, volume, PRs, predictions and RunLab VO₂ max stay focused on indoor running so switching activities cannot change those trends. Compare accepts indoor and outdoor runs. Walking breaks remain part of their recorded run. Older records without an activity type retain their original running behavior.
+
+Watch activity takes precedence over a treadmill selection. A live belt recording and an indoor walk can link automatically if each has exactly one overlapping candidate, both last at least a minute, overlap covers at least 95% of the longer interval, both endpoints differ by at most 30 seconds and shared active time remains. This conservative matching rule avoids guessing between competing workouts. Other pairs remain available for manual review.
+
+Graphs use available samples. A distance total alone supports average speed but cannot establish a speed trace. Extra sports use existing permissions. No new sport-specific model feeds the running estimates.
+
+The [history](screenshots/history.png), [walk](screenshots/walk.png), [cycling](screenshots/cycle.png) and [strength](screenshots/strength.png) screenshots show synthetic data on iPhone 15.

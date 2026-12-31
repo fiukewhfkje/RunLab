@@ -50,7 +50,7 @@ public enum RaceTimePredictor: Sendable {
             return .unavailable(reason: "Missing maximum heart rate.", guidance: "Check profile age or HRmax.", methodVersion: version)
         }
         var best: Anchor?
-        for session in sessions where (0...56 * 86400.0).contains(referenceDate.timeIntervalSince(session.startDate)) {
+        for session in sessions where session.isIndoorRun && (0...56 * 86400.0).contains(referenceDate.timeIntervalSince(session.startDate)) {
             let data = RunData(session)
             for group in data.groups() {
                 var left = 0, first = 0

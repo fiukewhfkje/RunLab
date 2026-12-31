@@ -492,7 +492,7 @@ struct HealthAndMatchingTests {
         #expect(preservedDemo?.healthKitWorkout?.id == matchedID)
     }
 
-    @Test("Keeps ambiguous indoor workouts visible and flagged, and skips confirmed outdoor runs")
+    @Test("Keeps ambiguous indoor workouts visible and flagged, and imports confirmed outdoor runs")
     func ambiguousIndoorClassification() {
         let ambiguousWorkout = HealthKitWorkoutRecord(
             startDate: Self.baseDate,
@@ -511,11 +511,10 @@ struct HealthAndMatchingTests {
             now: Self.baseDate
         )
 
-        #expect(result.sessions.count == 1)
-        #expect(result.sessions[0].healthKitWorkout?.id == ambiguousWorkout.id)
+        #expect(result.sessions.map(\.healthKitWorkout) == [ambiguousWorkout, outdoorWorkout])
         #expect(result.ambiguousWorkoutIDs == [ambiguousWorkout.id])
         #expect(result.notices.contains { $0.kind == .ambiguousIndoorNeedsReview })
-        #expect(result.notices.contains { $0.kind == .outdoorWorkoutSkipped })
+        #expect(result.sessions.last?.title == "Outdoor Run")
     }
 
     @Test("performSync refreshes delayed samples, preserves demo isolation, and persists anchor after local writes")
@@ -570,14 +569,14 @@ struct HealthAndMatchingTests {
         #expect(try await mockStore.loadOutdoorVO2Samples().count == 1)
         #expect(try await mockStore.loadPreferences().profile.ageYears == 17)
 
-        // Force full refresh passes nil anchor.
         _ = try await HealthSyncCoordinator.performSync(
             healthService: mockHealth,
             store: mockStore,
             forceFullRefresh: true,
             now: now
         )
-        #expect(await mockHealth.lastReceivedAnchor == nil)
+        #expect(await mockHealth.lastReceivedAnchor == nextAnchor)
+        #expect(await mockHealth.forcedRefresh)
     }
 }
 
@@ -589,6 +588,7 @@ actor MockHealthKitService: HealthKitServiceProtocol {
     private let refreshedWorkouts: [HealthKitWorkoutRecord]
     private(set) var fetchCount = 0
     private(set) var lastReceivedAnchor: Data?
+    private(set) var forcedRefresh = false
     private(set) var refreshedWorkoutIDs: [UUID] = []
 
     init(delta: HealthSyncDelta, refreshedWorkouts: [HealthKitWorkoutRecord] = []) {
@@ -598,6 +598,11 @@ actor MockHealthKitService: HealthKitServiceProtocol {
 
     func requestReadAuthorization() async throws -> HealthAuthorizationState {
         .requested
+    }
+
+    func fetchWorkoutDelta(anchorData: Data?, forceFullRefresh: Bool) async throws -> HealthSyncDelta {
+        forcedRefresh = forceFullRefresh
+        return try await fetchWorkoutDelta(anchorData: anchorData)
     }
 
     func fetchWorkoutDelta(anchorData: Data?) async throws -> HealthSyncDelta {

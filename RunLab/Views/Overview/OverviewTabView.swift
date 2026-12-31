@@ -34,7 +34,7 @@ struct OverviewTabView: View {
                         )
                     }
 
-                    if appStore.activeSessions.isEmpty {
+                    if appStore.indoorRuns.isEmpty {
                         emptyContent
                     } else {
                         populatedContent
@@ -97,13 +97,13 @@ struct OverviewTabView: View {
                 Button {
                     onOpenManualEntry()
                 } label: {
-                    Label("Log Run", systemImage: "pencil.line")
+                    Label("Log Workout", systemImage: "pencil.line")
                 }
             } label: {
                 Image(systemName: "plus")
             }
-            .accessibilityLabel("Add run")
-            .accessibilityHint("Connect a treadmill or log a run.")
+            .accessibilityLabel("Add workout")
+            .accessibilityHint("Connect a treadmill or log a workout.")
 
             Button(action: onOpenSettings) {
                 Image(systemName: "gearshape")
@@ -155,7 +155,7 @@ struct OverviewTabView: View {
                     .buttonStyle(RunLabSecondaryButtonStyle())
 
                     Button(action: onOpenManualEntry) {
-                        Label("Log Run", systemImage: "pencil.line")
+                        Label("Log Workout", systemImage: "pencil.line")
                             .frame(minHeight: 44)
                     }
                     .font(.subheadline.weight(.medium))
@@ -167,7 +167,7 @@ struct OverviewTabView: View {
             ContentUnavailableView {
                 Label("No Indoor Runs Yet", systemImage: "figure.run")
             } description: {
-                Text("Connect a treadmill or log a run.")
+                Text("Connect a treadmill or log a workout.")
             } actions: {
                 VStack(spacing: RunLabSpacing.sm) {
                     Button(action: onOpenCapture) {
@@ -177,7 +177,7 @@ struct OverviewTabView: View {
                     .buttonStyle(RunLabPrimaryButtonStyle())
 
                     Button(action: onOpenManualEntry) {
-                        Label("Log Run", systemImage: "pencil.line")
+                        Label("Log Workout", systemImage: "pencil.line")
                             .frame(maxWidth: .infinity)
                     }
                     .buttonStyle(RunLabSecondaryButtonStyle())
@@ -200,7 +200,7 @@ struct OverviewTabView: View {
 
         racePredictionsSection
 
-        if appStore.activeSessions.count > 1 {
+        if appStore.indoorRuns.count > 1 {
             recentRunsSection
         }
     }
@@ -376,7 +376,7 @@ struct OverviewTabView: View {
     // MARK: - Trends Bento Row
 
     private var resolvedVO2Max: ResolvedVO2Max? {
-        let latestIndoorSession = appStore.activeSessions.first {
+        let latestIndoorSession = appStore.indoorRuns.first {
             appStore.effectiveVO2Max(for: $0.id).value != nil
         }
         if let longitudinal = appStore.longitudinalVO2Max.value {
@@ -387,7 +387,7 @@ struct OverviewTabView: View {
             )
         }
         guard appStore.activeProfile.resolvedMaxHeartRate() != nil else { return nil }
-        for session in appStore.activeSessions.prefix(10) {
+        for session in appStore.indoorRuns.prefix(10) {
             if let single = appStore.effectiveVO2Max(for: session.id).value {
                 return ResolvedVO2Max(
                     estimate: single,
@@ -516,7 +516,7 @@ struct OverviewTabView: View {
         var runs7d = 0
         var runs30d = 0
         var climb30d = 0.0
-        for session in appStore.activeSessions {
+        for session in appStore.indoorRuns {
             let age = now.timeIntervalSince(session.startDate)
             guard age >= 0 else { continue }
             if age < 7 * 86400 { runs7d += 1 }
@@ -780,13 +780,13 @@ struct OverviewTabView: View {
     // MARK: - Recent Runs
 
     private var recentRunsSection: some View {
-        let recentRuns = Array(appStore.activeSessions.dropFirst().prefix(3))
+        let recentRuns = Array(appStore.indoorRuns.dropFirst().prefix(3))
 
         return VStack(alignment: .leading, spacing: RunLabSpacing.sm) {
             sectionHeaderLink(
                 "Recent",
                 actionLabel: "See All",
-                hint: "Opens all runs.",
+                hint: "Opens all workouts.",
                 action: onOpenWorkouts
             )
 

@@ -38,7 +38,7 @@ public enum RecordsAndStatsEngine: Sendable {
 
     public static func personalRecords(sessions: [MatchedRunSession], units: UnitPreference = .imperial) -> [PersonalRecord] {
         var records: [PersonalRecordCategory: PersonalRecord] = [:]
-        for session in sessions {
+        for session in sessions where session.isRun {
             let data = RunData(session)
             let groups = data.groups()
             for category in PersonalRecordCategory.allCases {
@@ -97,7 +97,7 @@ public enum RecordsAndStatsEngine: Sendable {
         var weeks: [Date: WeeklyVolumeBucket] = [:]
         var result = RunningStatsSummary()
         var seen = Set<UUID>()
-        let runs = sessions.filter { $0.startDate <= referenceDate && seen.insert($0.id).inserted }
+        let runs = sessions.filter { $0.isRun && $0.startDate <= referenceDate && seen.insert($0.id).inserted }
         for run in runs {
             guard let monday = calendar.dateInterval(of: .weekOfYear, for: run.startDate)?.start else { continue }
             let distance = run.primaryDistanceMeters?.value ?? RunData(run).distance ?? 0

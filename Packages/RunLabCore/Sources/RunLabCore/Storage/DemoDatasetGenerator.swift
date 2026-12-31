@@ -60,7 +60,11 @@ public struct DemoDatasetGenerator: Sendable {
             buildUnmatchedWatchOnlyRun(referenceDate: referenceDate, rng: &rng),
             buildAgreementPilotRun(slot: 12, daysAgoCount: 31, title: "Agreement Pilot — Easy (5.4 mph)", speedMPH: 5.4, watchDeltaFraction: -0.018, durationSeconds: 1500, targetHR: 134, cadenceSPM: 166, referenceDate: referenceDate, rng: &rng),
             buildAgreementPilotRun(slot: 13, daysAgoCount: 35, title: "Agreement Pilot — Moderate (6.5 mph)", speedMPH: 6.5, watchDeltaFraction: -0.041, durationSeconds: 1500, targetHR: 151, cadenceSPM: 173, referenceDate: referenceDate, rng: &rng),
-            buildAgreementPilotRun(slot: 14, daysAgoCount: 39, title: "Agreement Pilot — Fast (7.6 mph)", speedMPH: 7.6, watchDeltaFraction: -0.065, durationSeconds: 1200, targetHR: 168, cadenceSPM: 180, referenceDate: referenceDate, rng: &rng)
+            buildAgreementPilotRun(slot: 14, daysAgoCount: 39, title: "Agreement Pilot — Fast (7.6 mph)", speedMPH: 7.6, watchDeltaFraction: -0.065, durationSeconds: 1200, targetHR: 168, cadenceSPM: 180, referenceDate: referenceDate, rng: &rng),
+            activityExample(.walking, .confirmedIndoor, slot: 15, distance: 2470, calories: 152, referenceDate: referenceDate),
+            activityExample(.cycling, .confirmedOutdoor, slot: 16, distance: 11640, calories: 228, referenceDate: referenceDate),
+            activityExample(.other("Strength Training"), .unknown, slot: 17, distance: nil, calories: 128, referenceDate: referenceDate),
+            activityExample(.running, .confirmedOutdoor, slot: 18, distance: 5120, calories: 305, referenceDate: referenceDate)
         ]
 
         return DemoCohort(
@@ -71,6 +75,41 @@ public struct DemoDatasetGenerator: Sendable {
     }
 
     // 1. Rolling Hills 5K (1 day ago): 5.02 km, ~26:50 actual -> ~24:40 flat-equivalent
+    private func activityExample(_ activity: WorkoutActivity, _ location: IndoorClassification, slot: Int,
+                                 distance: Double?, calories: Double, referenceDate: Date) -> MatchedRunSession {
+        let start = referenceDate.addingTimeInterval(-Double(slot - 14) * 39600)
+        let duration = 1800.0
+        func incline(_ t: Double) -> Double { t < 180 || t >= 1620 ? 1 : (t < 720 ? 4 : (t < 1260 ? 7 : 3)) }
+        var watch = buildHealthKitRecord(id: deterministicUUID(slot: 700 + slot), start: start,
+                                         duration: duration, watchTotalDistance: distance ?? 0,
+                                         cadenceSPM: activity == .walking ? 113 : 168) { t in
+            let base = activity == .running ? 150.0 : (activity == .cycling ? 135.0 : 110.0)
+            let effort = activity == .walking ? 3.7 * incline(max(0, t - 40)) : 12 * sin(t / 47)
+            return max(96, base + effort - 21 * exp(-t / 76) + 3 * sin(t / 13) + 1.8 * sin(t / 4))
+        }
+        watch.activity = activity
+        watch.indoorClassification = location
+        watch.activeKilocalories = calories
+        watch.watchTotalDistanceMeters = distance
+        if !activity.isFootActivity {
+            watch.stepCountSamples = []
+            watch.watchDistanceSamples = []
+        }
+        var session = MatchedRunSession(id: deterministicUUID(slot: slot), healthKitWorkout: watch,
+                                        isDemo: true, createdAt: start, updatedAt: start)
+        if activity == .walking, let distance {
+            let samples = buildTreadmillSamples(start: start, duration: duration, stepSeconds: 2,
+                scaleToTotalDistance: distance, speed: { $0 < 180 || $0 >= 1620 ? 1.15 : 1.43 }, incline: incline)
+            var belt = buildTreadmillRecord(id: deterministicUUID(slot: 600 + slot), start: start, duration: duration,
+                label: "Demo treadmill", features: Self.fullFTMSFeatures, samples: samples, totalDistance: distance)
+            belt.activity = activity
+            session.treadmillSession = belt
+            session.matchMetadata = SessionMatcher.confirmMatch(workout: watch, treadmill: belt, confirmedAt: start).matchMetadata
+        }
+        session.title = session.activityTitle
+        return session
+    }
+
     private func buildRollingHills5K(referenceDate: Date, rng: inout SeededGenerator) -> MatchedRunSession {
         let duration: TimeInterval = 1610 // 26:50
         let totalDistance = 5020.0

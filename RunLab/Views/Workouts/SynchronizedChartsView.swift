@@ -5,6 +5,386 @@ import SwiftUI
 import UIKit
 #endif
 
+enum WorkoutTelemetryFormatting {
+    enum SpeedDisplayMode {
+        case pace
+        case speed
+        case swimPace100
+    }
+
+    static func speedDisplayMode(for activity: WorkoutActivity) -> SpeedDisplayMode {
+        switch activity {
+        case .running, .walking, .hiking: .pace
+        case .cycling, .other: .speed
+        case .swimming: .swimPace100
+        }
+    }
+
+    static func formatDistance(meters: Double, activity: WorkoutActivity, units: UnitPreference) -> String {
+        if activity == .swimming {
+            if units == .imperial {
+                let yards = (meters / 0.9144).rounded()
+                return "\(yards.formatted(.number.precision(.fractionLength(0)))) yd"
+            }
+            return "\(meters.rounded().formatted(.number.precision(.fractionLength(0)))) m"
+        }
+        return RunLabFormatting.formatDistance(meters: meters, units: units)
+    }
+
+    static func formatPaceComponents(
+        metersPerSecond: Double,
+        mode: SpeedDisplayMode,
+        units: UnitPreference
+    ) -> (number: String, unit: String)? {
+        guard metersPerSecond.isFinite, metersPerSecond > 0.1 else { return nil }
+        switch mode {
+        case .pace:
+            let unitMeters = units == .imperial ? RunLabFormatting.metersPerMile : 1000.0
+            let secondsPerUnit = unitMeters / metersPerSecond
+            guard secondsPerUnit.isFinite, secondsPerUnit > 0, secondsPerUnit < 3600 else { return nil }
+            let rounded = Int(secondsPerUnit.rounded())
+            return (String(format: "%d:%02d", rounded / 60, rounded % 60), units.paceUnitShort)
+        case .swimPace100:
+            let unitMeters = units == .imperial ? 91.44 : 100.0
+            let secondsPer100 = unitMeters / metersPerSecond
+            guard secondsPer100.isFinite, secondsPer100 > 0, secondsPer100 < 3600 else { return nil }
+            let rounded = Int(secondsPer100.rounded())
+            return (String(format: "%d:%02d", rounded / 60, rounded % 60), units == .imperial ? "/100yd" : "/100m")
+        case .speed:
+            let value = RunLabFormatting.speedValue(metersPerSecond: metersPerSecond, units: units)
+            guard value.isFinite, value > 0 else { return nil }
+            return (value.formatted(.number.precision(.fractionLength(1))), units.speedUnitShort)
+        }
+    }
+
+    static func formatSpeedOrPace(metersPerSecond: Double, activity: WorkoutActivity, units: UnitPreference) -> String {
+        let mode = speedDisplayMode(for: activity)
+        guard let parts = formatPaceComponents(metersPerSecond: metersPerSecond, mode: mode, units: units) else {
+            return "—"
+        }
+        return mode == .speed ? "\(parts.number) \(parts.unit)" : "\(parts.number)\(parts.unit)"
+    }
+
+    static func singleSourceSteps(
+        for workout: HealthKitWorkoutRecord,
+        activeWindows: [TimeIntervalWindow]? = nil
+    ) -> [QuantityIntervalSample] {
+        let valid = workout.stepCountSamples.filter { sample in
+            guard sample.source != nil, sample.value.isFinite, sample.value > 0, sample.duration > 0 else {
+                return false
+            }
+            if let activeWindows {
+                let win = TimeIntervalWindow(start: sample.start, end: sample.end)
+                return activeWindows.contains { $0.intersects(win) }
+            }
+            return true
+        }
+        let sources = Dictionary(grouping: valid) { $0.source! }
+        func rank(_ source: SampleSourceMetadata) -> Int {
+            (source.isWatch ? 4 : 0) + (source == workout.source ? 2 : source.bundleIdentifier == workout.source.bundleIdentifier ? 1 : 0)
+        }
+        guard let best = sources.keys.map(rank).max() else { return [] }
+        let selected = sources.keys.filter { rank($0) == best }
+        guard selected.count == 1, let source = selected.first else { return [] }
+        return (sources[source] ?? []).sorted { $0.start < $1.start }
+    }
+
+    static func mergedWindows(_ windows: [TimeIntervalWindow]) -> [TimeIntervalWindow] {
+        let sorted = windows.filter { $0.duration > 0 }.sorted { $0.start < $1.start }
+        var result: [TimeIntervalWindow] = []
+        for window in sorted {
+            if let last = result.last, window.start <= last.end {
+                result[result.count - 1].end = max(last.end, window.end)
+            } else {
+                result.append(window)
+            }
+        }
+        return result
+    }
+
+    static func subtractWindows(from baseWindows: [TimeIntervalWindow], removing exclusions: [TimeIntervalWindow]) -> [TimeIntervalWindow] {
+        let sortedBase = mergedWindows(baseWindows)
+        let sortedExclusions = mergedWindows(exclusions)
+        guard !sortedExclusions.isEmpty else { return sortedBase }
+        var output: [TimeIntervalWindow] = []
+        for base in sortedBase {
+            var remaining = [base]
+            for excl in sortedExclusions {
+                remaining = remaining.flatMap { window -> [TimeIntervalWindow] in
+                    guard window.intersects(excl) else { return [window] }
+                    var pieces: [TimeIntervalWindow] = []
+                    if excl.start > window.start {
+                        pieces.append(TimeIntervalWindow(start: window.start, end: excl.start))
+                    }
+                    if excl.end < window.end {
+                        pieces.append(TimeIntervalWindow(start: excl.end, end: window.end))
+                    }
+                    return pieces
+                }
+            }
+            output.append(contentsOf: remaining)
+        }
+        return output
+    }
+
+    static func mergedPauseIntervals(for session: MatchedRunSession) -> [TimeIntervalWindow] {
+        var raw = session.healthKitWorkout?.pauseIntervals ?? []
+        if let tm = session.treadmillSession {
+            let shift = session.matchMetadata?.clockOffsetSeconds ?? 0
+            raw.append(contentsOf: tm.interruptionIntervals.map {
+                TimeIntervalWindow(start: $0.start.addingTimeInterval(shift), end: $0.end.addingTimeInterval(shift))
+            })
+        }
+        let origin = session.healthKitWorkout?.startDate ?? session.startDate
+        let limit = session.healthKitWorkout?.endDate ?? session.endDate
+        let clamped = raw.compactMap { window -> TimeIntervalWindow? in
+            let s = max(origin, window.start)
+            let e = min(limit, window.end)
+            return e > s ? TimeIntervalWindow(start: s, end: e) : nil
+        }
+        return mergedWindows(clamped)
+    }
+
+    static func stepCountSummary(
+        for session: MatchedRunSession,
+        analysis: WorkoutAnalysisSnapshot?
+    ) -> (totalSteps: Double, cadenceSPM: Double?)? {
+        guard session.activity.isFootActivity else { return nil }
+        if let bio = analysis?.biomechanics.value {
+            let cadence = (bio.cadenceStepsPerMinute.isFinite && bio.cadenceStepsPerMinute >= 20 && bio.cadenceStepsPerMinute <= 260)
+                ? bio.cadenceStepsPerMinute
+                : nil
+            return (bio.totalSteps, cadence)
+        }
+        guard let watch = session.healthKitWorkout else { return nil }
+        let steps = singleSourceSteps(for: watch)
+        guard !steps.isEmpty else { return nil }
+        let total = steps.reduce(0) { $0 + $1.value }
+        guard total.isFinite, total > 0 else { return nil }
+        let duration = session.activeDurationSeconds
+        guard duration > 0 else { return (total, nil) }
+        let rawCadence = total / duration * 60.0
+        let cadence = (rawCadence.isFinite && rawCadence >= 20 && rawCadence <= 260) ? rawCadence : nil
+        return (total, cadence)
+    }
+
+    static func watchSpeedSamples(
+        for session: MatchedRunSession,
+        origin: Date,
+        end: Double
+    ) -> (points: [(second: Double, speedMPS: Double)], gapThreshold: Double) {
+        guard let watch = session.healthKitWorkout else { return ([], 10) }
+        let pauses = mergedPauseIntervals(for: session)
+        let maxPlausibleSpeed: Double = {
+            switch session.activity {
+            case .running: 12.0
+            case .walking: 4.5
+            case .hiking: 5.0
+            case .cycling: 30.0
+            case .swimming: 4.0
+            case .other: 30.0
+            }
+        }()
+
+        func overlapsMostlyPause(_ sample: QuantityIntervalSample) -> Bool {
+            let win = TimeIntervalWindow(start: sample.start, end: sample.end)
+            return pauses.contains { $0.intersects(win) }
+        }
+
+        if session.isRun && !watch.watchRunningSpeedSamples.isEmpty {
+            let raw = watch.watchRunningSpeedSamples.compactMap { sample -> (second: Double, speedMPS: Double)? in
+                guard sample.value.isFinite, sample.value > 0.1, sample.value <= maxPlausibleSpeed,
+                      !overlapsMostlyPause(sample) else { return nil }
+                let mid = sample.start.addingTimeInterval(sample.duration / 2)
+                let sec = mid.timeIntervalSince(origin)
+                guard sec >= 0, sec <= end else { return nil }
+                return (sec, sample.value)
+            }.sorted { $0.second < $1.second }
+            if !raw.isEmpty {
+                return (raw, 15.0)
+            }
+        }
+
+        guard !watch.watchDistanceSamples.isEmpty else { return ([], 10) }
+        let bucketSize = max(5.0, min(20.0, (end / 120.0).rounded()))
+        var rawValid: [(start: Double, end: Double, meters: Double)] = []
+        var durations: [Double] = []
+        for sample in watch.watchDistanceSamples {
+            let dt = sample.duration
+            guard dt >= 1.0, sample.value.isFinite, sample.value >= 0, !overlapsMostlyPause(sample) else { continue }
+            let mps = sample.value / dt
+            guard mps > 0.1, mps <= maxPlausibleSpeed else { continue }
+            let s = max(0, sample.start.timeIntervalSince(origin))
+            let e = min(end, sample.end.timeIntervalSince(origin))
+            guard e > s else { continue }
+            rawValid.append((s, e, sample.value))
+            durations.append(dt)
+        }
+        guard !rawValid.isEmpty else { return ([], 10) }
+        let sortedDurations = durations.sorted()
+        let medianDuration = sortedDurations[sortedDurations.count / 2]
+
+        if medianDuration < bucketSize * 0.7 && rawValid.count > 40 {
+            let sorted = rawValid.sorted { $0.start < $1.start }
+            let pauseRanges = pauses.map { $0.start.timeIntervalSince(origin)...$0.end.timeIntervalSince(origin) }
+            var bucketed: [(second: Double, speedMPS: Double)] = []
+            var bucketStart = sorted[0].start
+            var bucketEnd = sorted[0].end
+            var bucketMeters = 0.0
+            var bucketDuration = 0.0
+
+            func flush() {
+                guard bucketDuration > 0, bucketMeters > 0 else { return }
+                let mps = bucketMeters / bucketDuration
+                if mps > 0.1, mps <= maxPlausibleSpeed {
+                    bucketed.append(((bucketStart + bucketEnd) / 2.0, mps))
+                }
+            }
+
+            for item in sorted {
+                let crossesPause = pauseRanges.contains { $0.lowerBound < item.start && $0.upperBound > bucketEnd }
+                let gap = item.start - bucketEnd
+                if (item.end - bucketStart > bucketSize) || crossesPause || gap >= 15.0 {
+                    flush()
+                    bucketStart = item.start
+                    bucketEnd = item.end
+                    bucketMeters = 0
+                    bucketDuration = 0
+                }
+                bucketEnd = max(bucketEnd, item.end)
+                bucketMeters += item.meters
+                bucketDuration += item.end - item.start
+            }
+            flush()
+            return (bucketed, max(20.0, bucketSize * 2.5))
+        }
+
+        let points = rawValid.map { item -> (second: Double, speedMPS: Double) in
+            ((item.start + item.end) / 2.0, item.meters / (item.end - item.start))
+        }.sorted { $0.second < $1.second }
+        return (points, max(20.0, medianDuration * 2.2))
+    }
+
+    static func watchCadenceSamples(
+        for session: MatchedRunSession,
+        origin: Date,
+        end: Double
+    ) -> (points: [(second: Double, spm: Double)], gapThreshold: Double) {
+        guard session.activity.isFootActivity, let watch = session.healthKitWorkout else { return ([], 30) }
+        let pauses = mergedPauseIntervals(for: session)
+        let steps = singleSourceSteps(for: watch)
+        var points: [(second: Double, spm: Double)] = []
+        var durations: [Double] = []
+        for sample in steps {
+            let dt = sample.duration
+            guard dt >= 3.0, sample.value.isFinite, sample.value > 0 else { continue }
+            let win = TimeIntervalWindow(start: sample.start, end: sample.end)
+            let activeDt = subtractWindows(from: [win], removing: pauses)
+                .reduce(0.0) { $0 + $1.duration }
+            guard activeDt >= 3.0 else { continue }
+            let spm = sample.value / activeDt * 60.0
+            guard spm.isFinite, spm >= 20, spm <= 260 else { continue }
+            let mid = sample.start.addingTimeInterval(dt / 2)
+            let sec = mid.timeIntervalSince(origin)
+            guard sec >= 0, sec <= end else { continue }
+            points.append((sec, spm))
+            durations.append(dt)
+        }
+        let sortedDurations = durations.sorted()
+        let medianDuration = sortedDurations.isEmpty ? 15.0 : sortedDurations[sortedDurations.count / 2]
+        return (points.sorted { $0.second < $1.second }, max(30.0, medianDuration * 2.2))
+    }
+
+    static func cumulativeDistanceSeries(
+        for session: MatchedRunSession,
+        trace: [SynchronizedTracePoint],
+        origin: Date,
+        end: Double
+    ) -> [(second: Double, meters: Double)] {
+        if let tm = session.treadmillSession {
+            let shift = session.matchMetadata?.clockOffsetSeconds ?? 0
+            let points = tm.samples.compactMap { sample -> (second: Double, meters: Double)? in
+                guard let dist = sample.cumulativeDistanceMeters, dist.isFinite, dist >= 0 else { return nil }
+                let sec = sample.timestamp.addingTimeInterval(shift).timeIntervalSince(origin)
+                guard sec >= 0, sec <= end else { return nil }
+                return (sec, dist)
+            }.sorted { $0.second < $1.second }
+            if points.count >= 2 { return points }
+        }
+        if let watch = session.healthKitWorkout, !watch.watchDistanceSamples.isEmpty {
+            let sorted = watch.watchDistanceSamples
+                .filter { $0.value.isFinite && $0.value > 0 && $0.duration > 0 }
+                .sorted { $0.end < $1.end }
+            var total = 0.0
+            var points: [(second: Double, meters: Double)] = [(0, 0)]
+            for sample in sorted {
+                let sec = sample.end.timeIntervalSince(origin)
+                guard sec >= 0, sec <= end else { continue }
+                total += sample.value
+                points.append((sec, total))
+            }
+            if points.count >= 3 { return points }
+        }
+        var total = 0.0
+        var prevSec: Double?
+        var points: [(second: Double, meters: Double)] = []
+        for point in trace {
+            if let prev = prevSec, !point.isGap, let speed = point.speedMetersPerSecond, speed.isFinite, speed > 0 {
+                let dt = max(0, min(5.0, point.elapsedSeconds - prev))
+                total += speed * dt
+                points.append((point.elapsedSeconds, total))
+            }
+            prevSec = point.elapsedSeconds
+        }
+        return total > 0 && points.count >= 2 ? points : []
+    }
+
+    static func hasPlottableChartData(session: MatchedRunSession, analysis: WorkoutAnalysisSnapshot) -> Bool {
+        if analysis.synchronizedTrace.contains(where: {
+            !$0.isGap && ($0.heartRateBPM != nil || $0.speedMetersPerSecond != nil || $0.inclinePercent != nil)
+        }) {
+            return true
+        }
+        guard let watch = session.healthKitWorkout else { return false }
+        if watch.heartRateSamples.contains(where: { $0.bpm.isFinite && $0.bpm > 0 }) {
+            return true
+        }
+        let origin = watch.startDate
+        let end = max(1, watch.endDate.timeIntervalSince(origin))
+        if !watchSpeedSamples(for: session, origin: origin, end: end).points.isEmpty {
+            return true
+        }
+        if session.activity.isFootActivity && !watchCadenceSamples(for: session, origin: origin, end: end).points.isEmpty {
+            return true
+        }
+        return false
+    }
+
+    static func interpolateDistance(
+        at second: Double,
+        in series: [(second: Double, meters: Double)]
+    ) -> Double? {
+        guard series.count >= 2 else { return nil }
+        var low = 0
+        var high = series.count - 1
+        while low < high {
+            let mid = (low + high) / 2
+            if series[mid].second < second {
+                low = mid + 1
+            } else {
+                high = mid
+            }
+        }
+        if low == 0 { return series[0].meters }
+        let prev = series[low - 1]
+        let curr = series[low]
+        let dt = curr.second - prev.second
+        if dt <= 0 { return curr.meters }
+        let fraction = min(1, max(0, (second - prev.second) / dt))
+        return prev.meters + (curr.meters - prev.meters) * fraction
+    }
+}
+
 private struct TelemetryTrack {
     struct Sample: Identifiable {
         let id: Int
@@ -129,6 +509,104 @@ private struct TelemetryTrack {
         }
     }
 
+    init(
+        timedValues: [(second: Double, value: Double)],
+        pauseBands: [ClosedRange<Double>] = [],
+        smooth: Bool = false,
+        minimumGapSeconds: Double = 20
+    ) {
+        let valid = timedValues.filter { $0.second.isFinite && $0.value.isFinite }.sorted { $0.second < $1.second }
+        guard !valid.isEmpty else {
+            samples = []
+            range = nil
+            return
+        }
+
+        var segments = Array(repeating: 0, count: valid.count)
+        let rawValues = valid.map(\.value)
+        var segmentIndices: [[Int]] = []
+        var currentIndices: [Int] = []
+        var edges = Set<Int>()
+        var segment = 0
+        var previous: Int?
+        var low = Double.infinity
+        var high = -Double.infinity
+
+        for (index, item) in valid.enumerated() {
+            if let prev = previous {
+                let prevSec = valid[prev].second
+                let dt = item.second - prevSec
+                let crossedPause = pauseBands.contains { $0.lowerBound < item.second && $0.upperBound > prevSec }
+                if crossedPause || dt >= minimumGapSeconds {
+                    edges.insert(prev)
+                    if !currentIndices.isEmpty {
+                        segmentIndices.append(currentIndices)
+                        currentIndices = []
+                    }
+                    segment += 1
+                    edges.insert(index)
+                }
+            } else {
+                segment += 1
+                edges.insert(index)
+            }
+            segments[index] = segment
+            currentIndices.append(index)
+            previous = index
+            if item.value < low { low = item.value }
+            if item.value > high { high = item.value }
+        }
+        if let previous { edges.insert(previous) }
+        if !currentIndices.isEmpty { segmentIndices.append(currentIndices) }
+        range = low <= high ? low...high : nil
+
+        var displayValues = rawValues
+        var segmentCounts: [Int: Int] = [:]
+        var minimum: Int?
+        var maximum: Int?
+        var displayLow = Double.infinity
+        var displayHigh = -Double.infinity
+
+        for indices in segmentIndices {
+            let count = indices.count
+            if let first = indices.first { segmentCounts[segments[first]] = count }
+            if smooth && count >= 3 {
+                for pos in 1..<(count - 1) {
+                    let p = rawValues[indices[pos - 1]]
+                    let c = rawValues[indices[pos]]
+                    let n = rawValues[indices[pos + 1]]
+                    displayValues[indices[pos]] = (p + c + n) / 3.0
+                }
+            }
+            for idx in indices {
+                let y = displayValues[idx]
+                if y < displayLow { displayLow = y; minimum = idx }
+                if y > displayHigh { displayHigh = y; maximum = idx }
+            }
+        }
+
+        let limit = 360
+        if edges.count < limit, let minimum { edges.insert(minimum) }
+        if edges.count < limit, let maximum { edges.insert(maximum) }
+        let extra = max(0, limit - edges.count)
+        let pool = valid.indices.filter { segments[$0] != 0 && !edges.contains($0) }
+        func evenlySpaced(_ indices: [Int], count: Int) -> [Int] {
+            if indices.count <= count { return indices }
+            return (0..<count).map { indices[$0 * (indices.count - 1) / max(1, count - 1)] }
+        }
+        let chosen = evenlySpaced(edges.sorted(), count: limit) + evenlySpaced(pool, count: extra)
+        samples = chosen.sorted().map { index in
+            let seg = segments[index]
+            return Sample(
+                id: index,
+                second: valid[index].second,
+                value: displayValues[index],
+                segment: seg,
+                isSingleton: segmentCounts[seg] == 1
+            )
+        }
+    }
+
     func nearestValue(to targetSecond: Double, maxDistance: Double = 3.0) -> Double? {
         guard !samples.isEmpty else { return nil }
         var low = 0
@@ -157,55 +635,166 @@ struct SynchronizedChartsView: View {
     let trace: [SynchronizedTracePoint]
     let intervals: [DetectedInterval]
     let units: UnitPreference
+    let session: MatchedRunSession?
 
     private let heart: TelemetryTrack
     private let speed: TelemetryTrack
+    private let speedMPSFallback: TelemetryTrack
+    private let speedFromWatchFallback: Bool
+    private let speedGapThreshold: Double
+    private let cadence: TelemetryTrack
+    private let cadenceGapThreshold: Double
     private let grade: TelemetryTrack
     private let heartDomain: ClosedRange<Double>
     private let speedDomain: ClosedRange<Double>
+    private let cadenceDomain: ClosedRange<Double>
     private let gradeDomain: ClosedRange<Double>
+    private let pauseBands: [ClosedRange<Double>]
+    private let totalPausedSeconds: Double
     private let gaps: [ClosedRange<Double>]
+    private let cumulativeDistance: [(second: Double, meters: Double)]
     private let end: Double
+    private let activity: WorkoutActivity
+    private let speedDisplayMode: WorkoutTelemetryFormatting.SpeedDisplayMode
+    private let showIntervalBands: Bool
 
     private let averageHR: Double?
     private let averageSpeedMPS: Double?
+    private let averageCadenceSPM: Double?
     private let averageIncline: Double?
 
     @State private var scrubbedSecond: Double?
     @State private var isPinnedByTap = false
     @Environment(\.dynamicTypeSize) private var typeSize
 
-    init(trace: [SynchronizedTracePoint], intervals: [DetectedInterval], units: UnitPreference) {
+    init(
+        trace: [SynchronizedTracePoint],
+        intervals: [DetectedInterval],
+        units: UnitPreference,
+        session: MatchedRunSession? = nil
+    ) {
         self.trace = trace
         self.intervals = intervals
         self.units = units
-        let heartTrack = TelemetryTrack(trace, smooth: true) { $0.heartRateBPM }
-        let speedTrack = TelemetryTrack(trace, smooth: true) { point in
+        self.session = session
+
+        let resolvedActivity = session?.activity ?? .running
+        self.activity = resolvedActivity
+        self.speedDisplayMode = WorkoutTelemetryFormatting.speedDisplayMode(for: resolvedActivity)
+        self.showIntervalBands = session?.isIndoorRun ?? !intervals.isEmpty
+
+        let origin = session?.healthKitWorkout?.startDate ?? session?.startDate ?? trace.first?.timestamp ?? Date()
+        let maximum = max(
+            1,
+            session.map { ($0.healthKitWorkout?.endDate ?? $0.endDate).timeIntervalSince(origin) } ?? trace.last?.elapsedSeconds ?? 1
+        )
+        end = maximum
+
+        let resolvedPauseWindows: [TimeIntervalWindow] = session.map(WorkoutTelemetryFormatting.mergedPauseIntervals(for:)) ?? []
+        let computedPauseBands = resolvedPauseWindows.compactMap { win -> ClosedRange<Double>? in
+            let s = max(0, win.start.timeIntervalSince(origin))
+            let e = min(maximum, win.end.timeIntervalSince(origin))
+            return e - s >= 3 ? s...e : nil
+        }
+        pauseBands = computedPauseBands
+        totalPausedSeconds = resolvedPauseWindows.reduce(0.0) { $0 + $1.duration }
+
+        let traceHeartTrack = TelemetryTrack(trace, smooth: true) { $0.heartRateBPM }
+        let heartTrack: TelemetryTrack
+        if traceHeartTrack.range != nil {
+            heartTrack = traceHeartTrack
+        } else if let watch = session?.healthKitWorkout, !watch.heartRateSamples.isEmpty {
+            let hrValues = watch.heartRateSamples.compactMap { sample -> (second: Double, value: Double)? in
+                guard sample.bpm.isFinite, sample.bpm > 0 else { return nil }
+                let sec = sample.timestamp.timeIntervalSince(origin)
+                guard sec >= 0, sec <= maximum else { return nil }
+                return (sec, sample.bpm)
+            }
+            heartTrack = TelemetryTrack(timedValues: hrValues, pauseBands: computedPauseBands, smooth: true, minimumGapSeconds: 20)
+        } else {
+            heartTrack = traceHeartTrack
+        }
+
+        let traceSpeedTrack = TelemetryTrack(trace, smooth: true) { point in
             point.speedMetersPerSecond.map { RunLabFormatting.speedValue(metersPerSecond: $0, units: units) }
         }
+        if traceSpeedTrack.range != nil {
+            speed = traceSpeedTrack
+            speedMPSFallback = TelemetryTrack(trace, smooth: false) { $0.speedMetersPerSecond }
+            speedFromWatchFallback = false
+            speedGapThreshold = 10
+        } else if let session {
+            let watchSpeed = WorkoutTelemetryFormatting.watchSpeedSamples(for: session, origin: origin, end: maximum)
+            speed = TelemetryTrack(
+                timedValues: watchSpeed.points.map { ($0.second, RunLabFormatting.speedValue(metersPerSecond: $0.speedMPS, units: units)) },
+                pauseBands: computedPauseBands,
+                smooth: true,
+                minimumGapSeconds: watchSpeed.gapThreshold
+            )
+            speedMPSFallback = TelemetryTrack(
+                timedValues: watchSpeed.points.map { ($0.second, $0.speedMPS) },
+                pauseBands: computedPauseBands,
+                smooth: false,
+                minimumGapSeconds: watchSpeed.gapThreshold
+            )
+            speedFromWatchFallback = true
+            speedGapThreshold = watchSpeed.gapThreshold
+        } else {
+            speed = traceSpeedTrack
+            speedMPSFallback = TelemetryTrack(timedValues: [])
+            speedFromWatchFallback = false
+            speedGapThreshold = 10
+        }
+
         let gradeTrack = TelemetryTrack(trace, smooth: false) { $0.inclinePercent }
         heart = heartTrack
-        speed = speedTrack
         grade = gradeTrack
+
+        let shouldShowCadence: Bool = {
+            guard let session else { return false }
+            guard session.activity.isFootActivity else { return false }
+            return !session.isIndoorRun || gradeTrack.range == nil
+        }()
+        if shouldShowCadence, let session {
+            let watchCadence = WorkoutTelemetryFormatting.watchCadenceSamples(for: session, origin: origin, end: maximum)
+            cadence = TelemetryTrack(
+                timedValues: watchCadence.points.map { ($0.second, $0.spm) },
+                pauseBands: computedPauseBands,
+                smooth: watchCadence.points.count >= 12,
+                minimumGapSeconds: watchCadence.gapThreshold
+            )
+            cadenceGapThreshold = watchCadence.gapThreshold
+        } else {
+            cadence = TelemetryTrack(timedValues: [])
+            cadenceGapThreshold = 30
+        }
+
         heartDomain = Self.paddedDomain(
             values: heartTrack.samples.map(\.value),
             minimumSpan: 20,
             floorAtZero: false
         )
         speedDomain = Self.paddedDomain(
-            values: speedTrack.samples.map(\.value),
+            values: speed.samples.map(\.value),
             minimumSpan: units == .imperial ? 1.0 : 1.5,
             floorAtZero: false,
             topHeadroomRatio: 0.15,
             minimumTopHeadroom: 0.4
+        )
+        cadenceDomain = Self.paddedDomain(
+            values: cadence.samples.map(\.value),
+            minimumSpan: 20,
+            floorAtZero: false
         )
         gradeDomain = Self.paddedDomain(
             values: gradeTrack.samples.map(\.value),
             minimumSpan: 2.0,
             floorAtZero: true
         )
-        let maximum = max(1, trace.last?.elapsedSeconds ?? 0)
-        end = maximum
+
+        cumulativeDistance = session.map {
+            WorkoutTelemetryFormatting.cumulativeDistanceSeries(for: $0, trace: trace, origin: origin, end: maximum)
+        } ?? []
 
         var bands: [ClosedRange<Double>] = []
         var start: Double?
@@ -214,29 +803,53 @@ struct SynchronizedChartsView: View {
         var incSum = 0.0, incCount = 0
 
         for point in trace {
-            if point.isGap {
-                if start == nil { start = max(0, point.elapsedSeconds - 0.5) }
+            if point.isGap && point.qualityFlag != .paused {
+                let insidePause = computedPauseBands.contains { $0.contains(point.elapsedSeconds) }
+                if !insidePause && start == nil { start = max(0, point.elapsedSeconds - 0.5) }
             } else {
                 if let left = start {
                     bands.append(left...(point.elapsedSeconds - 0.5))
                     start = nil
                 }
-                if let hr = point.heartRateBPM, hr.isFinite {
-                    hrSum += hr; hrCount += 1
-                }
-                if let spd = point.speedMetersPerSecond, spd.isFinite, spd > 0.1 {
-                    spdSum += spd; spdCount += 1
-                }
-                if let inc = point.inclinePercent, inc.isFinite {
-                    incSum += inc; incCount += 1
+                if !point.isGap {
+                    if let hr = point.heartRateBPM, hr.isFinite {
+                        hrSum += hr; hrCount += 1
+                    }
+                    if let spd = point.speedMetersPerSecond, spd.isFinite, spd > 0.1 {
+                        spdSum += spd; spdCount += 1
+                    }
+                    if let inc = point.inclinePercent, inc.isFinite {
+                        incSum += inc; incCount += 1
+                    }
                 }
             }
         }
         if let start { bands.append(start...maximum) }
-        gaps = bands.filter { $0.upperBound - $0.lowerBound >= 10 }
+        gaps = bands.filter { band in
+            guard band.upperBound - band.lowerBound >= 10 else { return false }
+            let fullyPaused = computedPauseBands.contains { $0.lowerBound <= band.lowerBound + 1 && $0.upperBound >= band.upperBound - 1 }
+            return !fullyPaused
+        }
 
-        averageHR = hrCount > 0 ? hrSum / Double(hrCount) : nil
-        averageSpeedMPS = spdCount > 0 ? spdSum / Double(spdCount) : nil
+        if hrCount > 0 {
+            averageHR = hrSum / Double(hrCount)
+        } else if !heartTrack.samples.isEmpty {
+            averageHR = heartTrack.samples.reduce(0) { $0 + $1.value } / Double(heartTrack.samples.count)
+        } else {
+            averageHR = nil
+        }
+        if spdCount > 0 {
+            averageSpeedMPS = spdSum / Double(spdCount)
+        } else if speedFromWatchFallback && !speedMPSFallback.samples.isEmpty {
+            averageSpeedMPS = speedMPSFallback.samples.reduce(0) { $0 + $1.value } / Double(speedMPSFallback.samples.count)
+        } else if let session, let dist = session.primaryDistanceMeters?.value, dist > 0, session.activeDurationSeconds > 0 {
+            averageSpeedMPS = dist / session.activeDurationSeconds
+        } else {
+            averageSpeedMPS = nil
+        }
+        averageCadenceSPM = cadence.samples.isEmpty
+            ? nil
+            : cadence.samples.reduce(0) { $0 + $1.value } / Double(cadence.samples.count)
         averageIncline = incCount > 0 ? incSum / Double(incCount) : nil
     }
 
@@ -326,14 +939,31 @@ struct SynchronizedChartsView: View {
         return lower...upper
     }
 
+    private func isPaused(at second: Double, point: SynchronizedTracePoint?) -> Bool {
+        if point?.qualityFlag == .paused { return true }
+        return pauseBands.contains { $0.contains(second) }
+    }
+
+    private func isSignalGap(at second: Double) -> Bool {
+        if pauseBands.contains(where: { $0.contains(second) }) { return false }
+        return gaps.contains { $0.contains(second) }
+    }
+
+    private func speedMPS(at second: Double, point: SynchronizedTracePoint?) -> Double? {
+        if isPaused(at: second, point: point) || isSignalGap(at: second) { return nil }
+        if !speedFromWatchFallback { return point?.speedMetersPerSecond }
+        return speedMPSFallback.nearestValue(to: second, maxDistance: speedGapThreshold)
+    }
+
     private var visibleTrackCount: Int {
         (heart.range != nil ? 1 : 0)
             + (speed.range != nil ? 1 : 0)
+            + (cadence.range != nil ? 1 : 0)
             + (grade.range != nil ? 1 : 0)
     }
 
     private func adjustScrub(_ direction: AccessibilityAdjustmentDirection) {
-        let base = selected?.elapsedSeconds ?? 0
+        let base = scrubbedSecond ?? selected?.elapsedSeconds ?? 0
         let magnitude = max(5.0, (end / 30.0).rounded())
         let step = direction == .increment ? magnitude : -magnitude
         isPinnedByTap = true
@@ -343,6 +973,7 @@ struct SynchronizedChartsView: View {
     var body: some View {
         let bottomTrackID: String? = {
             if grade.range != nil { return "grade" }
+            if cadence.range != nil { return "cadence" }
             if speed.range != nil { return "speed" }
             if heart.range != nil { return "heart" }
             return nil
@@ -367,12 +998,12 @@ struct SynchronizedChartsView: View {
                     yDomain: heartDomain,
                     yAxisTickCount: 3,
                     interpolation: .catmullRom,
-                    work: true,
+                    work: showIntervalBands,
                     showTimeAxis: bottomTrackID == "heart",
                     inlineScrubReadout: isSingleTrack && isScrubbing,
-                    selectedValue: { point in
-                        guard point.qualityFlag != .paused, !gaps.contains(where: { $0.contains(point.elapsedSeconds) }) else { return nil }
-                        return heart.nearestValue(to: point.elapsedSeconds, maxDistance: 15) ?? point.heartRateBPM
+                    selectedValue: { sec, point in
+                        guard !isPaused(at: sec, point: point), !isSignalGap(at: sec) else { return nil }
+                        return heart.nearestValue(to: sec, maxDistance: 15) ?? point?.heartRateBPM
                     }
                 )
             }
@@ -387,13 +1018,37 @@ struct SynchronizedChartsView: View {
                     yDomain: speedDomain,
                     yAxisTickCount: 4,
                     interpolation: .monotone,
-                    work: true,
+                    work: showIntervalBands,
                     showTimeAxis: bottomTrackID == "speed",
                     inlineScrubReadout: isSingleTrack && isScrubbing,
-                    selectedValue: { point in
-                        guard !point.isGap, let mps = point.speedMetersPerSecond else { return nil }
+                    selectedValue: { sec, point in
+                        guard !isPaused(at: sec, point: point), !isSignalGap(at: sec) else { return nil }
+                        if speedFromWatchFallback {
+                            return speed.nearestValue(to: sec, maxDistance: speedGapThreshold)
+                        }
+                        guard let point, !point.isGap, let mps = point.speedMetersPerSecond else { return nil }
                         let raw = RunLabFormatting.speedValue(metersPerSecond: mps, units: units)
-                        return speed.nearestValue(to: point.elapsedSeconds) ?? raw
+                        return speed.nearestValue(to: sec) ?? raw
+                    }
+                )
+            }
+            if cadence.range != nil {
+                track(
+                    cadence,
+                    "Cadence",
+                    RunLabTheme.positiveDelta,
+                    unit: "spm",
+                    rangeFractionDigits: 0...0,
+                    height: 92,
+                    yDomain: cadenceDomain,
+                    yAxisTickCount: 3,
+                    interpolation: .monotone,
+                    work: false,
+                    showTimeAxis: bottomTrackID == "cadence",
+                    inlineScrubReadout: isSingleTrack && isScrubbing,
+                    selectedValue: { sec, point in
+                        guard !isPaused(at: sec, point: point), !isSignalGap(at: sec) else { return nil }
+                        return cadence.nearestValue(to: sec, maxDistance: cadenceGapThreshold)
                     }
                 )
             }
@@ -410,11 +1065,15 @@ struct SynchronizedChartsView: View {
                     interpolation: .stepEnd,
                     showTimeAxis: bottomTrackID == "grade",
                     inlineScrubReadout: isSingleTrack && isScrubbing,
-                    selectedValue: { point in
-                        guard !point.isGap else { return nil }
+                    selectedValue: { _, point in
+                        guard let point, !point.isGap else { return nil }
                         return point.inclinePercent
                     }
                 )
+            }
+
+            if !pauseBands.isEmpty || !gaps.isEmpty {
+                chartLegendFooter
             }
         }
         .monospacedDigit()
@@ -425,42 +1084,88 @@ struct SynchronizedChartsView: View {
         }
     }
 
+    private var chartLegendFooter: some View {
+        HStack(spacing: RunLabSpacing.md) {
+            if !pauseBands.isEmpty {
+                HStack(spacing: 4) {
+                    RoundedRectangle(cornerRadius: 2, style: .continuous)
+                        .fill(Color.secondary.opacity(0.28))
+                        .frame(width: 10, height: 10)
+                        .accessibilityHidden(true)
+                    Image(systemName: "pause.fill")
+                        .font(.caption2)
+                        .accessibilityHidden(true)
+                    Text(totalPausedSeconds >= 5
+                         ? "Paused (\(RunLabFormatting.formatDuration(seconds: totalPausedSeconds)))"
+                         : "Paused")
+                }
+            }
+            if !gaps.isEmpty {
+                HStack(spacing: 4) {
+                    RoundedRectangle(cornerRadius: 2, style: .continuous)
+                        .fill(RunLabTheme.critical.opacity(0.28))
+                        .frame(width: 10, height: 10)
+                        .accessibilityHidden(true)
+                    Image(systemName: "waveform.path.ecg")
+                        .font(.caption2)
+                        .accessibilityHidden(true)
+                    Text("Signal gap")
+                }
+            }
+            Spacer(minLength: 0)
+        }
+        .font(.caption2.weight(.medium))
+        .foregroundStyle(.secondary)
+        .padding(.top, 2)
+    }
+
     private var readoutHeader: some View {
         let isScrubbing = scrubbedSecond != nil
+        let activeSecond = scrubbedSecond ?? selected?.elapsedSeconds ?? 0
         let point = isScrubbing ? selected : nil
+        let paused = isScrubbing && isPaused(at: activeSecond, point: point)
+        let gap = isScrubbing && isSignalGap(at: activeSecond)
 
         let hrValue: Double? = {
             guard isScrubbing else { return averageHR }
-            guard let point else { return nil }
-            guard point.qualityFlag != .paused, !gaps.contains(where: { $0.contains(point.elapsedSeconds) }) else { return nil }
-            return heart.nearestValue(to: point.elapsedSeconds, maxDistance: 15) ?? point.heartRateBPM
+            guard !paused, !gap else { return nil }
+            return heart.nearestValue(to: activeSecond, maxDistance: 15) ?? point?.heartRateBPM
         }()
-        let speedValueMPS = isScrubbing ? point?.speedMetersPerSecond : averageSpeedMPS
+        let speedValueMPS = isScrubbing ? speedMPS(at: activeSecond, point: point) : averageSpeedMPS
+        let cadenceValue: Double? = {
+            guard isScrubbing else { return averageCadenceSPM }
+            guard !paused, !gap else { return nil }
+            return cadence.nearestValue(to: activeSecond, maxDistance: cadenceGapThreshold)
+        }()
         let inclineValue = isScrubbing ? point?.inclinePercent : averageIncline
+        let scrubbedDistance = isScrubbing
+            ? WorkoutTelemetryFormatting.interpolateDistance(at: activeSecond, in: cumulativeDistance)
+            : nil
 
         return VStack(alignment: .leading, spacing: RunLabSpacing.xs) {
             ZStack(alignment: .leading) {
                 Text("Average")
                     .font(.caption.weight(.medium))
                     .foregroundStyle(.secondary)
-                    .opacity(point == nil ? 1 : 0)
-                    .accessibilityHidden(point != nil)
+                    .opacity(isScrubbing ? 0 : 1)
+                    .accessibilityHidden(isScrubbing)
 
-                if let point {
+                if isScrubbing {
                     HStack(alignment: .center, spacing: RunLabSpacing.sm) {
-                        let isRealGap = point.qualityFlag == .paused || gaps.contains { $0.contains(point.elapsedSeconds) }
-                        Text(RunLabFormatting.formatDuration(seconds: point.elapsedSeconds))
+                        Text(RunLabFormatting.formatDuration(seconds: activeSecond))
                             .font(.subheadline.weight(.bold))
                             .fontDesign(.rounded)
                             .foregroundStyle(.primary)
-                            .accessibilityLabel("Elapsed \(Duration.seconds(point.elapsedSeconds).formatted(.units()))")
-                        if isRealGap {
-                            Text(point.qualityFlag == .paused ? "Paused" : "No signal")
-                                .font(.caption2.weight(.semibold))
-                                .foregroundStyle(RunLabTheme.warning)
-                                .padding(.horizontal, 6)
-                                .padding(.vertical, 2)
-                                .background(RunLabTheme.warning.opacity(0.14), in: Capsule())
+                            .accessibilityLabel("Elapsed \(Duration.seconds(activeSecond).formatted(.units()))")
+                        if let scrubbedDistance, scrubbedDistance > 0 {
+                            Text(WorkoutTelemetryFormatting.formatDistance(meters: scrubbedDistance, activity: activity, units: units))
+                                .font(.caption.weight(.semibold))
+                                .fontDesign(.rounded)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                        }
+                        if paused || gap {
+                            statusPill(isPaused: paused)
                         }
                         Spacer(minLength: 0)
                         if isPinnedByTap {
@@ -483,16 +1188,23 @@ struct SynchronizedChartsView: View {
             }
             .frame(maxWidth: .infinity, minHeight: 24, maxHeight: typeSize.isAccessibilitySize ? nil : 24, alignment: .leading)
 
+            let columnCount = max(1, typeSize.isAccessibilitySize ? min(2, visibleTrackCount) : min(4, visibleTrackCount))
             let columns = Array(
                 repeating: GridItem(.flexible(), spacing: RunLabSpacing.sm, alignment: .leading),
-                count: max(1, typeSize.isAccessibilitySize ? min(2, visibleTrackCount) : visibleTrackCount)
+                count: columnCount
             )
             LazyVGrid(columns: columns, alignment: .leading, spacing: RunLabSpacing.xs) {
                 if speed.range != nil {
-                    paceReading(isScrubbing ? "Pace" : "Avg Pace", speedValueMPS, RunLabTheme.speed)
+                    let label = speedDisplayMode == .speed
+                        ? (isScrubbing ? "Speed" : "Avg Speed")
+                        : (isScrubbing ? "Pace" : "Avg Pace")
+                    paceReading(label, speedValueMPS, RunLabTheme.speed)
                 }
                 if heart.range != nil {
                     numericReading(isScrubbing ? "HR" : "Avg HR", hrValue, "bpm", RunLabTheme.heartRate, "Heart rate", decimals: 0)
+                }
+                if cadence.range != nil {
+                    numericReading(isScrubbing ? "Cadence" : "Avg Cad", cadenceValue, "spm", RunLabTheme.positiveDelta, "Cadence", decimals: 0)
                 }
                 if grade.range != nil {
                     numericReading("Grade", inclineValue, "%", RunLabTheme.incline, "Grade", decimals: 1)
@@ -501,6 +1213,21 @@ struct SynchronizedChartsView: View {
             .accessibilityElement(children: .combine)
             .accessibilityAdjustableAction(adjustScrub)
         }
+    }
+
+    private func statusPill(isPaused: Bool) -> some View {
+        let tint: Color = isPaused ? .secondary : RunLabTheme.critical
+        return HStack(spacing: 3) {
+            Image(systemName: isPaused ? "pause.fill" : "waveform.path.ecg")
+                .font(.caption2)
+                .accessibilityHidden(true)
+            Text(isPaused ? "Paused" : "No signal")
+                .font(.caption2.weight(.semibold))
+        }
+        .foregroundStyle(tint)
+        .padding(.horizontal, 6)
+        .padding(.vertical, 2)
+        .background(tint.opacity(0.14), in: Capsule())
     }
 
     private func numericReading(
@@ -540,20 +1267,16 @@ struct SynchronizedChartsView: View {
     }
 
     private func paceReading(_ name: String, _ metersPerSecond: Double?, _ color: Color) -> some View {
-        let formatted: (number: String, unit: String)? = {
-            guard let mps = metersPerSecond, mps > 0.1, mps.isFinite else { return nil }
-            let unitMeters = units == .imperial ? RunLabFormatting.metersPerMile : 1000.0
-            let secondsPerUnit = unitMeters / mps
-            guard secondsPerUnit.isFinite, secondsPerUnit > 0, secondsPerUnit < 3600 else { return nil }
-            let rounded = Int(secondsPerUnit.rounded())
-            return (String(format: "%d:%02d", rounded / 60, rounded % 60), units.paceUnitShort)
-        }()
+        let formatted = metersPerSecond.flatMap {
+            WorkoutTelemetryFormatting.formatPaceComponents(metersPerSecond: $0, mode: speedDisplayMode, units: units)
+        }
+        let spokenTitle = speedDisplayMode == .speed ? "Speed" : "Pace"
 
         return VStack(alignment: .leading, spacing: 1) {
             Text(name)
                 .font(.caption2.weight(.medium))
                 .foregroundStyle(.secondary)
-            HStack(alignment: .firstTextBaseline, spacing: 0) {
+            HStack(alignment: .firstTextBaseline, spacing: speedDisplayMode == .speed ? 2 : 0) {
                 Text(formatted?.number ?? "—")
                     .font(.callout.weight(.bold))
                     .fontDesign(.rounded)
@@ -568,7 +1291,7 @@ struct SynchronizedChartsView: View {
                 }
             }
         }
-        .accessibilityLabel("Pace, \(formatted.map { "\($0.number) \($0.unit)" } ?? "unavailable")")
+        .accessibilityLabel("\(spokenTitle), \(formatted.map { "\($0.number) \($0.unit)" } ?? "unavailable")")
     }
 
     private func track(
@@ -584,12 +1307,14 @@ struct SynchronizedChartsView: View {
         work: Bool = false,
         showTimeAxis: Bool = false,
         inlineScrubReadout: Bool = false,
-        selectedValue: @escaping (SynchronizedTracePoint) -> Double?
+        selectedValue: @escaping (Double, SynchronizedTracePoint?) -> Double?
     ) -> some View {
         let unitSuffix = unit == "%" ? "%" : " \(unit)"
+        let activeSecond = scrubbedSecond ?? selected?.elapsedSeconds ?? 0
         let scrubPoint = inlineScrubReadout ? selected : nil
-        let isRealGap = scrubPoint.map { point in point.qualityFlag == .paused || gaps.contains { $0.contains(point.elapsedSeconds) } } ?? false
-        let scrubVal = scrubPoint.flatMap(selectedValue)
+        let paused = inlineScrubReadout && isPaused(at: activeSecond, point: scrubPoint)
+        let gap = inlineScrubReadout && isSignalGap(at: activeSecond)
+        let scrubVal = inlineScrubReadout ? selectedValue(activeSecond, scrubPoint) : nil
 
         return VStack(alignment: .leading, spacing: RunLabSpacing.xs) {
             ZStack(alignment: .leading) {
@@ -613,24 +1338,19 @@ struct SynchronizedChartsView: View {
                 .opacity(inlineScrubReadout ? 0 : 1)
                 .accessibilityHidden(inlineScrubReadout)
 
-                if let point = scrubPoint {
+                if inlineScrubReadout {
                     HStack(alignment: .center, spacing: 8) {
                         Circle()
                             .fill(color)
                             .frame(width: 8, height: 8)
                             .accessibilityHidden(true)
-                        Text(RunLabFormatting.formatDuration(seconds: point.elapsedSeconds))
+                        Text(RunLabFormatting.formatDuration(seconds: activeSecond))
                             .font(.subheadline.weight(.bold))
                             .fontDesign(.rounded)
                             .foregroundStyle(.primary)
                             .lineLimit(1)
-                        if isRealGap {
-                            Text(point.qualityFlag == .paused ? "Paused" : "No signal")
-                                .font(.caption2.weight(.semibold))
-                                .foregroundStyle(RunLabTheme.warning)
-                                .padding(.horizontal, 6)
-                                .padding(.vertical, 2)
-                                .background(RunLabTheme.warning.opacity(0.14), in: Capsule())
+                        if paused || gap {
+                            statusPill(isPaused: paused)
                         } else if let scrubVal {
                             let formatted = scrubVal.formatted(.number.precision(.fractionLength(rangeFractionDigits)))
                             Text("\(formatted)\(unitSuffix)")
@@ -693,7 +1413,7 @@ struct SynchronizedChartsView: View {
         interpolation: InterpolationMethod,
         work: Bool,
         showTimeAxis: Bool,
-        selectedValue: @escaping (SynchronizedTracePoint) -> Double?
+        selectedValue: @escaping (Double, SynchronizedTracePoint?) -> Double?
     ) -> some View {
         let unitSuffix = unit == "%" ? "%" : " \(unit)"
         let summaryLabel: String = {
@@ -705,8 +1425,10 @@ struct SynchronizedChartsView: View {
             return "\(title) chart."
         }()
         let axisFractionDigits: ClosedRange<Int> = rangeFractionDigits == 0...0 ? 0...0 : 0...1
-        let scrubPoint = scrubbedSecond != nil ? selected : nil
-        let scrubY = scrubPoint.flatMap(selectedValue)
+        let isScrubbing = scrubbedSecond != nil
+        let activeSecond = scrubbedSecond ?? selected?.elapsedSeconds ?? 0
+        let scrubPoint = isScrubbing ? selected : nil
+        let scrubY = isScrubbing ? selectedValue(activeSecond, scrubPoint) : nil
 
         return Chart {
             if work {
@@ -718,12 +1440,19 @@ struct SynchronizedChartsView: View {
                     .foregroundStyle(RunLabTheme.speed.opacity(0.08))
                 }
             }
+            ForEach(pauseBands.indices, id: \.self) { i in
+                RectangleMark(
+                    xStart: .value("Pause start", pauseBands[i].lowerBound),
+                    xEnd: .value("Pause end", pauseBands[i].upperBound)
+                )
+                .foregroundStyle(Color.secondary.opacity(0.14))
+            }
             ForEach(gaps.indices, id: \.self) { i in
                 RectangleMark(
                     xStart: .value("Gap start", gaps[i].lowerBound),
                     xEnd: .value("Gap end", gaps[i].upperBound)
                 )
-                .foregroundStyle(Color.secondary.opacity(0.16))
+                .foregroundStyle(RunLabTheme.critical.opacity(0.10))
             }
             ForEach(data.samples) { sample in
                 if sample.isSingleton {
@@ -759,27 +1488,27 @@ struct SynchronizedChartsView: View {
                     .lineStyle(StrokeStyle(lineWidth: 2.5, lineCap: .round, lineJoin: .round))
                 }
             }
-            if let scrubPoint {
-                RuleMark(x: .value("Time", scrubPoint.elapsedSeconds))
+            if isScrubbing {
+                RuleMark(x: .value("Time", activeSecond))
                     .foregroundStyle(Color.primary.opacity(0.45))
                     .lineStyle(StrokeStyle(lineWidth: 1.25))
                 if let scrubY {
                     PointMark(
-                        x: .value("Time", scrubPoint.elapsedSeconds),
+                        x: .value("Time", activeSecond),
                         y: .value("Value", scrubY)
                     )
                     .foregroundStyle(color.opacity(0.28))
                     .symbolSize(140)
 
                     PointMark(
-                        x: .value("Time", scrubPoint.elapsedSeconds),
+                        x: .value("Time", activeSecond),
                         y: .value("Value", scrubY)
                     )
                     .foregroundStyle(RunLabTheme.surfacePrimary)
                     .symbolSize(76)
 
                     PointMark(
-                        x: .value("Time", scrubPoint.elapsedSeconds),
+                        x: .value("Time", activeSecond),
                         y: .value("Value", scrubY)
                     )
                     .foregroundStyle(color)

@@ -227,11 +227,11 @@ struct SettingsSheetView: View {
                 if !edits.isEmpty { saveProfile() }
             }
             .confirmationDialog(
-                "Delete All Saved Runs?",
+                "Delete All Saved Workouts?",
                 isPresented: $isShowingDeleteConfirmation,
                 titleVisibility: .visible
             ) {
-                Button("Delete All Saved Runs", role: .destructive) {
+                Button("Delete All Saved Workouts", role: .destructive) {
                     Task {
                         do {
                             try await appStore.deleteAllRealSessions()
@@ -243,7 +243,7 @@ struct SettingsSheetView: View {
                 }
                 Button("Cancel", role: .cancel) {}
             } message: {
-                Text("Removes runs from RunLab only. Apple Health is unchanged.")
+                Text("Removes workouts from RunLab only. Apple Health is unchanged.")
             }
             .alert("Error", isPresented: Binding(
                 get: { deleteErrorMessage != nil },
@@ -251,7 +251,7 @@ struct SettingsSheetView: View {
             )) {
                 Button("OK", role: .cancel) {}
             } message: {
-                Text(deleteErrorMessage ?? "Could not delete local runs.")
+                Text(deleteErrorMessage ?? "Could not delete local workouts.")
             }
             .alert("Check Profile", isPresented: $showingProfileAlert) {
                 Button("Edit", role: .cancel) {}
@@ -419,7 +419,7 @@ struct SettingsSheetView: View {
 
     private var storageSection: some View {
         Section("Storage") {
-            LabeledContent("Saved Runs") {
+            LabeledContent("Saved Workouts") {
                 Text("\(appStore.storageSummary?.sessionCount ?? appStore.realSessions.count)")
                     .monospacedDigit()
             }
@@ -434,7 +434,7 @@ struct SettingsSheetView: View {
             Button(role: .destructive) {
                 isShowingDeleteConfirmation = true
             } label: {
-                Label("Delete All Saved Runs", systemImage: "trash")
+                Label("Delete All Saved Workouts", systemImage: "trash")
             }
             .disabled(appStore.realSessions.isEmpty)
         }

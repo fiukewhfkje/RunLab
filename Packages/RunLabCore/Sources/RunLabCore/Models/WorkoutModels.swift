@@ -73,13 +73,44 @@ public struct QuantityIntervalSample: Codable, Sendable, Equatable, Hashable {
     }
 }
 
+public enum WorkoutActivity: Codable, Sendable, Hashable {
+    case running, walking, cycling, swimming, hiking, other(String)
+
+    public var name: String {
+        switch self {
+        case .running: "Run"
+        case .walking: "Walk"
+        case .cycling: "Cycle"
+        case .swimming: "Swim"
+        case .hiking: "Hike"
+        case .other(let name): name
+        }
+    }
+
+    public var symbol: String {
+        switch self {
+        case .running: "figure.run"
+        case .walking: "figure.walk"
+        case .cycling: "figure.outdoor.cycle"
+        case .swimming: "figure.pool.swim"
+        case .hiking: "figure.hiking"
+        case .other: "figure.mixed.cardio"
+        }
+    }
+
+    public var isFootActivity: Bool { self == .running || self == .walking || self == .hiking }
+    public var supportsTreadmill: Bool { self == .running || self == .walking }
+}
+
 public enum IndoorClassification: String, Codable, Sendable, Equatable, Hashable {
     case confirmedIndoor
     case ambiguousNeedsReview
     case confirmedOutdoor
+    case unknown
 }
 
 public struct HealthKitWorkoutRecord: Codable, Sendable, Equatable, Identifiable {
+    public var activity: WorkoutActivity?
     public var id: UUID
     public var startDate: Date
     public var endDate: Date
@@ -283,6 +314,7 @@ public struct ManualConsoleEntry: Codable, Sendable, Equatable, Hashable {
 }
 
 public struct TreadmillSessionRecord: Codable, Sendable, Equatable, Identifiable {
+    public var activity: WorkoutActivity?
     public var id: UUID
     public var startDate: Date
     public var endDate: Date
@@ -447,5 +479,28 @@ public struct MatchedRunSession: Codable, Sendable, Equatable, Identifiable {
 
     public var isMatched: Bool {
         healthKitWorkout != nil && treadmillSession != nil
+    }
+}
+
+
+public extension MatchedRunSession {
+    var activity: WorkoutActivity {
+        if let watch = healthKitWorkout { return watch.activity ?? .running }
+        return treadmillSession?.activity ?? .running
+    }
+
+    var isRun: Bool { activity == .running }
+    var isIndoorRun: Bool { isRun && isIndoorFootWorkout }
+    var isIndoorFootWorkout: Bool {
+        activity.supportsTreadmill && (healthKitWorkout?.indoorClassification ?? .confirmedIndoor) == .confirmedIndoor
+    }
+
+    var activityTitle: String {
+        guard activity.supportsTreadmill || activity == .cycling else { return activity.name }
+        switch healthKitWorkout?.indoorClassification ?? .confirmedIndoor {
+        case .confirmedIndoor: return "Indoor " + activity.name
+        case .confirmedOutdoor: return "Outdoor " + activity.name
+        default: return activity.name
+        }
     }
 }

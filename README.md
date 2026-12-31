@@ -9,7 +9,7 @@ A private, local-only native iOS application (`Swift 6` / `iOS 17+`) for indoor 
 ### 1. Run the app on iPhone (or inspect Demo Mode)
 1. Open [RunLab.xcodeproj](RunLab.xcodeproj) in Xcode.
 2. Select the **RunLab** project → **RunLab** target → **Signing & Capabilities**.
-3. Enable automatic signing, choose your **Signing Team**, and set a unique bundle ID (keeping `RunLab/RunLab.entitlements` and the read-only HealthKit capability intact).
+3. Enable automatic signing, choose your **Signing Team**, and set a unique bundle ID (keeping `RunLab/RunLab.entitlements` and the HealthKit capability intact).
 4. Select your paired iPhone as the destination and press **⌘R**.
 5. Launch into **Explore 14-Run Demo Mode** (or toggle **Settings → Enable Demo Mode**) to inspect realistic rolling hills, progression, interval, dropout, missing-incline, and agreement-pilot workouts without touching Apple Health or real local storage.
 
@@ -31,16 +31,16 @@ python3 research/generate_figures.py
 ## Architecture Overview
 
 - **`Packages/RunLabCore`** — Cross-platform Swift 6 package (iOS 17+ / macOS 14+) holding domain models, provenance types, FTMS parser/assembler/replay client, HealthKit coordinator/deduplicator/matcher, pure analytics engines, atomic backup-excluded `LocalSessionStore`, exporters (`CSVExporter`, `BMEReportExporter`, `BLERawLogExporter`), 14-run `DemoDatasetGenerator`, and `@Observable` ViewModels (`RunLabAppStore`, `TreadmillCaptureViewModel`).
-- **`RunLab`** — Native SwiftUI + Swift Charts iOS target implementing the 4-tab shell (**Overview**, **Workouts**, **Capture**, **Lab**), Settings & Methodology sheets, Onboarding, Segment Inspector, Share Summary Card, BLE Probe, and read-only `HealthKitService` / `FTMSTreadmillManager` hardware adapters.
+- **`RunLab`** — Native SwiftUI + Swift Charts iOS target implementing the 4-tab shell (**Overview**, **Workouts**, **Capture**, **Lab**), Settings & Methodology sheets, Onboarding, Segment Inspector, Share Summary Card, BLE Probe, and `HealthKitService` and read-only `FTMSTreadmillManager` hardware adapters.
 
 See [docs/Architecture.md](docs/Architecture.md) for the full component map.
 
 ## Key Features & Safeguards
 
 - **Strict Provenance Tracking:** Every displayed metric carries an explicit label: **Measured** (Watch / Treadmill), **Manual Input**, **Derived**, or **Experimental Estimate** — missing data triggers a clear explanation instead of a fabricated fallback (never silently assuming 0% incline).
-- **Read-Only Apple HealthKit (`toShare: nil`):** Queries workouts, heart rate, resting HR, distance, steps, running dynamics (when present), outdoor VO₂ max, and date of birth locally; never writes estimates or demo data to Apple Health.
+- **Apple Health.** Workouts imports the available history across activities. RunLab uses existing read permissions for workout data and writes eligible indoor run estimates to Cardio Fitness only with permission and sync enabled. Demo workouts stay local.
 - **Read-Only Bluetooth FTMS (`0x1826` / `0x2ACC` / `0x2ACD`):** Subscribe-only live treadmill telemetry with split-packet assembly, counter-reset handling, stale-data warnings, and raw JSONL diagnostics. Zero writes to the Fitness Machine Control Point (`0x2AD9`).
-- **Isolated Demo Mode (`.syntheticDemo`):** 14 deterministic synthetic runs live purely in memory and are quarantined if ever introduced into the real `LocalSessionStore`.
+- **Isolated Demo Mode (`.syntheticDemo`):** 18 deterministic synthetic workouts live purely in memory and are quarantined if ever introduced into the real `LocalSessionStore`.
 - **Zero Coaching Bloat:** No target HR zones, personalized training speeds, RPE/effort prompts, streaks, or training-load scores. Race predictions (Riegel) stay architecturally decoupled from estimated VO₂ max.
 - **On-Device Exports:** Privacy-sanitized CSV, Markdown/HTML BME study reports, and JSONL raw BLE probe logs with temporary-file cleanup and backup exclusion.
 

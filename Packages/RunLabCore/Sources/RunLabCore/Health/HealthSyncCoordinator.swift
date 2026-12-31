@@ -7,7 +7,6 @@ public struct HealthReconciliationNotice: Sendable, Equatable, Identifiable {
         case workoutDeletedSessionRemoved
         case workoutDeletedTreadmillPreserved
         case ambiguousIndoorNeedsReview
-        case outdoorWorkoutSkipped
     }
 
     public let id: UUID
@@ -145,6 +144,10 @@ public enum HealthSyncCoordinator: Sendable {
         if now.timeIntervalSince(workout.endDate) <= delayedSampleLookbackSeconds {
             return true
         }
+        if let activity = workout.activity, activity != .running,
+           (0..<86400).contains(now.timeIntervalSince(workout.lastSyncedAt)) {
+            return false
+        }
         if workout.heartRateSamples.isEmpty {
             return true
         }
@@ -182,23 +185,17 @@ public enum HealthSyncCoordinator: Sendable {
 
         // 1. Upsert incoming workouts (never touching demo sessions).
         for var incomingWorkout in delta.addedOrUpdatedWorkouts {
-            if incomingWorkout.indoorClassification == .confirmedOutdoor {
-                notices.append(
-                    HealthReconciliationNotice(
-                        kind: .outdoorWorkoutSkipped,
-                        workoutID: incomingWorkout.id,
-                        message: "Skipped outdoor running workout."
-                    )
-                )
-                continue
+            let activity = incomingWorkout.activity ?? .running
+            if !activity.supportsTreadmill && incomingWorkout.indoorClassification == .ambiguousNeedsReview {
+                incomingWorkout.indoorClassification = .unknown
             }
 
             if let existingIndex = realSessionIndexByWorkoutID[incomingWorkout.id],
                let cached = sessions[existingIndex].healthKitWorkout {
                 var updated = sessions[existingIndex]
-                if cached.indoorClassification == .confirmedIndoor,
+                if cached.indoorClassification == .confirmedIndoor || cached.indoorClassification == .confirmedOutdoor,
                    incomingWorkout.indoorClassification == .ambiguousNeedsReview {
-                    incomingWorkout.indoorClassification = .confirmedIndoor
+                    incomingWorkout.indoorClassification = cached.indoorClassification
                 }
                 if incomingWorkout.heartRateSamples.isEmpty {
                     incomingWorkout.heartRateSamples = cached.heartRateSamples
@@ -220,6 +217,13 @@ public enum HealthSyncCoordinator: Sendable {
                 }
                 incomingWorkout.watchTotalDistanceMeters = incomingWorkout.watchTotalDistanceMeters ?? cached.watchTotalDistanceMeters
                 incomingWorkout.elevationAscendedMeters = incomingWorkout.elevationAscendedMeters ?? cached.elevationAscendedMeters
+                incomingWorkout.cardioRecoveryBPM = incomingWorkout.cardioRecoveryBPM ?? cached.cardioRecoveryBPM
+                if incomingWorkout.activeKilocalories == nil {
+                    incomingWorkout.activeKilocalories = cached.activeKilocalories
+                }
+                if incomingWorkout.activeKilocalories == cached.activeKilocalories {
+                    incomingWorkout.totalKilocalories = incomingWorkout.totalKilocalories ?? cached.totalKilocalories
+                }
                 updated.healthKitWorkout = incomingWorkout
                 updated.updatedAt = now
                 sessions[existingIndex] = updated
@@ -246,9 +250,12 @@ public enum HealthSyncCoordinator: Sendable {
                     )
                 }
             } else {
-                let defaultTitle = incomingWorkout.indoorClassification == .ambiguousNeedsReview
-                    ? "Run (Needs Indoor Review)"
-                    : "Indoor Run"
+                let defaultTitle = switch incomingWorkout.indoorClassification {
+                case .confirmedIndoor: "Indoor \(activity.name)"
+                case .confirmedOutdoor: "Outdoor \(activity.name)"
+                case .ambiguousNeedsReview: "\(activity.name) (Needs Indoor Review)"
+                case .unknown: activity.name
+                }
                 let newSession = MatchedRunSession(
                     title: defaultTitle,
                     healthKitWorkout: incomingWorkout,
@@ -268,7 +275,7 @@ public enum HealthSyncCoordinator: Sendable {
                         kind: .workoutAdded,
                         sessionID: newSession.id,
                         workoutID: incomingWorkout.id,
-                        message: "Imported new running workout from Apple Health."
+                        message: "Imported \(defaultTitle) from Apple Health."
                     )
                 )
                 if incomingWorkout.indoorClassification == .ambiguousNeedsReview {
@@ -341,7 +348,7 @@ public enum HealthSyncCoordinator: Sendable {
 
         for session in sessions where !session.isDemo {
             guard let workout = session.healthKitWorkout else { continue }
-            if workout.indoorClassification == .ambiguousNeedsReview {
+            if session.activity.supportsTreadmill && workout.indoorClassification == .ambiguousNeedsReview {
                 ambiguousWorkoutIDs.append(workout.id)
             }
             if needsSampleRefresh(workout, now: now), seenRefreshIDs.insert(workout.id).inserted {
@@ -370,8 +377,8 @@ public enum HealthSyncCoordinator: Sendable {
         forceFullRefresh: Bool = false,
         now: Date = Date()
     ) async throws -> HealthSyncExecutionSummary {
-        let anchor = forceFullRefresh ? nil : try await store.loadHealthKitAnchor()
-        let delta = try await healthService.fetchWorkoutDelta(anchorData: anchor)
+        let anchor = try await store.loadHealthKitAnchor()
+        let delta = try await healthService.fetchWorkoutDelta(anchorData: anchor, forceFullRefresh: forceFullRefresh)
         let existingSessions = try await store.loadAllSessions()
 
         var reconciliation = reconcile(existingSessions: existingSessions, delta: delta, now: now)

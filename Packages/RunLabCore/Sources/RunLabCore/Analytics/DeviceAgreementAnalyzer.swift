@@ -7,7 +7,7 @@ public enum DeviceAgreementAnalyzer: Sendable {
         let data = RunData(session)
         let failure = MetricAvailability<DeviceAgreementPoint>.unavailable(reason: "Missing comparable Watch and treadmill distances.",
             guidance: "Use matching whole-run boundaries or recorded distances for the same moving intervals.", methodVersion: version)
-        guard let watch = session.healthKitWorkout, let belt = session.treadmillSession, data.seconds > 0 else { return failure }
+        guard session.isIndoorRun, let watch = session.healthKitWorkout, let belt = session.treadmillSession, data.seconds > 0 else { return failure }
         var watchMeters = data.whole ? watch.watchTotalDistanceMeters : nil
         if watchMeters == nil {
             let samples = watch.watchDistanceSamples.filter { sample in

@@ -60,20 +60,33 @@ private struct MiniTraceGeometry {
         heartRange != nil || speedRange != nil
     }
 
-    init(trace: [SynchronizedTracePoint], intervals: [DetectedInterval], units: UnitPreference, fallbackDuration: Double) {
-        let maxSecond = max(1.0, trace.last?.elapsedSeconds ?? fallbackDuration)
+    init(
+        session: MatchedRunSession,
+        trace: [SynchronizedTracePoint],
+        intervals: [DetectedInterval],
+        units: UnitPreference
+    ) {
+        let fallbackDuration = session.activeDurationSeconds
+        let origin = session.healthKitWorkout?.startDate ?? session.startDate
+        let maxSecond = max(1.0, trace.last?.elapsedSeconds ?? max(fallbackDuration, session.endDate.timeIntervalSince(origin)))
         self.maxElapsed = maxSecond
-        self.intervalBands = intervals.compactMap { interval in
+        self.intervalBands = session.isIndoorRun ? intervals.compactMap { interval in
             let lower = max(0, min(maxSecond, interval.startOffsetSeconds))
             let upper = max(0, min(maxSecond, interval.endOffsetSeconds))
             return upper > lower ? lower...upper : nil
-        }
+        } : []
 
+        let pauseRanges = WorkoutTelemetryFormatting.mergedPauseIntervals(for: session).compactMap { win -> ClosedRange<Double>? in
+            let s = max(0, win.start.timeIntervalSince(origin))
+            let e = min(maxSecond, win.end.timeIntervalSince(origin))
+            return e - s >= 3 ? s...e : nil
+        }
         var gaps: [ClosedRange<Double>] = []
         var gapStart: Double?
         for point in trace {
-            if point.isGap {
-                if gapStart == nil {
+            if point.isGap && point.qualityFlag != .paused {
+                let insidePause = pauseRanges.contains { $0.contains(point.elapsedSeconds) }
+                if !insidePause && gapStart == nil {
                     gapStart = max(0, point.elapsedSeconds - 0.5)
                 }
             } else if let start = gapStart {
@@ -87,17 +100,95 @@ private struct MiniTraceGeometry {
         if let start = gapStart, maxSecond > start {
             gaps.append(start...maxSecond)
         }
-        self.gapBands = gaps.filter { $0.upperBound - $0.lowerBound >= 10 }
+        let signalGaps = gaps.filter { band in
+            guard band.upperBound - band.lowerBound >= 10 else { return false }
+            let covered = pauseRanges.contains { $0.lowerBound <= band.lowerBound + 1 && $0.upperBound >= band.upperBound - 1 }
+            return !covered
+        }
+        self.gapBands = (pauseRanges + signalGaps).sorted { $0.lowerBound < $1.lowerBound }
 
         let hrResult = Self.buildSegments(trace: trace, limit: 220) { $0.heartRateBPM }
-        self.heartSegments = hrResult.segments
-        self.heartRange = hrResult.range
+        if hrResult.range != nil {
+            self.heartSegments = hrResult.segments
+            self.heartRange = hrResult.range
+        } else if let watch = session.healthKitWorkout, !watch.heartRateSamples.isEmpty {
+            let hrValues = watch.heartRateSamples.compactMap { sample -> Point? in
+                guard sample.bpm.isFinite, sample.bpm > 0 else { return nil }
+                let sec = sample.timestamp.timeIntervalSince(origin)
+                guard sec >= 0, sec <= maxSecond else { return nil }
+                return Point(elapsed: sec, value: sample.bpm)
+            }.sorted { $0.elapsed < $1.elapsed }
+            let fallbackHR = Self.buildTimedSegments(points: hrValues, pauseRanges: pauseRanges, gapThreshold: 20, limit: 220)
+            self.heartSegments = fallbackHR.segments
+            self.heartRange = fallbackHR.range
+        } else {
+            self.heartSegments = hrResult.segments
+            self.heartRange = hrResult.range
+        }
 
         let spdResult = Self.buildSegments(trace: trace, limit: 220) { point in
             point.speedMetersPerSecond.map { RunLabFormatting.speedValue(metersPerSecond: $0, units: units) }
         }
-        self.speedSegments = spdResult.segments
-        self.speedRange = spdResult.range
+        if spdResult.range != nil {
+            self.speedSegments = spdResult.segments
+            self.speedRange = spdResult.range
+        } else {
+            let watchSpeed = WorkoutTelemetryFormatting.watchSpeedSamples(for: session, origin: origin, end: maxSecond)
+            let pts = watchSpeed.points.map {
+                Point(elapsed: $0.second, value: RunLabFormatting.speedValue(metersPerSecond: $0.speedMPS, units: units))
+            }
+            let fallbackSpd = Self.buildTimedSegments(
+                points: pts,
+                pauseRanges: pauseRanges,
+                gapThreshold: watchSpeed.gapThreshold,
+                limit: 220
+            )
+            self.speedSegments = fallbackSpd.segments
+            self.speedRange = fallbackSpd.range
+        }
+    }
+
+    private static func buildTimedSegments(
+        points: [Point],
+        pauseRanges: [ClosedRange<Double>],
+        gapThreshold: Double,
+        limit: Int
+    ) -> (segments: [[Point]], range: ClosedRange<Double>?) {
+        guard !points.isEmpty else { return ([], nil) }
+        var segments: [[Point]] = []
+        var current: [Point] = []
+        var low = Double.infinity
+        var high = -Double.infinity
+        for point in points {
+            if let prev = current.last {
+                let crossesPause = pauseRanges.contains { $0.lowerBound < point.elapsed && $0.upperBound > prev.elapsed }
+                if crossesPause || point.elapsed - prev.elapsed >= gapThreshold {
+                    segments.append(current)
+                    current = []
+                }
+            }
+            low = min(low, point.value)
+            high = max(high, point.value)
+            current.append(point)
+        }
+        if !current.isEmpty { segments.append(current) }
+        let range = low <= high ? low...high : nil
+        return (Self.thinSegments(segments, limit: limit), range)
+    }
+
+    private static func thinSegments(_ rawSegments: [[Point]], limit: Int) -> [[Point]] {
+        let totalCount = rawSegments.reduce(0) { $0 + $1.count }
+        guard totalCount > limit, limit >= 4 else { return rawSegments }
+        let strideBudget = max(2, limit / max(1, rawSegments.count))
+        return rawSegments.map { segment -> [Point] in
+            if segment.count <= strideBudget { return segment }
+            let target = max(2, Int((Double(segment.count) / Double(totalCount) * Double(limit)).rounded()))
+            if segment.count <= target { return segment }
+            return (0..<target).map { idx in
+                let sourceIndex = idx * (segment.count - 1) / max(1, target - 1)
+                return segment[sourceIndex]
+            }
+        }
     }
 
     private static func buildSegments(
@@ -127,22 +218,7 @@ private struct MiniTraceGeometry {
         }
 
         let range = low <= high ? low...high : nil
-        let totalCount = rawSegments.reduce(0) { $0 + $1.count }
-        guard totalCount > limit, limit >= 4 else {
-            return (rawSegments, range)
-        }
-
-        let strideBudget = max(2, limit / max(1, rawSegments.count))
-        let thinned = rawSegments.map { segment -> [Point] in
-            if segment.count <= strideBudget { return segment }
-            let target = max(2, Int((Double(segment.count) / Double(totalCount) * Double(limit)).rounded()))
-            if segment.count <= target { return segment }
-            return (0..<target).map { idx in
-                let sourceIndex = idx * (segment.count - 1) / max(1, target - 1)
-                return segment[sourceIndex]
-            }
-        }
-        return (thinned, range)
+        return (Self.thinSegments(rawSegments, limit: limit), range)
     }
 
     static func normalizedY(value: Double, range: ClosedRange<Double>, minimumSpan: Double, height: CGFloat) -> CGFloat {
@@ -178,10 +254,10 @@ struct RunShareCardPoster: View {
         self.analysis = analysis
         self.units = units
         self.traceGeometry = MiniTraceGeometry(
+            session: session,
             trace: analysis.synchronizedTrace,
             intervals: analysis.intervals.value?.intervals ?? [],
-            units: units,
-            fallbackDuration: session.activeDurationSeconds
+            units: units
         )
     }
 
@@ -215,7 +291,7 @@ struct RunShareCardPoster: View {
     }
 
     private var averageGroundContactTimeMS: Double? {
-        guard let watch = session.healthKitWorkout else { return nil }
+        guard session.isRun, let watch = session.healthKitWorkout else { return nil }
         let samples = watch.watchGroundContactTimeSamples
             .map(\.value)
             .filter { $0.isFinite && $0 >= 100 && $0 <= 500 }
@@ -223,63 +299,54 @@ struct RunShareCardPoster: View {
         return samples.reduce(0, +) / Double(samples.count)
     }
 
-    private var secondaryPhysiologyItem: (label: String, value: String) {
-        if let stepLength = analysis.biomechanics.value?.averageStepLengthMeters {
-            let scaled = stepLength * (units == .imperial ? RunLabFormatting.feetPerMeter : 1.0)
-            return (
-                "Step Length",
-                "\(scaled.formatted(.number.precision(.fractionLength(2)))) \(units.stepLengthUnitShort)"
-            )
+    private var physiologyTilesData: [(label: String, value: String)] {
+        var tiles: [(String, String)] = []
+        if analysis.averageHeartRateBPM != nil || analysis.peakHeartRateBPM != nil {
+            tiles.append(("Avg / Peak HR", hrReadout))
         }
-        if let cadence = analysis.biomechanics.value?.cadenceStepsPerMinute {
-            return (
-                "Cadence",
-                "\(Int(cadence.rounded())) spm"
-            )
+        if session.activity != .swimming,
+           let climb = session.healthKitWorkout?.elevationAscendedMeters,
+           climb.isFinite, climb > 0,
+           !(session.isIndoorRun && analysis.flatEquivalent.isAvailable) {
+            tiles.append(("Climb", "+\(RunLabFormatting.formatElevation(meters: climb, units: units))"))
         }
-        if let incline = analysis.averageInclinePercent {
-            return (
-                "Avg Grade",
-                RunLabFormatting.formatGrade(percent: incline)
-            )
+        if session.activity.isFootActivity {
+            if let stepLength = analysis.biomechanics.value?.averageStepLengthMeters {
+                let scaled = stepLength * (units == .imperial ? RunLabFormatting.feetPerMeter : 1.0)
+                tiles.append(("Step Length", "\(scaled.formatted(.number.precision(.fractionLength(2)))) \(units.stepLengthUnitShort)"))
+            }
+            if let summary = WorkoutTelemetryFormatting.stepCountSummary(for: session, analysis: analysis) {
+                if let cadence = summary.cadenceSPM {
+                    tiles.append(("Cadence", "\(Int(cadence.rounded())) spm"))
+                } else {
+                    tiles.append(("Steps", Int(summary.totalSteps.rounded()).formatted()))
+                }
+            }
         }
-        return ("Avg Grade", "—")
-    }
-
-    private var thirdPhysiologyItem: (label: String, value: String, accent: Color)? {
-        if let avgGCT = averageGroundContactTimeMS {
-            return ("Ground Contact", "\(Int(avgGCT.rounded())) ms", RunShareCardPalette.textPrimary)
+        if session.isRun, let avgGCT = averageGroundContactTimeMS {
+            tiles.append(("Ground Contact", "\(Int(avgGCT.rounded())) ms"))
         }
-        if session.healthKitWorkout != nil {
+        if let active = session.healthKitWorkout?.activeKilocalories, active.isFinite, active > 0 {
+            tiles.append(("Active Cal", "\(Int(active.rounded())) kcal"))
+        }
+        if let recovery = session.healthKitWorkout?.cardioRecoveryBPM, recovery.isFinite, recovery > 0 {
+            tiles.append(("Recovery", "\(Int(recovery.rounded())) bpm"))
+        }
+        if tiles.count < 3, let incline = analysis.averageInclinePercent, session.activity != .swimming {
+            tiles.append(("Avg Grade", RunLabFormatting.formatGrade(percent: incline)))
+        }
+        if tiles.count < 3, session.healthKitWorkout != nil, analysis.heartRateCoverageRatio > 0 {
             let pct = Int((min(1, max(0, analysis.heartRateCoverageRatio)) * 100).rounded())
-            return ("HR Coverage", "\(pct)%", RunShareCardPalette.textPrimary)
+            tiles.append(("HR Coverage", "\(pct)%"))
         }
-        let secondaryLabel = secondaryPhysiologyItem.label
-        if secondaryLabel != "Step Length",
-           let stepLength = analysis.biomechanics.value?.averageStepLengthMeters {
-            let scaled = stepLength * (units == .imperial ? RunLabFormatting.feetPerMeter : 1.0)
-            return (
-                "Step Length",
-                "\(scaled.formatted(.number.precision(.fractionLength(2)))) \(units.stepLengthUnitShort)",
-                RunShareCardPalette.textPrimary
-            )
-        }
-        if secondaryLabel != "Cadence",
-           let cadence = analysis.biomechanics.value?.cadenceStepsPerMinute {
-            return ("Cadence", "\(Int(cadence.rounded())) spm", RunShareCardPalette.textPrimary)
-        }
-        if secondaryLabel != "Avg Grade",
-           let incline = analysis.averageInclinePercent {
-            return ("Avg Grade", RunLabFormatting.formatGrade(percent: incline), RunShareCardPalette.textPrimary)
-        }
-        return nil
+        return Array(tiles.prefix(3))
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
             headerSection
             heroMetricsSection
-            if let flatResult = analysis.flatEquivalent.value {
+            if session.isIndoorRun, let flatResult = analysis.flatEquivalent.value {
                 flatEquivalentStrip(flatResult)
             }
             if traceGeometry.hasAnyTrace {
@@ -323,6 +390,17 @@ struct RunShareCardPoster: View {
                     .font(.system(size: 15, weight: .bold, design: .default))
                     .tracking(0.3)
                     .foregroundStyle(RunShareCardPalette.textPrimary)
+                Spacer(minLength: 4)
+                HStack(spacing: 4) {
+                    Image(systemName: session.activity.symbol)
+                        .font(.system(size: 10, weight: .semibold))
+                    Text(session.activityTitle)
+                        .font(.system(size: 11, weight: .semibold))
+                }
+                .foregroundStyle(RunShareCardPalette.textSecondary)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 3)
+                .background(RunShareCardPalette.surfaceTile, in: Capsule())
             }
 
             VStack(alignment: .leading, spacing: 3) {
@@ -339,10 +417,13 @@ struct RunShareCardPoster: View {
     }
 
     private var heroMetricsSection: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        let speedMode = WorkoutTelemetryFormatting.speedDisplayMode(for: session.activity)
+        let primaryDistance = session.primaryDistanceMeters
+
+        return VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .firstTextBaseline, spacing: 10) {
-                if let primary = session.primaryDistanceMeters {
-                    Text(RunLabFormatting.formatDistance(meters: primary.value, units: units))
+                if let primary = primaryDistance {
+                    Text(WorkoutTelemetryFormatting.formatDistance(meters: primary.value, activity: session.activity, units: units))
                         .font(.system(size: 44, weight: .bold, design: .rounded))
                         .foregroundStyle(RunShareCardPalette.textPrimary)
                         .lineLimit(1)
@@ -350,32 +431,46 @@ struct RunShareCardPoster: View {
 
                     provenancePill(primary.provenance)
                 } else {
-                    Text("—")
+                    Text(RunLabFormatting.formatDuration(seconds: session.activeDurationSeconds))
                         .font(.system(size: 44, weight: .bold, design: .rounded))
-                        .foregroundStyle(RunShareCardPalette.textSecondary)
+                        .foregroundStyle(RunShareCardPalette.textPrimary)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.75)
                 }
             }
 
-            HStack(spacing: 12) {
-                heroSecondaryStat(
-                    label: "Time",
-                    value: RunLabFormatting.formatDuration(seconds: session.activeDurationSeconds)
-                )
-                Rectangle()
-                    .fill(RunShareCardPalette.hairline)
-                    .frame(width: 1, height: 28)
-                heroSecondaryStat(
-                    label: "Pace",
-                    value: effectiveAverageSpeed.map { RunLabFormatting.formatPace(metersPerSecond: $0, units: units) } ?? "—"
-                )
-                if let avgIncline = analysis.averageInclinePercent {
-                    Rectangle()
-                        .fill(RunShareCardPalette.hairline)
-                        .frame(width: 1, height: 28)
-                    heroSecondaryStat(
-                        label: "Grade",
-                        value: RunLabFormatting.formatGrade(percent: avgIncline)
-                    )
+            if primaryDistance != nil || effectiveAverageSpeed != nil || (analysis.averageInclinePercent != nil && session.activity != .swimming) {
+                HStack(spacing: 12) {
+                    if primaryDistance != nil {
+                        heroSecondaryStat(
+                            label: "Time",
+                            value: RunLabFormatting.formatDuration(seconds: session.activeDurationSeconds)
+                        )
+                    }
+                    if let avgSpeed = effectiveAverageSpeed {
+                        if primaryDistance != nil {
+                            Rectangle()
+                                .fill(RunShareCardPalette.hairline)
+                                .frame(width: 1, height: 28)
+                        }
+                        heroSecondaryStat(
+                            label: speedMode == .speed ? "Speed" : "Pace",
+                            value: WorkoutTelemetryFormatting.formatSpeedOrPace(
+                                metersPerSecond: avgSpeed,
+                                activity: session.activity,
+                                units: units
+                            )
+                        )
+                    }
+                    if session.activity != .swimming, let avgIncline = analysis.averageInclinePercent {
+                        Rectangle()
+                            .fill(RunShareCardPalette.hairline)
+                            .frame(width: 1, height: 28)
+                        heroSecondaryStat(
+                            label: "Grade",
+                            value: RunLabFormatting.formatGrade(percent: avgIncline)
+                        )
+                    }
                 }
             }
         }
@@ -484,7 +579,7 @@ struct RunShareCardPoster: View {
                     range: speedRange,
                     minimumSpan: units == .imperial ? 1.0 : 1.5,
                     color: RunShareCardPalette.speed,
-                    showIntervals: true
+                    showIntervals: session.isIndoorRun
                 )
             }
 
@@ -492,7 +587,7 @@ struct RunShareCardPoster: View {
                 Text("0:00")
                 Spacer()
                 if !traceGeometry.gapBands.isEmpty {
-                    Text("Shaded areas indicate gaps")
+                    Text("Shaded areas show pauses or gaps")
                 }
                 Spacer()
                 Text(RunLabFormatting.formatDuration(seconds: traceGeometry.maxElapsed))
@@ -631,42 +726,37 @@ struct RunShareCardPoster: View {
     }
 
     private var physiologyStrip: some View {
-        let secondary = secondaryPhysiologyItem
-        let third = thirdPhysiologyItem
+        let tiles = physiologyTilesData
 
-        return VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 8) {
-                physiologyTile(
-                    label: "Avg / Peak HR",
-                    value: hrReadout,
-                    accent: RunShareCardPalette.textPrimary
-                )
-                physiologyTile(
-                    label: secondary.label,
-                    value: secondary.value,
-                    accent: RunShareCardPalette.textPrimary
-                )
-                if let third {
-                    physiologyTile(
-                        label: third.label,
-                        value: third.value,
-                        accent: third.accent
-                    )
-                }
-            }
-
-            if let vo2 = analysis.vo2Max.value {
-                HStack(spacing: 8) {
-                    HStack(spacing: 5) {
-                        Text("VO₂ Max")
-                            .font(.system(size: 11, weight: .bold))
-                        Text(vo2.vo2MaxMLKgMin.formatted(.number.precision(.fractionLength(1))))
-                            .font(.system(size: 11, weight: .bold, design: .rounded))
+        return Group {
+            if !tiles.isEmpty || (session.isIndoorRun && analysis.vo2Max.value != nil) {
+                VStack(alignment: .leading, spacing: 8) {
+                    if !tiles.isEmpty {
+                        HStack(spacing: 8) {
+                            ForEach(tiles, id: \.label) { item in
+                                physiologyTile(
+                                    label: item.label,
+                                    value: item.value,
+                                    accent: RunShareCardPalette.textPrimary
+                                )
+                            }
+                        }
                     }
-                    .foregroundStyle(RunShareCardPalette.vo2)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 5)
-                    .background(RunShareCardPalette.vo2.opacity(0.14), in: Capsule())
+
+                    if session.isIndoorRun, let vo2 = analysis.vo2Max.value {
+                        HStack(spacing: 8) {
+                            HStack(spacing: 5) {
+                                Text("VO₂ Max")
+                                    .font(.system(size: 11, weight: .bold))
+                                Text(vo2.vo2MaxMLKgMin.formatted(.number.precision(.fractionLength(1))))
+                                    .font(.system(size: 11, weight: .bold, design: .rounded))
+                            }
+                            .foregroundStyle(RunShareCardPalette.vo2)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 5)
+                            .background(RunShareCardPalette.vo2.opacity(0.14), in: Capsule())
+                        }
+                    }
                 }
             }
         }

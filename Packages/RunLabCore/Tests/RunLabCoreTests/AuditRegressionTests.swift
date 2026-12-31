@@ -183,7 +183,7 @@ struct AuditRegressionTests {
         let merged = try await app.confirmSessionMatch(workoutSessionID: watch.id, treadmillSessionID: belt.id)
         #expect(app.isDemoMode && !merged.isDemo)
         #expect(try await store.loadAllSessions() == [merged])
-        #expect(app.demoSessions.count == 14)
+        #expect(app.demoSessions.count == 18)
     }
 
     @MainActor @Test func syncPreservesClassificationAndCoalesces() async throws {

@@ -973,11 +973,11 @@ struct ViewModelStressTests {
         for _ in 0..<5 {
             await appStore.toggleDemoMode(true)
             #expect(appStore.isDemoMode)
-            #expect(appStore.activeSessions.count == 14)
+            #expect(appStore.activeSessions.count == 18)
             #expect(appStore.activeSessions.allSatisfy { $0.isDemo })
 
             appStore.resetDemoData()
-            #expect(appStore.activeSessions.count == 14)
+            #expect(appStore.activeSessions.count == 18)
 
             await appStore.toggleDemoMode(false)
             #expect(!appStore.isDemoMode)
@@ -1048,12 +1048,11 @@ struct ViewModelStressTests {
         let outdoorSessionID = try #require(appStore.realSessions.first { $0.healthKitWorkout?.id == ambiguousOutdoorID }?.id)
         let hkSessionID = try #require(appStore.realSessions.first { $0.healthKitWorkout?.id == matchHKID }?.id)
 
-        // Confirm one as indoor, reject the other as outdoor
         try await appStore.confirmAmbiguousIndoorWorkout(sessionID: indoorSessionID, isIndoor: true)
         try await appStore.confirmAmbiguousIndoorWorkout(sessionID: outdoorSessionID, isIndoor: false)
         #expect(appStore.ambiguousWorkouts.isEmpty)
         #expect(appStore.session(byID: indoorSessionID)?.healthKitWorkout?.indoorClassification == .confirmedIndoor)
-        #expect(appStore.session(byID: outdoorSessionID) == nil)
+        #expect(appStore.session(byID: outdoorSessionID)?.healthKitWorkout?.indoorClassification == .confirmedOutdoor)
 
         // Add unmatched .ftmsLive treadmill session shifted by +12s (so clockOffsetSeconds = -12 aligns it)
         let tmStart = wStart.addingTimeInterval(12)

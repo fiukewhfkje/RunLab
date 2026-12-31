@@ -100,7 +100,7 @@ struct RunData: Sendable {
         if duration > 0 {
             return known.reduce(0) { $0 + $1.grade! * $1.seconds } / duration
         }
-        guard let watch = session.healthKitWorkout,
+        guard session.isIndoorFootWorkout, let watch = session.healthKitWorkout,
               let elevation = watch.elevationAscendedMeters,
               let meters = watch.watchTotalDistanceMeters else { return nil }
         return FlatEquivalentPaceEngine.inclinePercent(elevationAscendedMeters: elevation, distanceMeters: meters)
@@ -216,7 +216,7 @@ public enum WorkoutAnalyzer: Sendable {
         return .init(startOffsetSeconds: start, endOffsetSeconds: end, durationSeconds: duration,
                      distanceMeters: speed == nil ? nil : meters, averageSpeedMetersPerSecond: speed,
                      averageInclinePercent: gradeTime > 0 ? gradeSum / gradeTime : nil,
-                     flatEquivalentDurationSeconds: speed != nil && gradeTime >= duration - 0.000001 ? flat : nil,
+                     flatEquivalentDurationSeconds: session.isIndoorRun && speed != nil && gradeTime >= duration - 0.000001 ? flat : nil,
                      averageHeartRateBPM: hr, peakHeartRateBPM: peak,
                      efficiencyMetersPerBeat: ratio >= 0.7 ? efficiency : nil,
                      sampleCoverageRatio: ratio, hasGap: duration > 0 && ratio < 0.999999, provenance: .derived)
@@ -236,32 +236,35 @@ public enum WorkoutAnalyzer: Sendable {
             while pause < pauses.count && pauses[pause].end <= time { pause += 1 }
             let paused = pause < pauses.count && pauses[pause].start <= time
             let active = window < data.windows.count && data.windows[window].start <= time
-            let step = index < data.spans.count && data.spans[index].start <= time ? data.spans[index] : nil
+            let step = active && index < data.spans.count && data.spans[index].start <= time ? data.spans[index] : nil
             let hr = active ? data.readings(max(data.windows[window].start, time.addingTimeInterval(-14)),
                                            time.addingTimeInterval(1)).last?.bpm : nil
             let gap = !active || (session.treadmillSession?.samples.isEmpty == false && step == nil) || (session.healthKitWorkout != nil && hr == nil)
-            let cost = step.flatMap { ACSMMetabolicModel.runningVO2(speedMetersPerSecond: $0.speed, inclinePercent: $0.grade) }
+            let cost = session.isIndoorRun ? step.flatMap { ACSMMetabolicModel.runningVO2(speedMetersPerSecond: $0.speed, inclinePercent: $0.grade) } : nil
             return SynchronizedTracePoint(id: id, elapsedSeconds: Double(id), timestamp: time, heartRateBPM: hr,
                 speedMetersPerSecond: step?.speed, inclinePercent: step?.grade, estimatedVO2MLKgMin: cost,
                 isGap: gap, qualityFlag: paused ? .paused : gap ? .gap : session.isDemo ? .syntheticDemo : .good)
         }
     }
 
-    public static func analyze(session: MatchedRunSession, profile: UserPhysiologyProfile = .init()) -> WorkoutAnalysisSnapshot {
+    public static func analyze(session: MatchedRunSession, profile: UserPhysiologyProfile = .init(), includeTrace: Bool = true) -> WorkoutAnalysisSnapshot {
         let data = RunData(session)
         let hr = data.hearts.map(\.bpm)
         let duration = session.activeDurationSeconds
+        func indoorOnly<T>(_ version: String) -> MetricAvailability<T> {
+            .unavailable(reason: "Requires an indoor run.", guidance: nil, methodVersion: version)
+        }
         return .init(sessionID: session.id, averageHeartRateBPM: hr.runMean, peakHeartRateBPM: hr.max(),
             averageSpeedMetersPerSecond: duration > 0 ? data.distance.map { $0 / duration } : nil,
             averageInclinePercent: data.grade, heartRateCoverageRatio: data.coverage,
-            synchronizedTrace: synchronizedTrace(session: session),
+            synchronizedTrace: includeTrace ? synchronizedTrace(session: session) : [],
             flatEquivalent: FlatEquivalentPaceEngine.evaluate(session: session),
             vo2Max: VO2MaxEstimator.estimate(session: session, profile: profile),
-            cardiacDrift: CardiacDriftAnalyzer.analyze(session: session),
-            efficiency: EfficiencyAnalyzer.analyze(session: session),
-            biomechanics: BiomechanicsAnalyzer.analyze(session: session),
-            intervals: IntervalDetector.detect(session: session),
-            lactateThreshold: LactateThresholdEstimator.estimate(session: session),
-            deviceAgreement: DeviceAgreementAnalyzer.analyze(session: session))
+            cardiacDrift: session.isIndoorRun ? CardiacDriftAnalyzer.analyze(session: session) : indoorOnly(MethodVersion.cardiacDriftHalfMedian),
+            efficiency: session.isIndoorRun ? EfficiencyAnalyzer.analyze(session: session) : indoorOnly(MethodVersion.efficiencyMetersPerBeat),
+            biomechanics: session.activity.isFootActivity ? BiomechanicsAnalyzer.analyze(session: session) : indoorOnly(MethodVersion.biomechanicsSingleSource),
+            intervals: session.isIndoorRun ? IntervalDetector.detect(session: session) : indoorOnly(MethodVersion.intervalHysteresis),
+            lactateThreshold: session.isIndoorRun ? LactateThresholdEstimator.estimate(session: session) : indoorOnly(MethodVersion.lactateThresholdDeflection),
+            deviceAgreement: session.isIndoorRun ? DeviceAgreementAnalyzer.analyze(session: session) : indoorOnly(MethodVersion.deviceAgreementBlandAltman))
     }
 }

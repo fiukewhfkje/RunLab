@@ -30,7 +30,7 @@ struct OnboardingSheetView: View {
                             .foregroundStyle(.secondary)
                     }
                     VStack(alignment: .leading, spacing: RunLabSpacing.lg) {
-                        featureRow("Indoor Runs", systemImage: "applewatch")
+                        featureRow("Apple Watch Workouts", systemImage: "applewatch")
                         featureRow("Heart Rate & VO₂ Max", systemImage: "heart.fill")
                         featureRow("Syncs with Apple Health", systemImage: "arrow.triangle.2.circlepath")
                     }

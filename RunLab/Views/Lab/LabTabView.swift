@@ -71,10 +71,10 @@ struct LabTabView: View {
                     } label: {
                         Image(systemName: "arrow.left.arrow.right")
                     }
-                    .disabled(appStore.activeSessions.count < 2)
+                    .disabled(appStore.runningSessions.count < 2)
                     .accessibilityLabel("Compare runs")
                     .accessibilityHint(
-                        appStore.activeSessions.count < 2
+                        appStore.runningSessions.count < 2
                             ? "Add two runs to compare them."
                             : "Compare heart rate and run metrics."
                     )
@@ -120,7 +120,7 @@ struct LabTabView: View {
     private var sectionContent: some View {
         switch selectedSection {
         case .trends:
-            if appStore.activeSessions.isEmpty && appStore.activeOutdoorVO2Samples.isEmpty {
+            if appStore.indoorRuns.isEmpty && appStore.activeOutdoorVO2Samples.isEmpty {
                 ContentUnavailableView(
                     "No Trends Yet",
                     systemImage: "chart.xyaxis.line",
@@ -133,7 +133,7 @@ struct LabTabView: View {
                 )
             }
         case .records:
-            if appStore.activeSessions.isEmpty {
+            if appStore.indoorRuns.isEmpty {
                 ContentUnavailableView(
                     "No Indoor PRs Yet",
                     systemImage: "trophy",

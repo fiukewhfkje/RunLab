@@ -110,7 +110,7 @@ struct IntegrationPipelineTests {
     func demoCohortFullPipelineAndIsolation() async throws {
         let referenceDate = Date(timeIntervalSince1970: 1_767_000_000)
         let cohort = DemoDatasetGenerator().generateCohort(referenceDate: referenceDate)
-        #expect(cohort.sessions.count == 14)
+        #expect(cohort.sessions.count == 18)
 
         let tempDir = FileManager.default.temporaryDirectory.appendingPathComponent("runlab-demo-iso-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: tempDir) }

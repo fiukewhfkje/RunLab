@@ -63,6 +63,49 @@ struct ViewModelTests {
     let fixedNow = Date(timeIntervalSince1970: 1_767_000_000)
 
     @MainActor
+    @Test func watchWalkMergesOnceInEitherSyncOrder() async throws {
+        for watchFirst in [true, false] {
+            let store = MockSessionStore()
+            let health = MockHealthService()
+            let app = RunLabAppStore(store: store, healthService: health, nowProvider: { [fixedNow] in fixedNow })
+            let start = fixedNow.addingTimeInterval(-1800)
+            var walk = HealthKitWorkoutRecord(startDate: start, endDate: fixedNow, watchTotalDistanceMeters: 3200)
+            walk.activity = .walking
+            await health.configure(delta: HealthSyncDelta(addedOrUpdatedWorkouts: [walk]))
+            await app.bootstrap()
+            if watchFirst { await app.requestHealthAccessAndSync() }
+            let record = TreadmillSessionRecord(startDate: start, endDate: fixedNow, captureMode: .ftmsLive, totalDistanceMeters: 3250)
+            _ = try await app.saveRecordedTreadmillSession(record)
+            await app.requestHealthAccessAndSync()
+            _ = try await app.saveRecordedTreadmillSession(record)
+            let linked = try #require(app.realSessions.first)
+            #expect(app.realSessions.count == 1)
+            #expect(linked.isMatched && linked.activity == .walking)
+            #expect(linked.matchMetadata?.userConfirmed == false)
+            #expect(linked.primaryDistanceMeters?.value == 3250)
+            #expect(app.runningStats.totalRuns == 0)
+            #expect(try await store.loadAllSessions().count == 1)
+        }
+    }
+
+    @MainActor
+    @Test func overlappingWatchWorkoutsRequireManualSelection() async throws {
+        let health = MockHealthService()
+        let app = RunLabAppStore(store: MockSessionStore(), healthService: health)
+        let start = fixedNow.addingTimeInterval(-1800)
+        var walk = HealthKitWorkoutRecord(startDate: start, endDate: fixedNow)
+        walk.activity = .walking
+        var other = walk
+        other.id = UUID()
+        await health.configure(delta: HealthSyncDelta(addedOrUpdatedWorkouts: [walk, other]))
+        await app.bootstrap()
+        await app.requestHealthAccessAndSync()
+        let belt = try await app.saveRecordedTreadmillSession(.init(startDate: start, endDate: fixedNow, captureMode: .ftmsLive))
+        #expect(app.matchCandidates(for: belt).count == 2)
+        #expect(app.realSessions.allSatisfy { !$0.isMatched })
+    }
+
+    @MainActor
     @Test("Demo mode toggles cleanly, exposes 14 runs with analytics, and never writes demo sessions to disk")
     func demoModeIsolationInAppStore() async throws {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("runlab-vm-\(UUID().uuidString)")
@@ -78,7 +121,16 @@ struct ViewModelTests {
 
         await appStore.toggleDemoMode(true)
         #expect(appStore.isDemoMode)
-        #expect(appStore.activeSessions.count == 14)
+        #expect(appStore.activeSessions.count == 18)
+        #expect(appStore.runningSessions.count == 15)
+        for session in appStore.activeSessions where !session.isIndoorRun {
+            let analysis = try #require(appStore.analysis(for: session.id))
+            #expect(analysis.averageHeartRateBPM != nil)
+            #expect(!analysis.synchronizedTrace.isEmpty)
+            #expect(!analysis.flatEquivalent.isAvailable)
+            #expect(!appStore.effectiveVO2Max(for: session.id).isAvailable)
+            #expect(analysis.synchronizedTrace.allSatisfy { $0.estimatedVO2MLKgMin == nil })
+        }
         #expect(appStore.longitudinalVO2Max.isAvailable)
         #expect(appStore.racePredictions.isAvailable)
         #expect(appStore.deviceAgreementSummary.isAvailable)

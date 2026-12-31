@@ -12,7 +12,7 @@ struct TrendsAndComparisonSectionView: View {
 
     var body: some View {
         let now = Date()
-        let sessions = appStore.activeSessions.reversed()
+        let sessions = appStore.indoorRuns.reversed()
         let volumeSamples: [VolumeSessionSample] = sessions.compactMap { session in
             guard session.startDate <= now else { return nil }
             let analysis = appStore.analysis(for: session.id)

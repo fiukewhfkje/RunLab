@@ -42,6 +42,7 @@ struct CaptureTabView: View {
     @State private var showingDiagnostics = false
     @State private var showingEndConfirmation = false
     @State private var saving = false
+    @State private var activity = WorkoutActivity.running
     @State private var pendingRecord: TreadmillSessionRecord?
     @State private var saveError: String?
     @State private var livePulse = false
@@ -96,7 +97,7 @@ struct CaptureTabView: View {
                 ToolbarItemGroup(placement: .topBarTrailing) {
                     Menu {
                         Button(action: onOpenManualEntry) {
-                            Label("Log Run", systemImage: "pencil.line")
+                            Label("Log Workout", systemImage: "pencil.line")
                         }
                         Button {
                             showingDiagnostics = true
@@ -303,7 +304,7 @@ struct CaptureTabView: View {
                 .accessibilityHidden(true)
 
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Log Run")
+                    Text("Log Workout")
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(.primary)
                     Text("No Bluetooth treadmill?")
@@ -590,6 +591,7 @@ struct CaptureTabView: View {
                         .buttonStyle(RunLabSecondaryButtonStyle())
                     }
                 } else if captureVM.isConnected {
+                    TreadmillActivityPicker(activity: $activity)
                     Button {
                         captureVM.startRecording()
                     } label: {
@@ -710,9 +712,11 @@ struct CaptureTabView: View {
         guard !saving, record.captureMode == .ftmsLive else { return }
         saving = true
         defer { saving = false }
+        var record = record
+        record.activity = activity
         pendingRecord = record
         do {
-            let saved = try await appStore.saveRecordedTreadmillSession(record, title: "Treadmill Run")
+            let saved = try await appStore.saveRecordedTreadmillSession(record, title: "Treadmill \(activity.name)")
             pendingRecord = nil
             saveError = nil
             onSavedSession(saved.id)

@@ -21,6 +21,7 @@ struct ManualConsoleEntrySheet: View {
 
     @Environment(\.dismiss) private var dismiss
     @FocusState private var focusedField: Field?
+    @State private var activity = WorkoutActivity.running
     @State private var start = Date.now
     @State private var minutes = ""
     @State private var seconds = ""
@@ -169,9 +170,9 @@ struct ManualConsoleEntrySheet: View {
     }
 
     private var navigationTitleText: String {
-        if existing == nil { return "Log Run" }
+        if existing == nil { return "Log Workout" }
         if existing?.treadmillSession?.manualEntry == nil && focusIncline { return "Add Incline" }
-        return "Edit Run"
+        return "Edit Workout"
     }
 
     var body: some View {
@@ -183,6 +184,9 @@ struct ManualConsoleEntrySheet: View {
                     }
                 }
 
+                if existing == nil {
+                    Section { TreadmillActivityPicker(activity: $activity) }
+                }
                 Section {
                     field("Distance (\(units.distanceUnitShort))", placeholder: "0.00", text: $distance, keyboard: .decimalPad, focus: .distance)
                     field("Minutes", placeholder: "0", text: $minutes, keyboard: .numberPad, focus: .minutes)
@@ -197,7 +201,7 @@ struct ManualConsoleEntrySheet: View {
                             .foregroundStyle(impliedPaceText == "—" ? Color.secondary : RunLabTheme.speed)
                     }
                 } header: {
-                    Text("Run Totals")
+                    Text("Workout Totals")
                 } footer: {
                     if let message = validationMessage {
                         Text(message).foregroundStyle(RunLabTheme.warning)
@@ -313,11 +317,11 @@ struct ManualConsoleEntrySheet: View {
     private func save() {
         guard !saving, let entry, let duration else { return }
         if existingSessionID != nil && existing == nil {
-            failure = "This run is no longer available."
+            failure = "This workout is no longer available."
             return
         }
         if existing?.treadmillSession.map({ $0.manualEntry == nil }) == true {
-            failure = "This run already has a Bluetooth treadmill recording."
+            failure = "This workout already has a Bluetooth treadmill recording."
             return
         }
         saving = true
@@ -325,13 +329,14 @@ struct ManualConsoleEntrySheet: View {
             defer { saving = false }
             do {
                 let note = notes.trimmingCharacters(in: .whitespacesAndNewlines)
-                let runTitle = existing?.title ?? "Treadmill Run"
+                let runTitle = existing?.title ?? "Treadmill \(activity.name)"
                 _ = try await appStore.saveManualConsoleEntry(
                     forSessionID: existingSessionID,
                     title: runTitle,
                     startDate: start,
                     durationSeconds: duration,
                     entry: entry,
+                    activity: existing?.activity ?? activity,
                     notes: note.isEmpty ? nil : note
                 )
                 dismiss()
@@ -339,5 +344,17 @@ struct ManualConsoleEntrySheet: View {
                 failure = error.localizedDescription
             }
         }
+    }
+}
+
+struct TreadmillActivityPicker: View {
+    @Binding var activity: WorkoutActivity
+
+    var body: some View {
+        Picker("Treadmill activity", selection: $activity) {
+            Text("Run").tag(WorkoutActivity.running)
+            Text("Walk").tag(WorkoutActivity.walking)
+        }
+        .pickerStyle(.segmented)
     }
 }

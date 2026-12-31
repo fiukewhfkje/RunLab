@@ -70,6 +70,7 @@ public protocol HealthKitServiceProtocol: Sendable {
     var isHealthDataAvailable: Bool { get }
     func requestReadAuthorization() async throws -> HealthAuthorizationState
     func fetchWorkoutDelta(anchorData: Data?) async throws -> HealthSyncDelta
+    func fetchWorkoutDelta(anchorData: Data?, forceFullRefresh: Bool) async throws -> HealthSyncDelta
     func refreshSamples(forWorkoutIDs workoutIDs: [UUID]) async throws -> [HealthKitWorkoutRecord]
     func fetchOutdoorVO2Max(limit: Int) async throws -> [OutdoorVO2MaxSample]
     func saveIndoorVO2MaxSamples(_ samples: [IndoorVO2HealthSample]) async
@@ -78,6 +79,10 @@ public protocol HealthKitServiceProtocol: Sendable {
 }
 
 public extension HealthKitServiceProtocol {
+    func fetchWorkoutDelta(anchorData: Data?, forceFullRefresh: Bool) async throws -> HealthSyncDelta {
+        try await fetchWorkoutDelta(anchorData: forceFullRefresh ? nil : anchorData)
+    }
+
     func saveIndoorVO2MaxSamples(_ samples: [IndoorVO2HealthSample]) async {}
 }
 
