@@ -136,11 +136,6 @@ public final class TreadmillCaptureViewModel {
         }
     }
 
-    public func resumeConnection() {
-        guard !isReplayMode, hasActiveLivePeripheral else { return }
-        liveClient.resumeConnection()
-    }
-
     public var waitingForTelemetry: Bool {
         isRecording && !isReplayMode && !isPaused && (recordedSampleCount == 0 || isSignalStale)
     }

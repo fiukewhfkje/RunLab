@@ -227,13 +227,11 @@ public protocol TreadmillBLEClientProtocol: Sendable {
     func stopScanning() async
     func connect(to deviceID: UUID) async
     func disconnect() async
-    @MainActor func resumeConnection()
     @MainActor func beginSession()
     func finalizeSessionRecord(machineLabel: String?) async -> TreadmillSessionRecord?
 }
 
 extension TreadmillBLEClientProtocol {
-    @MainActor public func resumeConnection() {}
     @MainActor public func beginSession() {}
     public func finalizeSessionRecord(machineLabel: String?) async -> TreadmillSessionRecord? { nil }
 }

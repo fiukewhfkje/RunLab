@@ -21,7 +21,7 @@ final class FTMSTreadmillManager: NSObject, TreadmillBLEClientProtocol,
     private var staleTask: Task<Void, Never>?
     private var flushTask: Task<Void, Never>?
     private var isStale = false
-    private var isNotifying = false
+    private var connection = FTMSConnectionPolicy()
     private var reconnectTask: Task<Void, Never>?
     private var scanTimeoutTask: Task<Void, Never>?
     private var connectTimeoutTask: Task<Void, Never>?
@@ -175,8 +175,12 @@ final class FTMSTreadmillManager: NSObject, TreadmillBLEClientProtocol,
         assembler = .init()
         features = nil
         isStale = false
-        isNotifying = false
+        connection = FTMSConnectionPolicy()
         emit(.stateChanged(.connecting(deviceName: label)))
+        startConnection(device)
+    }
+
+    private func startConnection(_ device: CBPeripheral) {
         connectTimeoutTask?.cancel()
         connectTimeoutTask = Task { [weak self] in
             do { try await Task.sleep(for: .seconds(12)) } catch { return }
@@ -208,7 +212,7 @@ final class FTMSTreadmillManager: NSObject, TreadmillBLEClientProtocol,
         staleTask = nil
         flush()
         let hadSelected = selected != nil
-        if reason != nil, hadSelected, !isStale, isNotifying || assembler.lastDate != nil {
+        if reason != nil, hadSelected, !isStale, connection.isSubscribed || assembler.lastDate != nil {
             let staleSince = assembler.lastDate ?? Date()
             isStale = true
             emit(.signalStale(since: staleSince))
@@ -216,7 +220,7 @@ final class FTMSTreadmillManager: NSObject, TreadmillBLEClientProtocol,
         if hadSelected {
             assembler.markDisconnected()
         }
-        isNotifying = false
+        connection = FTMSConnectionPolicy()
         isStale = false
         peripherals.removeAll()
         discoveries.removeAll()
@@ -229,22 +233,6 @@ final class FTMSTreadmillManager: NSObject, TreadmillBLEClientProtocol,
         emit(.stateChanged(.disconnected(reason: reason)))
     }
 
-    func resumeConnection() {
-        guard let device = selected, central.state == .poweredOn else { return }
-        switch device.state {
-        case .disconnected:
-            reconnect(device)
-        case .connected:
-            guard isNotifying,
-                  let ftms = device.services?.first(where: { $0.uuid == service }),
-                  let data = ftms.characteristics?.first(where: { $0.uuid == telemetry }) else { return }
-            if !data.isNotifying || isStale || assembler.lastDate == nil {
-                device.setNotifyValue(true, for: data)
-            }
-        default: break
-        }
-    }
-
     func beginSession() {
         flushTask?.cancel()
         flushTask = nil
@@ -252,10 +240,12 @@ final class FTMSTreadmillManager: NSObject, TreadmillBLEClientProtocol,
         staleTask?.cancel()
         staleTask = nil
         isStale = false
-        resumeConnection()
+        connection.beginRecording()
     }
 
     func finalizeSessionRecord(machineLabel: String?) async -> TreadmillSessionRecord? {
+        connection.endRecording()
+        if reconnectTask != nil || connectTimeoutTask != nil { finish(nil) }
         flush()
         return assembler.finalize(machineLabel: machineLabel ?? label, featureFlags: features, captureMode: .ftmsLive)
     }
@@ -268,22 +258,13 @@ final class FTMSTreadmillManager: NSObject, TreadmillBLEClientProtocol,
 
     func centralManager(_ central: CBCentralManager, didFailToConnect peripheral: CBPeripheral, error: Error?) {
         guard peripheral === selected else { return }
-        if connectTimeoutTask != nil || central.state != .poweredOn {
-            return finish("Couldn’t connect to \(label). Wake the treadmill and try again.")
-        }
-        reconnectTask?.cancel()
-        reconnectTask = Task { [weak self, weak peripheral] in
-            do { try await Task.sleep(for: .seconds(3)) } catch { return }
-            guard let self, let peripheral, peripheral === self.selected,
-                  peripheral.state == .disconnected, self.central.state == .poweredOn else { return }
-            self.reconnect(peripheral)
-        }
+        finish("Couldn’t connect to \(label). Wake the treadmill and try again.")
     }
 
     func centralManager(_ central: CBCentralManager, didDisconnectPeripheral peripheral: CBPeripheral, error: Error?) {
         guard peripheral === selected else { return }
-        let hadLiveSignal = isNotifying || assembler.lastDate != nil
-        isNotifying = false
+        let hadLiveSignal = connection.isSubscribed
+        let retry = connection.disconnectAndShouldRetry(receivedData: assembler.lastDate != nil)
         connectTimeoutTask?.cancel()
         connectTimeoutTask = nil
         staleTask?.cancel()
@@ -295,15 +276,21 @@ final class FTMSTreadmillManager: NSObject, TreadmillBLEClientProtocol,
             isStale = true
             emit(.signalStale(since: staleSince))
         }
-        guard central.state == .poweredOn else { return finish("Connection lost. Try scanning again.") }
-        reconnect(peripheral)
-    }
-
-    private func reconnect(_ peripheral: CBPeripheral) {
-        reconnectTask?.cancel()
-        reconnectTask = nil
+        guard retry, central.state == .poweredOn else {
+            return finish("Connection lost. Scan again when nearby.")
+        }
         emit(.stateChanged(.reconnecting(deviceName: label)))
-        central.connect(peripheral)
+        let deadline = ContinuousClock.now.advanced(by: .seconds(15))
+        reconnectTask = Task { [weak self, weak peripheral] in
+            do { try await Task.sleep(for: .seconds(3)) } catch { return }
+            guard let self, let peripheral, !Task.isCancelled, peripheral === self.selected else { return }
+            self.reconnectTask = nil
+            guard self.connection.isRecording, self.central.state == .poweredOn,
+                  peripheral.state == .disconnected, ContinuousClock.now < deadline else {
+                return self.finish("Connection lost. Scan again when nearby.")
+            }
+            self.startConnection(peripheral)
+        }
     }
 
     func peripheral(_ peripheral: CBPeripheral, didDiscoverServices error: Error?) {
@@ -321,6 +308,7 @@ final class FTMSTreadmillManager: NSObject, TreadmillBLEClientProtocol,
               data.properties.contains(.notify) else {
             return finish("Couldn’t read treadmill telemetry from \(label). Try again.")
         }
+        guard connection.requestSubscription() else { return }
         if let flags = characteristics.first(where: { $0.uuid == feature && $0.properties.contains(.read) }) {
             peripheral.readValue(for: flags)
         }
@@ -331,27 +319,25 @@ final class FTMSTreadmillManager: NSObject, TreadmillBLEClientProtocol,
                     error: Error?) {
         guard peripheral === selected, characteristic.uuid == telemetry else { return }
         guard error == nil, characteristic.isNotifying else {
-            isNotifying = false
             return finish("Couldn’t start live updates from \(label). Try again.")
         }
-        isNotifying = true
+        connection.confirmSubscription()
+        guard connection.isSubscribed else { return }
         connectTimeoutTask?.cancel()
         connectTimeoutTask = nil
         reconnectTask?.cancel()
         reconnectTask = nil
         emit(.stateChanged(.connected(deviceName: label)))
-
     }
 
     private func watchSignal(since date: Date) {
         staleTask?.cancel()
         staleTask = Task { [weak self, timeout = assembler.staleThresholdSeconds] in
             do { try await Task.sleep(for: .seconds(timeout)) } catch { return }
-            guard let self, !Task.isCancelled, self.selected != nil, self.isNotifying, !self.isStale else { return }
+            guard let self, !Task.isCancelled, self.selected != nil, self.connection.isSubscribed, !self.isStale else { return }
             self.staleTask = nil
             self.isStale = true
             self.emit(.signalStale(since: date))
-            self.resumeConnection()
         }
     }
 

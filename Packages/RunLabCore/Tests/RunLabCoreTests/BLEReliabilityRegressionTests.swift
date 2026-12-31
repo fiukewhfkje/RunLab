@@ -7,8 +7,6 @@ private final class ReliabilityMockBLE: TreadmillBLEClientProtocol, @unchecked S
     var scanCount = 0
     var connectCount = 0
     var beginSessionCount = 0
-    var resumes = 0
-    @MainActor func resumeConnection() { resumes += 1 }
 
     func events() -> AsyncStream<BLEClientEvent> { channel.stream }
     func emit(_ event: BLEClientEvent) { channel.continuation.yield(event) }
@@ -34,8 +32,6 @@ struct BLEReliabilityRegressionTests {
     @MainActor @Test func quietTreadmillStartsAndRecoversWithoutResettingCapture() async throws {
         let ble = ReliabilityMockBLE()
         let vm = TreadmillCaptureViewModel(liveClient: ble)
-        vm.resumeConnection()
-        #expect(ble.resumes == 0)
         ble.emit(.stateChanged(.connected(deviceName: "T6")))
         ble.emit(.signalStale(since: Date()))
         ble.emit(.sampleReceived(.init(timestamp: Date(), elapsedMonotonicSeconds: 0, speedMetersPerSecond: 0)))
@@ -44,8 +40,7 @@ struct BLEReliabilityRegressionTests {
         #expect(vm.isConnected && !vm.isSignalStale)
         vm.startRecording()
         #expect(vm.waitingForTelemetry)
-        vm.resumeConnection()
-        #expect(ble.resumes == 1 && ble.beginSessionCount == 1)
+        #expect(ble.beginSessionCount == 1)
         ble.emit(.sampleReceived(.init(timestamp: Date(), elapsedMonotonicSeconds: 1, speedMetersPerSecond: 2)))
         try await eventually { vm.recordedSampleCount == 1 }
         #expect(!vm.waitingForTelemetry)
@@ -56,6 +51,50 @@ struct BLEReliabilityRegressionTests {
         ble.emit(.sampleReceived(.init(timestamp: Date(), elapsedMonotonicSeconds: 7, speedMetersPerSecond: 3)))
         try await eventually { vm.recordedSampleCount == 2 }
         #expect(!vm.waitingForTelemetry && vm.isRecording)
+    }
+
+    @Test func oneSubscriptionPerLinkAndOneRetryPerSelection() {
+        var policy = FTMSConnectionPolicy()
+        let initialRequest = policy.requestSubscription()
+        #expect(initialRequest)
+        let duplicateRequest = policy.requestSubscription()
+        #expect(!duplicateRequest)
+        policy.confirmSubscription()
+        policy.beginRecording()
+        let activeRequest = policy.requestSubscription()
+        #expect(!activeRequest)
+        let firstRetry = policy.disconnectAndShouldRetry(receivedData: true)
+        #expect(firstRetry)
+        let reconnectRequest = policy.requestSubscription()
+        #expect(reconnectRequest)
+        policy.confirmSubscription()
+        let secondRetry = policy.disconnectAndShouldRetry(receivedData: true)
+        #expect(!secondRetry)
+    }
+
+    @Test func noRetriesDuringSetupIdleSilenceOrAfterSaving() {
+        var policy = FTMSConnectionPolicy()
+        let setupRequest = policy.requestSubscription()
+        #expect(setupRequest)
+        let setupRetry = policy.disconnectAndShouldRetry(receivedData: true)
+        #expect(!setupRetry)
+        let idleRequest = policy.requestSubscription()
+        #expect(idleRequest)
+        policy.confirmSubscription()
+        let idleRetry = policy.disconnectAndShouldRetry(receivedData: true)
+        #expect(!idleRetry)
+        let silentRequest = policy.requestSubscription()
+        #expect(silentRequest)
+        policy.confirmSubscription()
+        policy.beginRecording()
+        let silentRetry = policy.disconnectAndShouldRetry(receivedData: false)
+        #expect(!silentRetry)
+        let finalRequest = policy.requestSubscription()
+        #expect(finalRequest)
+        policy.confirmSubscription()
+        policy.endRecording()
+        let finalRetry = policy.disconnectAndShouldRetry(receivedData: true)
+        #expect(!finalRetry)
     }
 
     @Test func shortDisconnectBreaksSpeedIntegrationAndRecordsGap() throws {
