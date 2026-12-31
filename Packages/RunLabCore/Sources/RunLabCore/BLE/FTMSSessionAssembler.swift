@@ -17,6 +17,7 @@ public struct FTMSSessionAssembler: Sendable {
     private var offset = 0.0
     private var measured: Double?
     private var derived: Double?
+    private var disconnectedSinceLastPacket = false
 
     private mutating func warn(_ message: String) {
         if !parserWarnings.contains(message) { parserWarnings.append(message) }
@@ -24,6 +25,15 @@ public struct FTMSSessionAssembler: Sendable {
 
     public init(staleThresholdSeconds: TimeInterval = 5) {
         self.staleThresholdSeconds = staleThresholdSeconds
+    }
+
+    @discardableResult
+    public mutating func markDisconnected() -> TreadmillSample? {
+        let completed = flush()
+        if lastDate != nil {
+            disconnectedSinceLastPacket = true
+        }
+        return completed
     }
 
     @discardableResult
@@ -36,11 +46,12 @@ public struct FTMSSessionAssembler: Sendable {
         }
         if origin == nil { origin = monotonicSeconds }
         let elapsed = monotonicSeconds - (origin ?? monotonicSeconds)
-        let gap = monotonicSeconds - (lastTime ?? monotonicSeconds) > staleThresholdSeconds
+        let gap = disconnectedSinceLastPacket || monotonicSeconds - (lastTime ?? monotonicSeconds) > staleThresholdSeconds
         let fields = (packet.flags ^ 1) & 0x1fff
         let merge = !gap && pendingFields & fields == 0 &&
             elapsed <= (pending?.elapsedMonotonicSeconds ?? elapsed) + Self.mergeWindow
         let completed = merge ? nil : flush()
+        disconnectedSinceLastPacket = false
         if gap, let lastDate {
             interruptionIntervals.append(.init(start: lastDate, end: receivedAt))
         }

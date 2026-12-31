@@ -42,6 +42,13 @@ public struct LocalStorageSummary: Codable, Sendable, Equatable {
     }
 }
 
+extension MatchedRunSession {
+    static func newestFirst(_ lhs: Self, _ rhs: Self) -> Bool {
+        if lhs.startDate != rhs.startDate { return lhs.startDate > rhs.startDate }
+        return lhs.id.uuidString < rhs.id.uuidString
+    }
+}
+
 public actor LocalSessionStore: SessionStoreProtocol {
     public static func defaultRootDirectory() -> URL {
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
@@ -61,6 +68,12 @@ public actor LocalSessionStore: SessionStoreProtocol {
     private let hiddenHealthKitWorkoutsURL: URL
     private let outdoorVO2URL: URL
 
+    private static let storedDates = JSONDecoder.DateDecodingStrategy.custom { decoder in
+        let text = try decoder.singleValueContainer().decode(String.self)
+        let style = Date.ISO8601FormatStyle(includingFractionalSeconds: text.contains("."))
+        return try style.parse(text)
+    }
+
     private let encoder: JSONEncoder
     private let decoder: JSONDecoder
 
@@ -74,12 +87,15 @@ public actor LocalSessionStore: SessionStoreProtocol {
         self.outdoorVO2URL = rootDirectory.appendingPathComponent("outdoor_vo2.json", isDirectory: false)
 
         let encoder = JSONEncoder()
-        encoder.dateEncodingStrategy = .iso8601
+        encoder.dateEncodingStrategy = .custom { date, encoder in
+            var container = encoder.singleValueContainer()
+            try container.encode(date.ISO8601Format(.init(includingFractionalSeconds: true)))
+        }
         encoder.outputFormatting = [.sortedKeys]
         self.encoder = encoder
 
         let decoder = JSONDecoder()
-        decoder.dateDecodingStrategy = .iso8601
+        decoder.dateDecodingStrategy = Self.storedDates
         self.decoder = decoder
     }
 
@@ -120,7 +136,7 @@ public actor LocalSessionStore: SessionStoreProtocol {
                     do {
                         let data = try Data(contentsOf: fileURL)
                         let localDecoder = JSONDecoder()
-                        localDecoder.dateDecodingStrategy = .iso8601
+                        localDecoder.dateDecodingStrategy = Self.storedDates
                         let session = try localDecoder.decode(MatchedRunSession.self, from: data)
                         if session.isDemo || session.treadmillSession?.captureMode == .syntheticDemo {
                             return .demo(fileURL, filename)
@@ -153,16 +169,25 @@ public actor LocalSessionStore: SessionStoreProtocol {
             }
         }
 
-        sessions.sort { lhs, rhs in
-            if lhs.startDate != rhs.startDate {
-                return lhs.startDate > rhs.startDate
-            }
-            return lhs.id.uuidString < rhs.id.uuidString
-        }
+        sessions.sort(by: MatchedRunSession.newestFirst)
         return sessions
     }
 
-    public func saveSession(_ session: MatchedRunSession) async throws {
+    public func applyHealthChange(id: UUID, expected: MatchedRunSession?, replacement: MatchedRunSession?) async throws {
+        let url = sessionFileURL(for: id)
+        let current = FileManager.default.fileExists(atPath: url.path)
+            ? try decoder.decode(MatchedRunSession.self, from: Data(contentsOf: url)) : nil
+        guard current == expected else {
+            throw LocalStoreError.writeFailed("Workout changed during sync. Sync again to refresh it.")
+        }
+        if let replacement {
+            try saveSession(replacement)
+        } else {
+            try deleteSession(id: id)
+        }
+    }
+
+    public func saveSession(_ session: MatchedRunSession) throws {
         guard !session.isDemo, session.treadmillSession?.captureMode != .syntheticDemo else {
             throw LocalStoreError.demoSessionRejected
         }
@@ -172,7 +197,7 @@ public actor LocalSessionStore: SessionStoreProtocol {
         try atomicWrite(data: data, to: targetURL)
     }
 
-    public func deleteSession(id: UUID) async throws {
+    public func deleteSession(id: UUID) throws {
         let fm = FileManager.default
         let targetURL = sessionFileURL(for: id)
         if fm.fileExists(atPath: targetURL.path) {

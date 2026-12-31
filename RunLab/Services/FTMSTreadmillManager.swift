@@ -21,6 +21,7 @@ final class FTMSTreadmillManager: NSObject, TreadmillBLEClientProtocol,
     private var staleTask: Task<Void, Never>?
     private var flushTask: Task<Void, Never>?
     private var isStale = false
+    private var isNotifying = false
     private var reconnectTask: Task<Void, Never>?
     private var scanTimeoutTask: Task<Void, Never>?
     private var connectTimeoutTask: Task<Void, Never>?
@@ -165,9 +166,16 @@ final class FTMSTreadmillManager: NSObject, TreadmillBLEClientProtocol,
 
         selected = device
         label = chosenLabel
+        flushTask?.cancel()
+        flushTask = nil
+        staleTask?.cancel()
+        staleTask = nil
+        reconnectTask?.cancel()
+        reconnectTask = nil
         assembler = .init()
         features = nil
         isStale = false
+        isNotifying = false
         emit(.stateChanged(.connecting(deviceName: label)))
         connectTimeoutTask?.cancel()
         connectTimeoutTask = Task { [weak self] in
@@ -199,6 +207,17 @@ final class FTMSTreadmillManager: NSObject, TreadmillBLEClientProtocol,
         staleTask?.cancel()
         staleTask = nil
         flush()
+        let hadSelected = selected != nil
+        if reason != nil, hadSelected, !isStale, isNotifying || assembler.lastDate != nil {
+            let staleSince = assembler.lastDate ?? Date()
+            isStale = true
+            emit(.signalStale(since: staleSince))
+        }
+        if hadSelected {
+            assembler.markDisconnected()
+        }
+        isNotifying = false
+        isStale = false
         peripherals.removeAll()
         discoveries.removeAll()
         emit(.discovered([]))
@@ -212,7 +231,13 @@ final class FTMSTreadmillManager: NSObject, TreadmillBLEClientProtocol,
 
     func beginSession() {
         flushTask?.cancel()
+        flushTask = nil
         assembler = .init()
+        staleTask?.cancel()
+        staleTask = nil
+        if selected != nil && isNotifying && !isStale {
+            watchSignal(since: Date())
+        }
     }
 
     func finalizeSessionRecord(machineLabel: String?) async -> TreadmillSessionRecord? {
@@ -232,14 +257,26 @@ final class FTMSTreadmillManager: NSObject, TreadmillBLEClientProtocol,
 
     func centralManager(_ central: CBCentralManager, didDisconnectPeripheral peripheral: CBPeripheral, error: Error?) {
         guard peripheral === selected else { return }
+        let hadLiveSignal = isNotifying || assembler.lastDate != nil
+        isNotifying = false
+        connectTimeoutTask?.cancel()
+        connectTimeoutTask = nil
         staleTask?.cancel()
         staleTask = nil
         flush()
-        guard central.state == .poweredOn, reconnectTask == nil else { return finish("Connection lost. Try scanning again.") }
-        reconnectTask = Task { [weak self] in
-            do { try await Task.sleep(for: .seconds(20)) } catch { return }
-            guard !Task.isCancelled else { return }
-            self?.finish("Connection lost. Try scanning again.")
+        let staleSince = assembler.lastDate ?? Date()
+        assembler.markDisconnected()
+        if hadLiveSignal && !isStale {
+            isStale = true
+            emit(.signalStale(since: staleSince))
+        }
+        guard central.state == .poweredOn else { return finish("Connection lost. Try scanning again.") }
+        if reconnectTask == nil {
+            reconnectTask = Task { [weak self] in
+                do { try await Task.sleep(for: .seconds(20)) } catch { return }
+                guard !Task.isCancelled else { return }
+                self?.finish("Connection lost. Try scanning again.")
+            }
         }
         emit(.stateChanged(.reconnecting(deviceName: label)))
         central.connect(peripheral)
@@ -270,21 +307,24 @@ final class FTMSTreadmillManager: NSObject, TreadmillBLEClientProtocol,
                     error: Error?) {
         guard peripheral === selected, characteristic.uuid == telemetry else { return }
         guard error == nil, characteristic.isNotifying else {
+            isNotifying = false
             return finish("Couldn’t start live updates from \(label). Try again.")
         }
+        isNotifying = true
         connectTimeoutTask?.cancel()
         connectTimeoutTask = nil
         reconnectTask?.cancel()
         reconnectTask = nil
         emit(.stateChanged(.connected(deviceName: label)))
-        if staleTask == nil { watchSignal(since: Date()) }
+        if !isStale && staleTask == nil { watchSignal(since: Date()) }
     }
 
     private func watchSignal(since date: Date) {
         staleTask?.cancel()
         staleTask = Task { [weak self, timeout = assembler.staleThresholdSeconds] in
             do { try await Task.sleep(for: .seconds(timeout)) } catch { return }
-            guard let self, !Task.isCancelled else { return }
+            guard let self, !Task.isCancelled, self.selected != nil, self.isNotifying, !self.isStale else { return }
+            self.staleTask = nil
             self.isStale = true
             self.emit(.signalStale(since: date))
         }

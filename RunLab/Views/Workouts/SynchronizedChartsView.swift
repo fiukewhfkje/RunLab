@@ -47,7 +47,7 @@ enum WorkoutTelemetryFormatting {
             default: (units == .imperial ? RunLabFormatting.metersPerMile : 1000, units.paceUnitShort)
             }
             let seconds = meters / metersPerSecond
-            guard seconds.isFinite, seconds > 0, seconds < 3600 else { return nil }
+            guard seconds.isFinite, seconds > 0, seconds.rounded() < 3600 else { return nil }
             let rounded = Int(seconds.rounded())
             return (String(format: "%d:%02d", rounded / 60, rounded % 60), suffix)
         case .speed:
@@ -1312,6 +1312,7 @@ struct SynchronizedChartsView: View {
                     "Speed",
                     RunLabTheme.speed,
                     unit: units.speedUnitShort,
+                    formatSelection: { WorkoutTelemetryFormatting.formatSpeedOrPace(metersPerSecond: $0, activity: activity, units: units) },
                     rangeFractionDigits: 1...1,
                     height: 136,
                     yDomain: speedDomain,
@@ -1321,15 +1322,7 @@ struct SynchronizedChartsView: View {
                     inlineScrubReadout: isSingleTrack && isScrubbing,
                     selectedValue: { sec, point in
                         guard !isPaused(at: sec, point: point) else { return nil }
-                        let tol = max(speedGapThreshold, speed.binWidth * 0.85)
-                        if speedFromWatchFallback {
-                            return speed.nearestValue(to: sec, maxDistance: tol)
-                        }
-                        if let dotVal = speed.nearestValue(to: sec, maxDistance: tol) {
-                            return dotVal
-                        }
-                        guard let point, let mps = point.speedMetersPerSecond else { return nil }
-                        return RunLabFormatting.speedValue(metersPerSecond: mps, units: units)
+                        return speedMPS(at: sec, point: point)
                     }
                 )
             }
@@ -1595,6 +1588,7 @@ struct SynchronizedChartsView: View {
         _ label: String,
         _ color: Color,
         unit: String,
+        formatSelection: ((Double) -> String)? = nil,
         rangeFractionDigits: ClosedRange<Int>,
         height: CGFloat,
         yDomain: ClosedRange<Double>,
@@ -1647,7 +1641,7 @@ struct SynchronizedChartsView: View {
                             statusPill()
                         } else if let scrubVal {
                             let formatted = scrubVal.formatted(.number.precision(.fractionLength(rangeFractionDigits)))
-                            Text("\(formatted)\(unitSuffix)")
+                            Text(formatSelection?(scrubVal) ?? "\(formatted)\(unitSuffix)")
                                 .font(.subheadline.weight(.bold))
                                 .fontDesign(.rounded)
                                 .foregroundStyle(color)

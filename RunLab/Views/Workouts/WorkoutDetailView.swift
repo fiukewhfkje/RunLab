@@ -130,7 +130,12 @@ struct WorkoutDetailView: View {
         }
         .sheet(isPresented: $showShareCard) {
             if let run, let analysis = appStore.analysis(for: run.id) {
-                RunShareCardSheet(session: run, analysis: analysis, units: units)
+                RunShareCardSheet(
+                    session: run,
+                    analysis: analysis,
+                    units: units,
+                    effectiveVO2Max: appStore.effectiveVO2Max(for: run.id)
+                )
             } else {
                 NavigationStack {
                     ContentUnavailableView("Summary Unavailable", systemImage: "photo")

@@ -31,6 +31,14 @@ $$t_{\text{flat}} = \sum \frac{\Delta t}{r(i)}, \qquad v_{\text{flat}} = \frac{d
 
 **Gating and limits:** Incline must be explicitly measured for at least 80% of moving time (or entered as a manual console average); RunLab **never silently substitutes 0% grade** when incline is missing. Minetti's equation was derived from steady slopes across trained runners and does not model treadmill belt compliance, handrail support, or rapid transient grade changes. Equivalent elevation gain sums positive vertical climb $\sum \max(0, \Delta d \cdot \sin(\arctan(i)))$ and is labeled Derived.
 
+**Recording and coverage decision (2026-12-31)**
+
+- A live recording starts at its first distance counter. A change from 500 to 700 m counts as 200 m. We subtract movement during explicit RunLab pauses, prorating any counter interval that straddles a pause boundary. That approximation assumes constant speed within each interval. The BLE diagnostic trace retains the original packets.
+- A lost signal can occur while the runner keeps moving. The workout clock uses Watch active time when available, subtracting only additional explicit RunLab pauses. Otherwise it uses the treadmill recording window less explicit pauses. Older treadmill-only recordings cannot distinguish pauses from outages, so their interruptions count as unobserved time.
+- For flat pace, unobserved active time counts against the 80% coverage requirement. Recorded stationary time does not. When a partial trace qualifies, the adjusted pace covers only the measured moving segments. A whole-workout Watch elevation estimate remains eligible only when no usable moving grade was recorded. Before expanding that fallback, compare Watch climb with the sum of vertical distances from the Bluetooth segments over the same run. A time-weighted mean can mislead if belt speed changes with grade.
+- For single-run VO₂ estimates, crossing six minutes used to discard another minute of observations at once. The dynamic model now skips 60 seconds through minute five, increases the skip one second per additional second through minute six, then holds at 120 seconds. It still needs four active minutes and 180 usable seconds after warm-up. With totals only, a run needs five minutes and the heart-rate exclusion grows from zero to 60 seconds over the same interval. These are eligibility rules for experimental estimates.
+
+
 ## 3. Decoupled Indoor Race-Time Prediction (Riegel)
 
 Apple Fitness excludes indoor treadmill runs from Cardio Fitness, and Strava excludes indoor treadmill runs from Performance Predictions. RunLab estimates indoor race times (1 Mile, 5K, 10K, Half Marathon) using the empirical [Riegel (1981)](https://en.wikipedia.org/wiki/Peter_Riegel) power law:

@@ -319,7 +319,7 @@ public enum VO2MaxEstimator: Sendable {
     }
 
     private static func activeWindows(_ data: RunData, skipping seconds: Double) -> [TimeIntervalWindow] {
-        var remaining = data.session.activeDurationSeconds >= 360 ? seconds : 0
+        var remaining = min(seconds, max(0, data.session.activeDurationSeconds - 300))
         return data.windows.compactMap { window in
             let start = window.start.addingTimeInterval(remaining)
             remaining = max(0, remaining - window.duration)
@@ -409,7 +409,7 @@ public enum VO2MaxEstimator: Sendable {
 
         let fallbackGrade = data.grade ?? 0
         let totalActive = data.session.activeDurationSeconds
-        let skipSeconds: Double = totalActive >= 360 ? 120 : 60
+        let skipSeconds = min(120, max(60, totalActive - 240))
 
         var vo2Eff = 3.5
         var elapsedActive = 0.0

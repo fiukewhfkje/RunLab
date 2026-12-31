@@ -3,7 +3,7 @@ import Foundation
 public enum EfficiencyAnalyzer: Sendable {
     public static func analyze(session: MatchedRunSession) -> MetricAvailability<EfficiencyResult> {
         let data = RunData(session)
-        let duration = session.activeDurationSeconds
+        let duration = data.seconds
         guard let distance = data.distance, duration >= 300, duration.isFinite,
               data.coverage >= 0.7, let heart = data.hearts.map(\.bpm).runMean, heart.isFinite else {
             return .unavailable(reason: "Insufficient matched distance, duration or heart rate coverage.",

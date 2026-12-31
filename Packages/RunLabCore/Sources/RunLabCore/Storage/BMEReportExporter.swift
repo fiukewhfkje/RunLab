@@ -144,7 +144,7 @@ public struct BMEReportExporter: Sendable {
     private static func formatISODate(_ date: Date) -> String {
         let formatter = DateFormatter()
         formatter.locale = posixLocale
-        formatter.timeZone = TimeZone(secondsFromGMT: 0)
+        formatter.timeZone = .current
         formatter.dateFormat = "yyyy-MM-dd"
         return formatter.string(from: date)
     }
@@ -275,7 +275,7 @@ public struct BMEReportExporter: Sendable {
             lines.append("*No sessions available.*")
             lines.append("")
         } else {
-            lines.append("| Session | Date (UTC) | Speed | Watch Dist | Treadmill Dist | Signed Disagreement | Provenance | Conditions |")
+            lines.append("| Session | Date (local) | Speed | Watch Dist | Treadmill Dist | Signed Disagreement | Provenance | Conditions |")
             lines.append("|---|---|---:|---:|---:|---:|---|---|")
 
             for session in sortedSessions {

@@ -182,6 +182,44 @@ struct HiddenWorkoutDeletionRestoreTests {
         #expect(writesBeforeRestore >= writesBeforeDelete)
     }
 
+    @Test func emptyRefreshPreservesConcurrentMatchAndNotes() async throws {
+        let now = Date()
+        let start = now.addingTimeInterval(-600)
+        let watch = HealthKitWorkoutRecord(startDate: start, endDate: now)
+        let sibling = HealthKitWorkoutRecord(startDate: now.addingTimeInterval(-1800), endDate: start)
+        let session = MatchedRunSession(healthKitWorkout: watch)
+        let store = MockSessionStore(sessions: [session, .init(healthKitWorkout: sibling)])
+        let health = HookedHealthService(delta: .init(addedOrUpdatedWorkouts: [watch])) {
+            var edited = session
+            edited.notes = "Changed during refresh"
+            edited.treadmillSession = .init(startDate: start, endDate: now, captureMode: .ftmsLive)
+            try? await store.saveSession(edited)
+        }
+        _ = try await HealthSyncCoordinator.performSync(healthService: health, store: store, now: now)
+        let result = try await store.loadAllSessions().first { $0.id == session.id }
+        #expect(result?.notes == "Changed during refresh")
+        #expect(result?.treadmillSession != nil)
+    }
+
+    @MainActor
+    @Test func reloadFiltersHiddenFilesAndPartialRestoreKeepsMissingIDs() async throws {
+        let now = Date()
+        let watch = HealthKitWorkoutRecord(startDate: now.addingTimeInterval(-600), endDate: now)
+        let missing = UUID()
+        let store = MockSessionStore(sessions: [.init(healthKitWorkout: watch)],
+                                     hiddenHealthKitWorkoutIDs: [watch.id, missing])
+        let health = HookedHealthService(delta: .init(addedOrUpdatedWorkouts: [watch]))
+        let app = RunLabAppStore(store: store, healthService: health)
+        await app.bootstrap()
+        #expect(app.realSessions.isEmpty)
+        await #expect(throws: LocalStoreError.self) {
+            try await app.restoreHiddenHealthKitWorkouts()
+        }
+        #expect(app.realSessions.compactMap { $0.healthKitWorkout?.id } == [watch.id])
+        #expect(try await store.loadHiddenHealthKitWorkoutIDs() == [missing])
+        #expect(app.hiddenHealthKitWorkoutCount == 1)
+    }
+
     @MainActor
     @Test func restoreFailureRollsBackWithoutClobberingConcurrentHides() async throws {
         let now = Date(timeIntervalSince1970: 1_767_000_000)

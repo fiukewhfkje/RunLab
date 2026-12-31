@@ -57,7 +57,7 @@ struct SettingsSheetView: View {
         let profile = appStore.preferences.profile
         switch field {
         case .age: return profile.ageYears.map(String.init) ?? ""
-        case .maximum: return profile.customMaxHeartRateBPM.map { $0.formatted() } ?? ""
+        case .maximum: return profile.customMaxHeartRateBPM.map { $0.formatted(.number.grouping(.never)) } ?? ""
         }
     }
 
@@ -102,7 +102,7 @@ struct SettingsSheetView: View {
                 }
                 profile.ageYears = age
             case .maximum:
-                let bpm = Double(text.replacingOccurrences(of: ",", with: "."))
+                let bpm = RunLabFormatting.parseDecimal(text)
                 guard text.isEmpty || bpm.map({ (130.0...230.0).contains($0) }) == true else {
                     return (nil, "Max HR must be between 130 and 230 bpm.")
                 }

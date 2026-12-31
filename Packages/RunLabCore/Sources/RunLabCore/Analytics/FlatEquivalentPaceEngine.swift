@@ -38,7 +38,9 @@ public enum FlatEquivalentPaceEngine: Sendable {
             add(session.activeDurationSeconds, manual.totalDistanceMeters, grade)
             note = "Based on manual console totals."
         } else {
-            for step in RunData(session).spans where step.speed > 0.5 { add(step.seconds, step.meters, step.grade) }
+            let data = RunData(session)
+            moving = data.unobservedSeconds
+            for step in data.spans where step.speed > 0.5 { add(step.seconds, step.meters, step.grade) }
             if known == 0,
                let watch = session.healthKitWorkout, watch.activeDurationSeconds > 0,
                let elevation = watch.elevationAscendedMeters, let meters = watch.watchTotalDistanceMeters,
@@ -50,7 +52,7 @@ public enum FlatEquivalentPaceEngine: Sendable {
                 note = "Includes only moving time with recorded grade."
             }
         }
-        guard known > 0, known >= 0.8 * moving, distance > 0, distance.isFinite, flat.isFinite, sum.isFinite else {
+        guard known > 0, known + 0.001 >= 0.8 * moving, distance > 0, distance.isFinite, flat.isFinite, sum.isFinite else {
             return .unavailable(reason: "Insufficient moving distance or incline coverage.",
                 guidance: "Include grade for at least 80% of moving time or supply a console average.",
                 methodVersion: MethodVersion.flatEquivalentMinetti)
@@ -60,7 +62,7 @@ public enum FlatEquivalentPaceEngine: Sendable {
             equivalentFlatSpeedMetersPerSecond: distance / flat, equivalentElevationGainMeters: climb,
             averageInclinePercent: sum / known, peakInclinePercent: peak)
         return .available(value: value, provenance: .experimentalEstimate,
-            quality: session.isDemo ? .syntheticDemo : known < moving ? .partial : .good,
+            quality: session.isDemo ? .syntheticDemo : known + 0.001 < moving ? .partial : .good,
             methodVersion: MethodVersion.flatEquivalentMinetti,
             note: note)
     }

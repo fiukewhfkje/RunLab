@@ -7,6 +7,7 @@ struct ManualConsoleEntrySheet: View {
     }
 
     private struct Snapshot: Equatable {
+        var activity: WorkoutActivity
         var start: Date
         var minutes: String
         var seconds: String
@@ -32,13 +33,16 @@ struct ManualConsoleEntrySheet: View {
     @State private var failure: String?
     @State private var loaded = false
     @State private var initialSnapshot: Snapshot?
+    @State private var prefilledDistanceMeters: Double?
+    @State private var prefilledInclinePercent: Double?
+    @State private var prefilledDurationSeconds: Double?
     @State private var confirmDiscard = false
 
     private var units: UnitPreference { appStore.preferences.units }
     private var existing: MatchedRunSession? { existingSessionID.flatMap(appStore.session(byID:)) }
 
     private var currentSnapshot: Snapshot {
-        Snapshot(start: start, minutes: minutes, seconds: seconds, distance: distance, grade: grade, notes: notes)
+        Snapshot(activity: activity, start: start, minutes: minutes, seconds: seconds, distance: distance, grade: grade, notes: notes)
     }
 
     private var hasUnsavedChanges: Bool {
@@ -71,19 +75,7 @@ struct ManualConsoleEntrySheet: View {
     }
 
     private func decimal(_ text: String) -> Double? {
-        let decimalSeparator = Locale.current.decimalSeparator ?? "."
-        let groupingSeparator = Locale.current.groupingSeparator ?? ","
-        var cleaned = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        cleaned = cleaned.replacingOccurrences(of: "\u{00A0}", with: "")
-        cleaned = cleaned.replacingOccurrences(of: " ", with: "")
-        if groupingSeparator != decimalSeparator {
-            cleaned = cleaned.replacingOccurrences(of: groupingSeparator, with: "")
-        }
-        let normalized = cleaned.replacingOccurrences(of: decimalSeparator, with: ".")
-        guard !normalized.isEmpty,
-              normalized.allSatisfy({ $0.isNumber || $0 == "." || $0 == "-" }),
-              let value = Double(normalized), value.isFinite else { return nil }
-        return value
+        RunLabFormatting.parseDecimal(text)
     }
 
     private var parsedMinutes: Int? {
@@ -103,18 +95,34 @@ struct ManualConsoleEntrySheet: View {
     }
 
     private var duration: Double? {
+        if let prefilledDurationSeconds,
+           let initialSnapshot,
+           minutes == initialSnapshot.minutes,
+           seconds == initialSnapshot.seconds {
+            return prefilledDurationSeconds
+        }
         guard let m = parsedMinutes, let s = parsedSeconds else { return nil }
         let total = Double(m) * 60 + Double(s)
         return (60...604800).contains(total) ? total : nil
     }
 
     private var distanceMeters: Double? {
+        if let prefilledDistanceMeters,
+           let initialSnapshot,
+           distance == initialSnapshot.distance {
+            return prefilledDistanceMeters
+        }
         guard let value = decimal(distance), value > 0 else { return nil }
         let meters = value * (units == .metric ? 1000 : RunLabFormatting.metersPerMile)
         return meters.isFinite ? meters : nil
     }
 
     private var parsedIncline: (value: Double?, valid: Bool) {
+        if let prefilledInclinePercent,
+           let initialSnapshot,
+           grade == initialSnapshot.grade {
+            return (prefilledInclinePercent, true)
+        }
         let trimmed = grade.trimmingCharacters(in: .whitespaces)
         if trimmed.isEmpty { return (nil, true) }
         guard let value = decimal(trimmed), (-15...30).contains(value) else { return (nil, false) }
@@ -290,16 +298,28 @@ struct ManualConsoleEntrySheet: View {
 
         if let run = existing {
             let treadmill = run.treadmillSession
+            activity = run.activity
             start = min(Date(), treadmill?.startDate ?? run.startDate)
-            let total = Int((treadmill?.window.duration ?? run.activeDurationSeconds).rounded())
+            let exactDuration = treadmill?.window.duration ?? run.activeDurationSeconds
+            if exactDuration.isFinite, (60...604800).contains(exactDuration) {
+                prefilledDurationSeconds = exactDuration
+            }
+            let total = Int(exactDuration.rounded())
             minutes = String(total / 60)
             let remainder = total % 60
             seconds = remainder == 0 ? "" : String(remainder)
             notes = run.notes ?? ""
             if let manual = treadmill?.manualEntry {
+                if manual.totalDistanceMeters.isFinite, manual.totalDistanceMeters > 0 {
+                    prefilledDistanceMeters = manual.totalDistanceMeters
+                }
                 distance = RunLabFormatting.distanceValue(meters: manual.totalDistanceMeters, units: units).formatted(distanceFormat)
+                if let incline = manual.averageInclinePercent, incline.isFinite, (-15...30).contains(incline) {
+                    prefilledInclinePercent = incline
+                }
                 grade = manual.averageInclinePercent?.formatted(gradeFormat) ?? ""
-            } else if let watchMeters = run.healthKitWorkout?.watchTotalDistanceMeters, watchMeters > 0 {
+            } else if let watchMeters = run.healthKitWorkout?.watchTotalDistanceMeters, watchMeters.isFinite, watchMeters > 0 {
+                prefilledDistanceMeters = watchMeters
                 distance = RunLabFormatting.distanceValue(meters: watchMeters, units: units).formatted(distanceFormat)
             }
             if focusIncline {
@@ -337,7 +357,7 @@ struct ManualConsoleEntrySheet: View {
                     durationSeconds: duration,
                     entry: entry,
                     activity: existing?.activity ?? activity,
-                    notes: note.isEmpty ? nil : note
+                    notes: existingSessionID == nil ? (note.isEmpty ? nil : note) : note
                 )
                 dismiss()
             } catch {

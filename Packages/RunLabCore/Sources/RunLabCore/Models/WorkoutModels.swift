@@ -406,6 +406,26 @@ public struct ManualConsoleEntry: Codable, Sendable, Equatable, Hashable {
     }
 }
 
+struct RecordingDistance {
+    private var prior: (date: Date, meters: Double, source: MeasurementProvenance)?
+    private(set) var total: Double?
+
+    mutating func append(_ sample: TreadmillSample, pauses: [TimeIntervalWindow]) -> Double? {
+        guard let meters = sample.cumulativeDistanceMeters, meters.isFinite else { return nil }
+        let date = sample.timestamp
+        var delta = 0.0
+        if let prior, prior.source == sample.distanceProvenance {
+            let interval = TimeIntervalWindow(start: prior.date, end: date)
+            let paused = pauses.reduce(0) { $0 + interval.overlapDuration(with: $1) }
+            let fraction = interval.duration > 0 ? max(0, 1 - paused / interval.duration) : 1
+            delta = max(0, meters - prior.meters) * fraction
+        }
+        prior = (date, meters, sample.distanceProvenance)
+        total = (total ?? 0) + delta
+        return total
+    }
+}
+
 public struct TreadmillSessionRecord: Codable, Sendable, Equatable, Identifiable {
     public var activity: WorkoutActivity?
     public var id: UUID
@@ -420,6 +440,7 @@ public struct TreadmillSessionRecord: Codable, Sendable, Equatable, Identifiable
         SourceDeduplicator.subtractWindows(from: [window], removing: interruptionIntervals).reduce(0) { $0 + $1.duration }
     }
 
+    public var manualPauseIntervals: [TimeIntervalWindow]?
     public var interruptionIntervals: [TimeIntervalWindow]
     public var counterResetTimestamps: [Date]
     public var manualEntry: ManualConsoleEntry?
@@ -455,6 +476,16 @@ public struct TreadmillSessionRecord: Codable, Sendable, Equatable, Identifiable
         self.totalDistanceMeters = totalDistanceMeters
         self.totalDistanceProvenance = totalDistanceProvenance
         self.parserWarnings = parserWarnings
+    }
+
+    mutating func normalizeRecordedDistance() {
+        guard captureMode == .ftmsLive else { return }
+        let pauses = SourceDeduplicator.mergedWindows(manualPauseIntervals ?? [])
+        var distance = RecordingDistance()
+        for index in samples.indices {
+            samples[index].cumulativeDistanceMeters = distance.append(samples[index], pauses: pauses)
+        }
+        if let total = distance.total { totalDistanceMeters = total }
     }
 
     public var window: TimeIntervalWindow {
@@ -542,14 +573,21 @@ public struct MatchedRunSession: Codable, Sendable, Equatable, Identifiable {
     }
 
     public var activeDurationSeconds: TimeInterval {
-        if let intervals = matchMetadata?.matchedMovingIntervals, !intervals.isEmpty {
-            return intervals.reduce(0.0) { $0 + $1.duration }
-        }
         if let hk = healthKitWorkout {
-            return hk.activeDurationSeconds
+            guard let pauses = treadmillSession?.manualPauseIntervals, !pauses.isEmpty else { return hk.activeDurationSeconds }
+            let offset = matchMetadata?.clockOffsetSeconds ?? 0
+            let shifted = pauses.map {
+                TimeIntervalWindow(start: $0.start.addingTimeInterval(offset), end: $0.end.addingTimeInterval(offset))
+            }
+            let active = SourceDeduplicator.subtractWindows(from: [hk.window], removing: hk.pauseIntervals)
+            let additional = active.reduce(0.0) { sum, window in
+                sum + shifted.reduce(0.0) { $0 + window.overlapDuration(with: $1) }
+            }
+            return max(0, hk.activeDurationSeconds - additional)
         }
         if let tm = treadmillSession {
-            return tm.uninterruptedDuration
+            return SourceDeduplicator.subtractWindows(from: [tm.window], removing: tm.manualPauseIntervals ?? [])
+                .reduce(0) { $0 + $1.duration }
         }
         return 0
     }

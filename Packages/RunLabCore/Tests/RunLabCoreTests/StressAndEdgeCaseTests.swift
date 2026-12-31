@@ -1115,7 +1115,8 @@ struct ViewModelStressTests {
     func captureViewModelDiagnosticsStaleAndPause() async throws {
         #expect(TreadmillCaptureViewModel.defaultMaxDiagnosticPackets == 5_000)
         let ble = ControlledBLEClient()
-        let vm = TreadmillCaptureViewModel(liveClient: ble, maxDiagnosticPackets: 100)
+        var now = fixedNow
+        let vm = TreadmillCaptureViewModel(liveClient: ble, maxDiagnosticPackets: 100, nowProvider: { now })
         let device = DiscoveredTreadmill(id: UUID(), name: "Stress T6", rssi: -45, advertisesFTMS: true)
         await vm.connect(to: device)
         let connected = await waitUntil { vm.isConnected }
@@ -1158,6 +1159,7 @@ struct ViewModelStressTests {
         #expect(resumedSignal)
 
         // Pause, send 2 samples (must be skipped), resume, send 1 final sample
+        now = fixedNow.addingTimeInterval(20)
         vm.pauseRecording()
         #expect(vm.isPaused)
         ble.emit(.sampleReceived(TreadmillSample(
@@ -1178,7 +1180,7 @@ struct ViewModelStressTests {
         #expect(countedPausedPackets)
         #expect(vm.recordedSampleCount == 1)
 
-        try await Task.sleep(for: .milliseconds(20))
+        now = fixedNow.addingTimeInterval(25)
         vm.resumeRecording()
         #expect(!vm.isPaused)
 
@@ -1192,9 +1194,10 @@ struct ViewModelStressTests {
         let gotFinal = await waitUntil { vm.recordedSampleCount == 2 }
         #expect(gotFinal)
 
+        now = fixedNow.addingTimeInterval(30)
         let record = try #require(await vm.stopAndFinalize(machineLabel: "Stress T6"))
         #expect(record.samples.count == 2)
-        #expect(record.totalDistanceMeters == 90)
+        #expect(record.totalDistanceMeters == 75)
         // Must contain both the signalStale->signalResumed window and the pause->resume window
         #expect(record.interruptionIntervals.count == 2)
         #expect(record.interruptionIntervals.contains {

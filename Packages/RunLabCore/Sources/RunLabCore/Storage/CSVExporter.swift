@@ -22,7 +22,7 @@ public struct CSVExporter: Sendable {
     private static let sourceRunLabAnalytics = "runlab_analytics"
     private static let lineSeparator = "\r\n"
     private static let posixLocale = Locale(identifier: "en_US_POSIX")
-    private static let isoStyle = Date.ISO8601FormatStyle(timeZone: .gmt)
+    private static let isoStyle = Date.ISO8601FormatStyle(includingFractionalSeconds: true, timeZone: .gmt)
 
     public init() {}
 

@@ -418,7 +418,7 @@ struct CaptureTabView: View {
                 }
             }
 
-            if captureVM.isSignalStale {
+            if showsSignalWarning {
                 Label("Signal paused. Showing last readings.", systemImage: "exclamationmark.triangle")
                     .font(.footnote)
                     .foregroundStyle(RunLabTheme.warning)
@@ -495,7 +495,7 @@ struct CaptureTabView: View {
     }
 
     private var liveStatusPill: some View {
-        let shouldPulse = captureVM.isRecording && !captureVM.isPaused && !captureVM.isSignalStale && !reduceMotion
+        let shouldPulse = captureVM.isRecording && !captureVM.isPaused && !showsSignalWarning && !reduceMotion
 
         return HStack(spacing: 6) {
             Circle()
@@ -659,8 +659,16 @@ struct CaptureTabView: View {
         return false
     }
 
+    private var isLiveConnectionLost: Bool {
+        !captureVM.isReplayMode && captureVM.isRecording && !captureVM.isConnected
+    }
+
+    private var showsSignalWarning: Bool {
+        captureVM.isSignalStale || isLiveConnectionLost
+    }
+
     private var liveStatusLabel: String {
-        if captureVM.isSignalStale {
+        if showsSignalWarning {
             return "STALE"
         }
         if captureVM.isReplayMode {
@@ -713,7 +721,7 @@ struct CaptureTabView: View {
     }
 
     private var statusDotColor: Color {
-        if captureVM.isSignalStale {
+        if showsSignalWarning {
             return RunLabTheme.warning
         }
         if captureVM.isRecording && !captureVM.isPaused {

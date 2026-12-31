@@ -74,6 +74,7 @@ public enum SessionMatcher: Sendable {
         return ids
     }
 
+    public static let minimumSharedMovingSeconds: TimeInterval = 1
     public static let defaultGapTolerance: TimeInterval = 300
 
     public static func findMatchCandidates(

@@ -1,0 +1,175 @@
+import Foundation
+import Testing
+@testable import RunLabCore
+
+private final class ReliabilityMockBLE: TreadmillBLEClientProtocol, @unchecked Sendable {
+    let channel = AsyncStream<BLEClientEvent>.makeStream()
+    var scanCount = 0
+    var connectCount = 0
+    var beginSessionCount = 0
+
+    func events() -> AsyncStream<BLEClientEvent> { channel.stream }
+    func emit(_ event: BLEClientEvent) { channel.continuation.yield(event) }
+    func startScanning() async { scanCount += 1 }
+    func stopScanning() async {}
+    func connect(to deviceID: UUID) async { connectCount += 1 }
+    func disconnect() async {}
+    @MainActor func beginSession() { beginSessionCount += 1 }
+}
+
+@Suite("BLE reliability regressions")
+struct BLEReliabilityRegressionTests {
+    private let baseDate = Date(timeIntervalSince1970: 1_767_100_000)
+
+    @MainActor private func eventually(_ ready: () -> Bool) async throws {
+        let deadline = ContinuousClock.now + .seconds(2)
+        while !ready() && ContinuousClock.now < deadline {
+            await Task.yield()
+        }
+        try #require(ready())
+    }
+
+    @Test func shortDisconnectBreaksSpeedIntegrationAndRecordsGap() throws {
+        let speedPacket = try FTMSParser.parseTreadmillData(Data([0x00, 0x00, 0x38, 0x04]))
+        let inclinePacket = try FTMSParser.parseTreadmillData(Data([0x09, 0x00, 0x14, 0x00, 0x00, 0x00]))
+        var assembler = FTMSSessionAssembler(staleThresholdSeconds: 5)
+
+        #expect(assembler.markDisconnected() == nil)
+        #expect(assembler.interruptionIntervals.isEmpty)
+
+        assembler.consume(speedPacket, receivedAt: baseDate, monotonicSeconds: 0)
+        assembler.consume(speedPacket, receivedAt: baseDate.addingTimeInterval(1), monotonicSeconds: 1)
+        let flushed = assembler.markDisconnected()
+        #expect(flushed != nil)
+
+        assembler.consume(speedPacket, receivedAt: baseDate.addingTimeInterval(2), monotonicSeconds: 2)
+        assembler.consume(inclinePacket, receivedAt: baseDate.addingTimeInterval(2.1), monotonicSeconds: 2.1)
+        assembler.consume(speedPacket, receivedAt: baseDate.addingTimeInterval(3), monotonicSeconds: 3)
+
+        let record = assembler.finalize(machineLabel: "Test", featureFlags: nil, captureMode: .ftmsLive)
+        #expect(record.interruptionIntervals == [
+            TimeIntervalWindow(start: baseDate.addingTimeInterval(1), end: baseDate.addingTimeInterval(2))
+        ])
+        #expect(record.samples.count == 4)
+        #expect(record.samples[2].qualityFlag == .gap)
+        #expect(record.samples[2].inclinePercent == 2.0)
+        #expect(record.totalDistanceProvenance == .derived)
+        let total = try #require(record.totalDistanceMeters)
+        #expect(abs(total - 6.0) < 1e-9)
+    }
+
+    @MainActor
+    @Test func manualPauseIntervalsAreSeparatedFromStaleAndClampedToStart() async throws {
+        let ble = ReliabilityMockBLE()
+        let vm = TreadmillCaptureViewModel(liveClient: ble)
+        let device = DiscoveredTreadmill(id: UUID(), name: "BowFlex T6", rssi: -50, advertisesFTMS: true)
+        ble.emit(.stateChanged(.connected(deviceName: device.name)))
+        try await eventually { vm.isConnected }
+
+        let beforeStart = Date()
+        vm.startRecording()
+        let afterStart = Date()
+
+        ble.emit(.signalStale(since: beforeStart.addingTimeInterval(-10)))
+        try await eventually { vm.isSignalStale }
+        try await Task.sleep(for: .milliseconds(30))
+        let resumedAt = Date()
+        ble.emit(.signalResumed(at: resumedAt))
+        try await eventually { !vm.isSignalStale }
+
+        let pauseBegin = Date()
+        vm.pauseRecording()
+        try await Task.sleep(for: .milliseconds(40))
+        vm.resumeRecording()
+        let pauseEnd = Date()
+
+        ble.emit(.stateChanged(.disconnected(reason: "Connection lost")))
+        try await eventually { vm.isSignalStale }
+        try await Task.sleep(for: .milliseconds(30))
+
+        let record = try #require(await vm.stopAndFinalize(machineLabel: "BowFlex T6"))
+        #expect(record.captureMode == .ftmsLive)
+
+        let manualPauses = try #require(record.manualPauseIntervals)
+        #expect(manualPauses.count == 1)
+        #expect(manualPauses[0].start >= pauseBegin.addingTimeInterval(-0.01))
+        #expect(manualPauses[0].end <= pauseEnd.addingTimeInterval(0.05))
+
+        #expect(record.interruptionIntervals.count == 3)
+        let firstGap = record.interruptionIntervals[0]
+        #expect(firstGap.start >= beforeStart)
+        #expect(firstGap.start <= afterStart)
+        #expect(record.interruptionIntervals.last?.end == record.endDate)
+    }
+
+    @MainActor
+    @Test func reconnectStaysStaleUntilResumedAndDisconnectWithoutPriorStaleSetsEmptyManualPauses() async throws {
+        let ble = ReliabilityMockBLE()
+        let vm = TreadmillCaptureViewModel(liveClient: ble)
+        ble.emit(.stateChanged(.connected(deviceName: "BowFlex T6")))
+        try await eventually { vm.isConnected }
+
+        vm.startRecording()
+        let sampleTime = Date()
+        ble.emit(.sampleReceived(.init(
+            timestamp: sampleTime,
+            elapsedMonotonicSeconds: 1,
+            speedMetersPerSecond: 2.5
+        )))
+        try await eventually { vm.recordedSampleCount == 1 }
+
+        ble.emit(.stateChanged(.reconnecting(deviceName: "BowFlex T6")))
+        try await eventually { vm.isSignalStale }
+
+        ble.emit(.stateChanged(.connected(deviceName: "BowFlex T6")))
+        try await eventually { vm.isConnected }
+        #expect(vm.isSignalStale)
+
+        try await Task.sleep(for: .milliseconds(30))
+        let record = try #require(await vm.stopAndFinalize())
+        #expect(record.manualPauseIntervals == [])
+        let gap = try #require(record.interruptionIntervals.last)
+        #expect(gap.start == sampleTime)
+        #expect(gap.end == record.endDate)
+        #expect(gap.duration > 0)
+    }
+
+    @MainActor
+    @Test func activeSessionRejectsManualScanConnectAndReplay() async throws {
+        let ble = ReliabilityMockBLE()
+        let vm = TreadmillCaptureViewModel(liveClient: ble)
+        let device = DiscoveredTreadmill(id: UUID(), name: "BowFlex T6", rssi: -55, advertisesFTMS: true)
+        let other = DiscoveredTreadmill(id: UUID(), name: "Horizon T101", rssi: -60, advertisesFTMS: true)
+
+        ble.emit(.stateChanged(.connected(deviceName: device.name)))
+        try await eventually { vm.isConnected }
+
+        await vm.startScanning()
+        await vm.connect(to: other)
+        #expect(ble.scanCount == 0)
+        #expect(ble.connectCount == 0)
+        #expect(vm.connectedDeviceName == device.name)
+
+        vm.startRecording()
+        ble.emit(.sampleReceived(.init(
+            timestamp: Date(),
+            elapsedMonotonicSeconds: 1,
+            speedMetersPerSecond: 2.8
+        )))
+        try await eventually { vm.recordedSampleCount == 1 }
+
+        ble.emit(.stateChanged(.disconnected(reason: "Connection lost")))
+        try await eventually { !vm.isConnected && vm.isSignalStale }
+
+        await vm.startScanning()
+        await vm.connect(to: other)
+        await vm.startReplay(scenario: .rollingHills, playbackInterval: 0)
+
+        #expect(ble.scanCount == 0)
+        #expect(ble.connectCount == 0)
+        #expect(!vm.isReplayMode)
+        #expect(vm.isRecording)
+        #expect(vm.recordedSampleCount == 1)
+        #expect(vm.connectedDeviceName == device.name)
+    }
+}

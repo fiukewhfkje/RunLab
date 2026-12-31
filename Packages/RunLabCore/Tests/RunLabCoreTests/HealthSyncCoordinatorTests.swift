@@ -19,6 +19,13 @@ struct HealthSyncCoordinatorTests {
         #expect(analysis.averageHeartRateBPM == 141)
         #expect(analysis.peakHeartRateBPM == 169)
         #expect(analysis.synchronizedTrace[60].isGap)
+        var partial = watch
+        partial.workoutAverageHeartRateBPM = nil
+        partial.workoutPeakHeartRateBPM = nil
+        let result = HealthSyncCoordinator.reconcile(existingSessions: [.init(healthKitWorkout: watch)],
+                                                     delta: .init(addedOrUpdatedWorkouts: [partial]))
+        #expect(result.sessions.first?.healthKitWorkout?.workoutAverageHeartRateBPM == 141)
+        #expect(result.sessions.first?.healthKitWorkout?.workoutPeakHeartRateBPM == 169)
     }
 
     @Test func mixedHistorySurvivesReplayAndForcedRefreshWithDeletion() async throws {
@@ -566,7 +573,9 @@ struct HealthSyncCoordinatorTests {
                 HeartRateSample(timestamp: start.addingTimeInterval($0), bpm: 150)
             }
         )
-        let session = MatchedRunSession(healthKitWorkout: workout)
+        let belt = TreadmillSessionRecord(startDate: start.addingTimeInterval(-10), endDate: now.addingTimeInterval(10),
+                                          captureMode: .ftmsLive, totalDistanceMeters: 4800)
+        let session = SessionMatcher.confirmMatch(workout: workout, treadmill: belt)
         let store = MockSessionStore(sessions: [session])
         try await store.savePreferences(AppPreferences(syncIndoorVO2ToHealth: true,
                                                        profile: UserPhysiologyProfile(ageYears: 30)))
@@ -575,6 +584,8 @@ struct HealthSyncCoordinatorTests {
 
         let app = RunLabAppStore(store: store, healthService: health, nowProvider: { now })
         await app.bootstrap()
+        #expect(await health.writes.first?.first?.startDate == start)
+        #expect(await health.writes.first?.first?.endDate == now)
         #expect(app.indoorVO2ExportStatus == .failed(message: "Apple Health is locked right now.", at: now))
         #expect(app.indoorVO2ExportStatus.isFailure)
         #expect(app.indoorVO2ExportStatus.canRetry)
@@ -635,6 +646,13 @@ struct HealthSyncCoordinatorTests {
         await app.bootstrap()
 
         await store.setFailSaves(true)
+        let original = app.preferences
+        await app.updateAppearance(original.appearance == .dark ? .light : .dark)
+        await app.updateUnits(original.units == .metric ? .imperial : .metric)
+        await app.toggleDemoMode(true)
+        await app.updateProfile(.init(ageYears: 33))
+        #expect(app.preferences == original)
+        #expect(app.statusNotice?.tone == .error)
         await app.updateSyncIndoorVO2ToHealth(true)
         #expect(!app.preferences.syncIndoorVO2ToHealth)
         #expect(app.indoorVO2ExportStatus == .failed(message: "Could not save VO₂ sync preference.", at: now))

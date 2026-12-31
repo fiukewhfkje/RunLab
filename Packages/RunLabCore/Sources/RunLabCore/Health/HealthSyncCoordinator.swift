@@ -67,6 +67,7 @@ public struct HealthReconciliationResult: Sendable, Equatable {
 public struct HealthSyncExecutionSummary: Sendable, Equatable {
     public let reconciliation: HealthReconciliationResult
     public let refreshedWorkoutCount: Int
+    public var sampleRefreshFailed = false
     public let mergedVO2MaxCount: Int
     public let detectedAgeYears: Int?
     public let detectedRestingHeartRateBPM: Double?
@@ -201,6 +202,9 @@ public enum HealthSyncCoordinator: Sendable {
                    incomingWorkout.indoorClassification == .ambiguousNeedsReview {
                     incomingWorkout.indoorClassification = cached.indoorClassification
                 }
+                incomingWorkout.didReadHeartRateSeries = incomingWorkout.didReadHeartRateSeries ?? cached.didReadHeartRateSeries
+                incomingWorkout.workoutAverageHeartRateBPM = incomingWorkout.workoutAverageHeartRateBPM ?? cached.workoutAverageHeartRateBPM
+                incomingWorkout.workoutPeakHeartRateBPM = incomingWorkout.workoutPeakHeartRateBPM ?? cached.workoutPeakHeartRateBPM
                 if incomingWorkout.heartRateSamples.isEmpty {
                     incomingWorkout.heartRateSamples = cached.heartRateSamples
                 }
@@ -396,7 +400,7 @@ public enum HealthSyncCoordinator: Sendable {
     ) async throws -> HealthSyncExecutionSummary {
         let anchor = try await store.loadHealthKitAnchor()
         let delta = try await healthService.fetchWorkoutDelta(anchorData: anchor, forceFullRefresh: forceFullRefresh)
-        let existingSessions = try await store.loadAllSessions()
+        var existingSessions = try await store.loadAllSessions()
         let hiddenWorkoutIDs = try await store.loadHiddenHealthKitWorkoutIDs()
 
         var reconciliation = reconcile(
@@ -406,6 +410,7 @@ public enum HealthSyncCoordinator: Sendable {
             now: now
         )
 
+        var sampleRefreshFailed = false
         var refreshedWorkoutCount = 0
         let fetched = Set(delta.addedOrUpdatedWorkouts.map(\.id))
         let refreshTargetIDs = reconciliation.workoutIDsNeedingSampleRefresh.filter {
@@ -416,47 +421,30 @@ public enum HealthSyncCoordinator: Sendable {
             do {
                 refreshedWorkouts = try await healthService.refreshSamples(forWorkoutIDs: refreshTargetIDs)
             } catch {
+                sampleRefreshFailed = true
                 refreshedWorkouts = []
             }
 
-            if !refreshedWorkouts.isEmpty {
-                var mergedWorkouts = delta.addedOrUpdatedWorkouts
-                var indexByID: [UUID: Int] = Dictionary(
-                    uniqueKeysWithValues: mergedWorkouts.enumerated().map { ($0.element.id, $0.offset) }
-                )
-                for refreshed in refreshedWorkouts {
-                    if let index = indexByID[refreshed.id] {
-                        mergedWorkouts[index] = refreshed
-                    } else {
-                        indexByID[refreshed.id] = mergedWorkouts.count
-                        mergedWorkouts.append(refreshed)
-                    }
-                }
-                let mergedDelta = HealthSyncDelta(
-                    addedOrUpdatedWorkouts: mergedWorkouts,
-                    deletedWorkoutIDs: delta.deletedWorkoutIDs,
-                    outdoorVO2MaxSamples: delta.outdoorVO2MaxSamples,
-                    didFetchOutdoorVO2Max: delta.didFetchOutdoorVO2Max,
-                    detectedAgeYears: delta.detectedAgeYears,
-                    detectedRestingHeartRateBPM: delta.detectedRestingHeartRateBPM,
-                    newAnchorData: delta.newAnchorData,
-                    syncedAt: delta.syncedAt
-                )
-                let latestSessions = try await store.loadAllSessions()
-                let latestHiddenIDs = try await store.loadHiddenHealthKitWorkoutIDs()
-                refreshedWorkoutCount = refreshedWorkouts.filter { !latestHiddenIDs.contains($0.id) }.count
-                reconciliation = reconcile(
-                    existingSessions: latestSessions,
-                    delta: mergedDelta,
-                    hiddenWorkoutIDs: latestHiddenIDs,
-                    now: now
-                )
-            }
+            existingSessions = try await store.loadAllSessions()
+            let latestHiddenIDs = try await store.loadHiddenHealthKitWorkoutIDs()
+            let existingIDs = Set(existingSessions.filter { !$0.isDemo }.compactMap { $0.healthKitWorkout?.id })
+            let eligibleIDs = Set(refreshTargetIDs).intersection(existingIDs).subtracting(latestHiddenIDs)
+            let refreshed = refreshedWorkouts.filter { eligibleIDs.contains($0.id) }
+            refreshedWorkoutCount = refreshed.count
+            var mergedDelta = delta
+            mergedDelta.addedOrUpdatedWorkouts.append(contentsOf: refreshed)
+            reconciliation = reconcile(
+                existingSessions: existingSessions,
+                delta: mergedDelta,
+                hiddenWorkoutIDs: latestHiddenIDs,
+                now: now
+            )
         }
 
         // Persist session deletions and updates BEFORE committing the new anchor.
+        let originals = Dictionary(existingSessions.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         for deletedID in reconciliation.deletedSessionIDs {
-            try await store.deleteSession(id: deletedID)
+            try await store.applyHealthChange(id: deletedID, expected: originals[deletedID], replacement: nil)
         }
 
         let unlinkedWorkoutIDBySessionID: [UUID: UUID] = Dictionary(
@@ -480,7 +468,7 @@ public enum HealthSyncCoordinator: Sendable {
                     continue
                 }
             }
-            try await store.saveSession(session)
+            try await store.applyHealthChange(id: session.id, expected: originals[session.id], replacement: session)
         }
 
         var mergedVO2Count = 0
@@ -493,7 +481,7 @@ public enum HealthSyncCoordinator: Sendable {
             for sample in delta.outdoorVO2MaxSamples {
                 byID[sample.id] = sample
             }
-            let merged = byID.values.sorted { $0.date > $1.date }
+            let merged = byID.values.sorted(by: OutdoorVO2MaxSample.newestFirst)
             mergedVO2Count = merged.count
             try await store.saveOutdoorVO2Samples(merged)
         }
@@ -510,7 +498,7 @@ public enum HealthSyncCoordinator: Sendable {
             try await store.saveHealthKitAnchor(newAnchorData)
         }
 
-        return HealthSyncExecutionSummary(
+        var summary = HealthSyncExecutionSummary(
             reconciliation: reconciliation,
             refreshedWorkoutCount: refreshedWorkoutCount,
             mergedVO2MaxCount: mergedVO2Count,
@@ -518,5 +506,14 @@ public enum HealthSyncCoordinator: Sendable {
             detectedRestingHeartRateBPM: delta.detectedRestingHeartRateBPM,
             syncedAt: now
         )
+        summary.sampleRefreshFailed = sampleRefreshFailed
+        return summary
+    }
+}
+
+extension OutdoorVO2MaxSample {
+    static func newestFirst(_ lhs: Self, _ rhs: Self) -> Bool {
+        if lhs.date != rhs.date { return lhs.date > rhs.date }
+        return lhs.id.uuidString < rhs.id.uuidString
     }
 }

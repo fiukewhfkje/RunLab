@@ -93,6 +93,10 @@ struct RunData: Sendable {
         let d = spans.reduce(0) { $0 + $1.meters }
         return d > 0 && d.isFinite ? d : nil
     }
+    var unobservedSeconds: Double {
+        max(0, session.activeDurationSeconds - spans.reduce(0) { $0 + $1.seconds })
+    }
+
     var grade: Double? {
         if let g = session.treadmillSession?.manualEntry?.averageInclinePercent, g.isFinite { return g }
         let known = spans.filter { $0.grade != nil && $0.speed > 0.5 }
@@ -254,10 +258,16 @@ public enum WorkoutAnalyzer: Sendable {
         func indoorOnly<T>(_ version: String) -> MetricAvailability<T> {
             .unavailable(reason: "Requires an indoor run.", guidance: nil, methodVersion: version)
         }
+        let averageSpeed: Double?
+        if let distance = session.displayDistance?.value, duration > 0 {
+            averageSpeed = distance / duration
+        } else {
+            averageSpeed = data.seconds > 0 ? data.distance.map { $0 / data.seconds } : nil
+        }
         let summary = session.isRun ? nil : session.healthKitWorkout
         return .init(sessionID: session.id, averageHeartRateBPM: summary?.workoutAverageHeartRateBPM ?? hr.runMean,
             peakHeartRateBPM: summary?.workoutPeakHeartRateBPM ?? hr.max(),
-            averageSpeedMetersPerSecond: duration > 0 ? data.distance.map { $0 / duration } : nil,
+            averageSpeedMetersPerSecond: averageSpeed,
             averageInclinePercent: data.grade, heartRateCoverageRatio: data.coverage,
             synchronizedTrace: includeTrace ? synchronizedTrace(session: session) : [],
             flatEquivalent: FlatEquivalentPaceEngine.evaluate(session: session),

@@ -238,6 +238,7 @@ extension TreadmillBLEClientProtocol {
 
 public protocol SessionStoreProtocol: Sendable {
     func loadAllSessions() async throws -> [MatchedRunSession]
+    func applyHealthChange(id: UUID, expected: MatchedRunSession?, replacement: MatchedRunSession?) async throws
     func saveSession(_ session: MatchedRunSession) async throws
     func deleteSession(id: UUID) async throws
     func deleteAllRealSessions() async throws
@@ -249,4 +250,14 @@ public protocol SessionStoreProtocol: Sendable {
     func saveHiddenHealthKitWorkoutIDs(_ ids: Set<UUID>) async throws
     func loadOutdoorVO2Samples() async throws -> [OutdoorVO2MaxSample]
     func saveOutdoorVO2Samples(_ samples: [OutdoorVO2MaxSample]) async throws
+}
+
+extension SessionStoreProtocol {
+    public func applyHealthChange(id: UUID, expected: MatchedRunSession?, replacement: MatchedRunSession?) async throws {
+        if let replacement {
+            try await saveSession(replacement)
+        } else {
+            try await deleteSession(id: id)
+        }
+    }
 }

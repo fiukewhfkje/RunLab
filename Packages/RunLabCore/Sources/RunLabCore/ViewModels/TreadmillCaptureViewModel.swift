@@ -37,18 +37,23 @@ public final class TreadmillCaptureViewModel {
     private var preferredAutoConnectName: String?
     private var autoConnectDelaySeconds: TimeInterval = 2.0
 
+    private var distance = RecordingDistance()
     private var recordedSamples: [TreadmillSample] = []
-    private var pauseIntervals: [TimeIntervalWindow] = []
+    private var manualPauseIntervals: [TimeIntervalWindow] = []
+    private var staleIntervals: [TimeIntervalWindow] = []
     private var pauseStartedAt: Date?
     private var recordingStartedAt: Date?
     private var staleStartedAt: Date?
+    private let nowProvider: () -> Date
     private let maxDiagnosticPackets: Int
 
     public init(
         liveClient: any TreadmillBLEClientProtocol,
-        maxDiagnosticPackets: Int = TreadmillCaptureViewModel.defaultMaxDiagnosticPackets
+        maxDiagnosticPackets: Int = TreadmillCaptureViewModel.defaultMaxDiagnosticPackets,
+        nowProvider: @escaping () -> Date = Date.init
     ) {
         self.liveClient = liveClient
+        self.nowProvider = nowProvider
         self.maxDiagnosticPackets = max(1, maxDiagnosticPackets)
         attachLiveStream()
     }
@@ -64,11 +69,20 @@ public final class TreadmillCaptureViewModel {
         return false
     }
 
+    private var hasActiveLivePeripheral: Bool {
+        guard !isReplayMode else { return false }
+        switch connectionState {
+        case .connecting, .connected, .reconnecting: return true
+        default: return false
+        }
+    }
+
     public func startScanning(
         preferredDeviceName: String? = nil,
         autoConnect: Bool = false,
         autoConnectDelaySeconds: TimeInterval = 2.0
     ) async {
+        guard isReplayMode || (!isRecording && !hasActiveLivePeripheral) else { return }
         if isReplayMode { await stopReplay() }
         autoConnectTask?.cancel()
         autoConnectTask = nil
@@ -97,6 +111,7 @@ public final class TreadmillCaptureViewModel {
     }
 
     public func connect(to device: DiscoveredTreadmill) async {
+        guard isReplayMode || (!isRecording && !hasActiveLivePeripheral) else { return }
         if isReplayMode { await stopReplay() }
         autoConnectTask?.cancel()
         autoConnectTask = nil
@@ -122,10 +137,14 @@ public final class TreadmillCaptureViewModel {
     }
 
     public func startRecording() {
-        let now = Date()
+        guard !isRecording else { return }
+        let now = nowProvider()
         if !isReplayMode { liveClient.beginSession() }
         recordedSamples = []
-        pauseIntervals = []
+        distance = RecordingDistance()
+        cumulativeDistanceMeters = nil
+        manualPauseIntervals = []
+        staleIntervals = []
         pauseStartedAt = nil
         staleStartedAt = isSignalStale ? now : nil
         recordingStartedAt = now
@@ -139,13 +158,13 @@ public final class TreadmillCaptureViewModel {
     public func pauseRecording() {
         guard isRecording, !isPaused else { return }
         isPaused = true
-        pauseStartedAt = Date()
+        pauseStartedAt = nowProvider()
     }
 
     public func resumeRecording() {
         guard isRecording, isPaused else { return }
         if let start = pauseStartedAt {
-            pauseIntervals.append(TimeIntervalWindow(start: start, end: Date()))
+            manualPauseIntervals.append(TimeIntervalWindow(start: start, end: nowProvider()))
         }
         pauseStartedAt = nil
         isPaused = false
@@ -153,22 +172,23 @@ public final class TreadmillCaptureViewModel {
 
     public func stopAndFinalize(machineLabel: String? = nil) async -> TreadmillSessionRecord? {
         guard isRecording else { return nil }
-        let now = Date()
+        let now = nowProvider()
         if let pauseStart = pauseStartedAt {
-            pauseIntervals.append(TimeIntervalWindow(start: pauseStart, end: now))
+            manualPauseIntervals.append(TimeIntervalWindow(start: pauseStart, end: now))
             pauseStartedAt = nil
         }
         isRecording = false
         isPaused = false
 
         if let staleStartedAt, !isReplayMode {
-            pauseIntervals.append(.init(start: staleStartedAt, end: now))
+            staleIntervals.append(.init(start: staleStartedAt, end: now))
         }
         staleStartedAt = nil
         let trimmed = machineLabel?.trimmingCharacters(in: .whitespacesAndNewlines)
         let label = trimmed?.isEmpty == false ? trimmed : connectedDeviceName
         let client: any TreadmillBLEClientProtocol = activeReplayClient ?? liveClient
-        let pauses = pauseIntervals
+        let explicitPauses = SourceDeduplicator.mergedWindows(manualPauseIntervals)
+        let allInterruptions = SourceDeduplicator.mergedWindows(manualPauseIntervals + staleIntervals)
         let start = recordedSamples.first?.timestamp ?? recordingStartedAt ?? now
         let fallback = TreadmillSessionRecord(
             startDate: start, endDate: max(start, recordedSamples.last?.timestamp ?? now),
@@ -182,14 +202,21 @@ public final class TreadmillCaptureViewModel {
         for warning in fallback.parserWarnings where !record.parserWarnings.contains(warning) {
             record.parserWarnings.append(warning)
         }
-        if !pauses.isEmpty {
+        if record.captureMode == .ftmsLive {
+            record.manualPauseIntervals = explicitPauses
+            record.normalizeRecordedDistance()
+        }
+        if !allInterruptions.isEmpty {
             record.samples.removeAll { sample in
-                pauses.contains { $0.start < sample.timestamp && sample.timestamp < $0.end }
+                allInterruptions.contains { $0.start < sample.timestamp && sample.timestamp < $0.end }
             }
         }
-        record.interruptionIntervals = SourceDeduplicator.mergedWindows(record.interruptionIntervals + pauses)
+        record.interruptionIntervals = SourceDeduplicator.mergedWindows(record.interruptionIntervals + allInterruptions)
         if let last = record.interruptionIntervals.last {
             record.endDate = max(record.endDate, last.end)
+        }
+        if !isReplayMode, case .disconnected = connectionState {
+            connectedDeviceName = nil
         }
         recordedSampleCount = record.samples.count
         lastFinalizedSession = record
@@ -197,6 +224,7 @@ public final class TreadmillCaptureViewModel {
     }
 
     public func startReplay(scenario: FTMSReplayScenario? = nil, playbackInterval: TimeInterval = 0.2) async {
+        guard isReplayMode || !isRecording else { return }
         let target = scenario ?? selectedReplayScenario
         selectedReplayScenario = target
         await stopReplay()
@@ -269,6 +297,25 @@ public final class TreadmillCaptureViewModel {
         parserWarnings = []
     }
 
+    private func clampedStaleStart(_ candidate: Date) -> Date {
+        if let recordingStartedAt {
+            return max(candidate, recordingStartedAt)
+        }
+        return candidate
+    }
+
+    private func markLiveSignalStale(since candidate: Date? = nil) {
+        guard !isReplayMode else { return }
+        if isRecording {
+            isSignalStale = true
+            if staleStartedAt == nil {
+                staleStartedAt = clampedStaleStart(candidate ?? recordedSamples.last?.timestamp ?? nowProvider())
+            }
+        } else {
+            isSignalStale = false
+        }
+    }
+
     private func handleEvent(_ event: BLEClientEvent) {
         switch event {
         case .stateChanged(let state):
@@ -279,6 +326,8 @@ public final class TreadmillCaptureViewModel {
                 autoConnectTask = nil
                 autoConnectEnabled = false
                 connectedDeviceName = name
+            case .reconnecting:
+                markLiveSignalStale()
             case .idle:
                 autoConnectTask?.cancel()
                 autoConnectTask = nil
@@ -286,7 +335,8 @@ public final class TreadmillCaptureViewModel {
                 autoConnectTask?.cancel()
                 autoConnectTask = nil
                 autoConnectEnabled = false
-                if case .disconnected = state {
+                markLiveSignalStale()
+                if case .disconnected = state, !isRecording {
                     connectedDeviceName = nil
                 }
             default:
@@ -309,11 +359,19 @@ public final class TreadmillCaptureViewModel {
                 latestInclinePercent = nil
             }
             if let dist = sample.cumulativeDistanceMeters {
-                cumulativeDistanceMeters = dist
+                if isRecording && !isReplayMode {
+                    var pauses = manualPauseIntervals
+                    if let pauseStartedAt { pauses.append(.init(start: pauseStartedAt, end: sample.timestamp)) }
+                    cumulativeDistanceMeters = distance.append(sample, pauses: pauses)
+                } else {
+                    cumulativeDistanceMeters = dist
+                }
                 distanceProvenance = sample.distanceProvenance
             }
             if let start = recordingStartedAt {
-                elapsedSeconds = max(elapsedSeconds, sample.timestamp.timeIntervalSince(start))
+                let interval = TimeIntervalWindow(start: start, end: min(pauseStartedAt ?? sample.timestamp, sample.timestamp))
+                let paused = manualPauseIntervals.reduce(0) { $0 + interval.overlapDuration(with: $1) }
+                elapsedSeconds = max(elapsedSeconds, interval.duration - paused)
             } else {
                 elapsedSeconds = sample.elapsedMonotonicSeconds
             }
@@ -332,12 +390,12 @@ public final class TreadmillCaptureViewModel {
         case .signalStale(let since):
             isSignalStale = true
             if isRecording && staleStartedAt == nil {
-                staleStartedAt = since
+                staleStartedAt = clampedStaleStart(since)
             }
         case .signalResumed(let at):
             isSignalStale = false
             if let start = staleStartedAt {
-                pauseIntervals.append(TimeIntervalWindow(start: start, end: at))
+                staleIntervals.append(TimeIntervalWindow(start: start, end: at))
                 staleStartedAt = nil
             }
         }

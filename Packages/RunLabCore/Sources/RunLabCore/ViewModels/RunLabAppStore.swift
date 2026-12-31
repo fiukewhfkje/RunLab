@@ -161,9 +161,14 @@ public final class RunLabAppStore {
 
     private func reloadRealData() async throws {
         let outdoorSamples = try await store.loadOutdoorVO2Samples()
+        let sessions = try await store.loadAllSessions()
         let hiddenIDs = try await store.loadHiddenHealthKitWorkoutIDs()
-        realSessions = try await store.loadAllSessions().filter { !$0.isDemo }.sorted { $0.startDate > $1.startDate }
-        realOutdoorVO2Samples = outdoorSamples.sorted { $0.date > $1.date }
+        realSessions = sessions.filter { session in
+            guard !session.isDemo else { return false }
+            guard let workout = session.healthKitWorkout else { return true }
+            return !hiddenIDs.contains(workout.id)
+        }.sorted(by: MatchedRunSession.newestFirst)
+        realOutdoorVO2Samples = outdoorSamples.sorted(by: OutdoorVO2MaxSample.newestFirst)
         hiddenHealthKitWorkoutCount = hiddenIDs.count
     }
 
@@ -220,8 +225,8 @@ public final class RunLabAppStore {
     @ObservationIgnored private var syncWaiters: [CheckedContinuation<Void, Never>] = []
     @ObservationIgnored private var pendingHealthSync = false
     @ObservationIgnored private var pendingFullRefresh = false
-    @ObservationIgnored private var lastHealthSyncSucceeded = false
-    @ObservationIgnored private var activeRestoreCount = 0
+    @ObservationIgnored private var restoredWorkoutIDs: Set<UUID>?
+    @ObservationIgnored private var isRestoring = false
     @ObservationIgnored private var hiddenIDMutationTail: Task<Void, Never>?
 
     public func markHealthAuthorizationAlreadyRequested() {
@@ -236,7 +241,7 @@ public final class RunLabAppStore {
         guard !isDemoMode, !isSyncingHealth, healthService.isHealthDataAvailable,
               healthAuthState == .requested else { return }
         if !needsHealthHistoryBackfill,
-           let lastHealthSyncAt, nowProvider().timeIntervalSince(lastHealthSyncAt) < minimumInterval {
+           let lastHealthSyncAt, (0..<max(0, minimumInterval)).contains(nowProvider().timeIntervalSince(lastHealthSyncAt)) {
             await exportIndoorVO2ToHealthIfEnabled()
         } else {
             await syncHealthKit(forceFullRefresh: false)
@@ -253,7 +258,6 @@ public final class RunLabAppStore {
     public func syncHealthKit(forceFullRefresh: Bool = false) async {
         guard healthService.isHealthDataAvailable else {
             healthAuthState = .notAvailableOnDevice
-            lastHealthSyncSucceeded = false
             return
         }
         if isSyncingHealth {
@@ -272,7 +276,13 @@ public final class RunLabAppStore {
         repeat {
             pendingHealthSync = false
             pendingFullRefresh = false
-            lastHealthSyncSucceeded = await runHealthSync(forceFullRefresh: fullRefresh)
+            let succeeded = await runHealthSync(forceFullRefresh: fullRefresh)
+            if fullRefresh && isRestoring {
+                restoredWorkoutIDs = succeeded ? Set<UUID>(reconciliationNotices.compactMap { notice in
+                    guard notice.kind == .workoutAdded || notice.kind == .workoutUpdated else { return nil }
+                    return notice.workoutID
+                }) : nil
+            }
             fullRefresh = pendingFullRefresh
         } while pendingHealthSync
     }
@@ -292,27 +302,24 @@ public final class RunLabAppStore {
             reconciliationNotices = summary.reconciliation.notices
             markHealthAuthorizationAlreadyRequested()
 
-            let previousProfile = preferences.profile
-            let previousBackfillVersion = preferences.healthHistoryBackfillVersion
-            preferences.profile.fillMissingMeasurements(age: summary.detectedAgeYears,
+            let saved = await savePreferences { updated in
+                updated.profile.fillMissingMeasurements(age: summary.detectedAgeYears,
                                                         restingHR: summary.detectedRestingHeartRateBPM)
-            if effectiveFullRefresh && preferences.healthHistoryBackfillVersion < Self.currentHealthHistoryBackfillVersion {
-                preferences.healthHistoryBackfillVersion = Self.currentHealthHistoryBackfillVersion
-            }
-            if preferences.profile != previousProfile || preferences.healthHistoryBackfillVersion != previousBackfillVersion {
-                do {
-                    try await store.savePreferences(preferences)
-                } catch {
-                    preferences.healthHistoryBackfillVersion = previousBackfillVersion
+                if effectiveFullRefresh && updated.healthHistoryBackfillVersion < Self.currentHealthHistoryBackfillVersion {
+                    updated.healthHistoryBackfillVersion = Self.currentHealthHistoryBackfillVersion
                 }
             }
 
             await refreshStorageSummary()
             await recomputeAnalytics()
 
+            guard saved else { return false }
             let unlinked = summary.reconciliation.unlinkedSessionIDs.count
 
-            if unlinked > 0 {
+            if summary.sampleRefreshFailed {
+                statusNotice = AppStatusNotice(tone: .warning, message: "Some workout details could not refresh.",
+                    detail: "Saved readings were kept. RunLab will retry on the next sync.")
+            } else if unlinked > 0 {
                 statusNotice = AppStatusNotice(
                     tone: .warning,
                     message: "Apple Health workout deleted; local treadmill data preserved.",
@@ -338,12 +345,33 @@ public final class RunLabAppStore {
         }
     }
 
+    @ObservationIgnored private var preferenceSaveTail: Task<Bool, Never>?
+
+    private func savePreferences(_ change: @escaping @MainActor (inout AppPreferences) -> Void) async -> Bool {
+        let previous = preferenceSaveTail
+        let task = Task { @MainActor in
+            _ = await previous?.value
+            var updated = preferences
+            change(&updated)
+            guard updated != preferences else { return true }
+            do {
+                try await store.savePreferences(updated)
+                preferences = updated
+                return true
+            } catch {
+                statusNotice = AppStatusNotice(tone: .error, message: "Could not save settings.", detail: error.localizedDescription)
+                return false
+            }
+        }
+        preferenceSaveTail = task
+        return await task.value
+    }
+
     public func toggleDemoMode(_ enabled: Bool) async {
-        preferences.isDemoModeEnabled = enabled
+        guard await savePreferences({ $0.isDemoModeEnabled = enabled }) else { return }
         if enabled {
             populateDemoCohortIfNeeded()
         }
-        try? await store.savePreferences(preferences)
         await recomputeAnalytics()
     }
 
@@ -353,23 +381,16 @@ public final class RunLabAppStore {
     }
 
     public func updateUnits(_ units: UnitPreference) async {
-        preferences.units = units
-        try? await store.savePreferences(preferences)
+        guard await savePreferences({ $0.units = units }) else { return }
         await recomputeAnalytics()
     }
 
     public func updateAppearance(_ appearance: AppearancePreference) async {
-        preferences.appearance = appearance
-        try? await store.savePreferences(preferences)
+        _ = await savePreferences { $0.appearance = appearance }
     }
 
     public func updateSyncIndoorVO2ToHealth(_ enabled: Bool) async {
-        let previous = preferences.syncIndoorVO2ToHealth
-        preferences.syncIndoorVO2ToHealth = enabled
-        do {
-            try await store.savePreferences(preferences)
-        } catch {
-            preferences.syncIndoorVO2ToHealth = previous
+        guard await savePreferences({ $0.syncIndoorVO2ToHealth = enabled }) else {
             vo2ExportGeneration += 1
             indoorVO2ExportStatus = .failed(
                 message: "Could not save VO₂ sync preference.",
@@ -460,8 +481,7 @@ public final class RunLabAppStore {
     }
 
     public func updateProfile(_ profile: UserPhysiologyProfile) async {
-        preferences.profile = profile
-        try? await store.savePreferences(preferences)
+        guard await savePreferences({ $0.profile = profile }) else { return }
         await recomputeAnalytics()
     }
 
@@ -505,7 +525,7 @@ public final class RunLabAppStore {
             treadmillRecord.activity = existing.activity
             existing.treadmillSession = treadmillRecord
             existing.title = title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? existing.title : title
-            if let notes { existing.notes = notes }
+            if let notes { existing.notes = notes.isEmpty ? nil : notes }
             if let hk = existing.healthKitWorkout {
                 let matched = SessionMatcher.confirmMatch(
                     workout: hk,
@@ -513,6 +533,7 @@ public final class RunLabAppStore {
                     clockOffsetSeconds: 0,
                     confirmedAt: now
                 )
+                try validateMovingTime(matched)
                 existing.matchMetadata = matched.matchMetadata
             }
             existing.updatedAt = now
@@ -520,7 +541,7 @@ public final class RunLabAppStore {
         } else {
             updated = MatchedRunSession(
                 title: title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "Manual Treadmill \(activity.name)" : title,
-                notes: notes,
+                notes: notes?.isEmpty == true ? nil : notes,
                 treadmillSession: treadmillRecord,
                 isDemo: isDemoMode,
                 createdAt: now,
@@ -596,7 +617,8 @@ public final class RunLabAppStore {
                 .flatMap { SessionMatcher.findMatchCandidates(workout: $0, treadmillSessions: [treadmill]) }
                 .sorted { lhs, rhs in
                     if lhs.overlapRatio != rhs.overlapRatio { return lhs.overlapRatio > rhs.overlapRatio }
-                    return lhs.overlapSeconds > rhs.overlapSeconds
+                    if lhs.overlapSeconds != rhs.overlapSeconds { return lhs.overlapSeconds > rhs.overlapSeconds }
+                    return lhs.workout.id.uuidString < rhs.workout.id.uuidString
                 }
         }
         return []
@@ -609,6 +631,13 @@ public final class RunLabAppStore {
     ) async throws -> MatchedRunSession {
         try await mergeSession(workoutSessionID: workoutSessionID, treadmillSessionID: treadmillSessionID,
                                clockOffsetSeconds: clockOffsetSeconds, userConfirmed: true)
+    }
+
+    private func validateMovingTime(_ session: MatchedRunSession) throws {
+        let seconds = session.matchMetadata?.matchedMovingIntervals.reduce(0.0) { $0 + $1.duration } ?? 0
+        guard seconds >= SessionMatcher.minimumSharedMovingSeconds else {
+            throw LocalStoreError.writeFailed("Matching requires at least one shared second after pauses and treadmill stops.")
+        }
     }
 
     private func mergeSession(workoutSessionID: UUID, treadmillSessionID: UUID,
@@ -631,7 +660,9 @@ public final class RunLabAppStore {
             clockOffsetSeconds: clockOffsetSeconds,
             confirmedAt: now
         )
-        if !userConfirmed {
+        if userConfirmed {
+            try validateMovingTime(merged)
+        } else {
             merged.matchMetadata?.userConfirmed = false
             merged.matchMetadata?.confirmedAt = nil
             guard merged.matchMetadata?.matchedMovingIntervals.isEmpty == false else { return treadmillSessionWrapper }
@@ -674,7 +705,15 @@ public final class RunLabAppStore {
                let workoutID = realSessions.first(where: { $0.id == id })?.healthKitWorkout?.id {
                 try await updateHiddenHealthKitWorkoutIDs { $0.insert(workoutID) }
             }
-            try await store.deleteSession(id: id)
+            do {
+                try await store.deleteSession(id: id)
+            } catch {
+                if hideHealthKitWorkout,
+                   let workoutID = realSessions.first(where: { $0.id == id })?.healthKitWorkout?.id {
+                    try await updateHiddenHealthKitWorkoutIDs { $0.remove(workoutID) }
+                }
+                throw error
+            }
             realSessions.removeAll { $0.id == id }
             await refreshStorageSummary()
         }
@@ -682,6 +721,8 @@ public final class RunLabAppStore {
     }
 
     public func deleteAllRealSessions() async throws {
+        if isSyncingHealth { await withCheckedContinuation { syncWaiters.append($0) } }
+        let alreadyHidden = try await store.loadHiddenHealthKitWorkoutIDs()
         let diskSessions = try await store.loadAllSessions()
         let workoutIDs = Set(
             (realSessions + diskSessions)
@@ -691,7 +732,17 @@ public final class RunLabAppStore {
         if !workoutIDs.isEmpty {
             try await updateHiddenHealthKitWorkoutIDs { $0.formUnion(workoutIDs) }
         }
-        try await store.deleteAllRealSessions()
+        do {
+            try await store.deleteAllRealSessions()
+        } catch {
+            let remaining = try await store.loadAllSessions()
+            let retained = Set(remaining.compactMap { $0.healthKitWorkout?.id })
+                .intersection(workoutIDs).subtracting(alreadyHidden)
+            try await updateHiddenHealthKitWorkoutIDs { $0.subtract(retained) }
+            try await reloadRealData()
+            await recomputeAnalytics(exportToHealth: false)
+            throw error
+        }
         realSessions = []
         await refreshStorageSummary()
         await recomputeAnalytics(exportToHealth: false)
@@ -717,8 +768,14 @@ public final class RunLabAppStore {
             return
         }
 
-        activeRestoreCount += 1
-        defer { activeRestoreCount -= 1 }
+        guard !isRestoring else {
+            throw LocalStoreError.writeFailed("A restore is already in progress.")
+        }
+        isRestoring = true
+        defer {
+            isRestoring = false
+            restoredWorkoutIDs = nil
+        }
 
         try await updateHiddenHealthKitWorkoutIDs { $0.subtract(previousHidden) }
         await refreshStorageSummary()
@@ -731,9 +788,16 @@ public final class RunLabAppStore {
             await syncHealthKit(forceFullRefresh: true)
         }
 
-        if !lastHealthSyncSucceeded {
-            try? await updateHiddenHealthKitWorkoutIDs { $0.formUnion(previousHidden) }
+        let visibleIDs = Set(realSessions.compactMap { $0.healthKitWorkout?.id })
+        let missing = previousHidden.subtracting((restoredWorkoutIDs ?? []).intersection(visibleIDs))
+        if !missing.isEmpty {
+            try await updateHiddenHealthKitWorkoutIDs { $0.formUnion(missing) }
+            try await reloadRealData()
+            await recomputeAnalytics(exportToHealth: false)
             await refreshStorageSummary()
+            if restoredWorkoutIDs != nil {
+                throw LocalStoreError.writeFailed("Apple Health did not return \(missing.count) hidden workout(s). Check read access and try again.")
+            }
             throw LocalStoreError.writeFailed(statusNotice?.detail ?? "Could not restore hidden Apple Health workouts.")
         }
     }
@@ -781,7 +845,7 @@ public final class RunLabAppStore {
     private func upsertSession(_ session: MatchedRunSession) async throws {
         func insertOrReplace(in sessions: inout [MatchedRunSession]) {
             sessions.removeAll { $0.id == session.id }
-            let index = sessions.firstIndex { $0.startDate <= session.startDate } ?? sessions.endIndex
+            let index = sessions.firstIndex { MatchedRunSession.newestFirst(session, $0) } ?? sessions.endIndex
             sessions.insert(session, at: index)
         }
         if session.isDemo {
@@ -800,8 +864,8 @@ public final class RunLabAppStore {
 
     private func populateDemoCohort() {
         let cohort = demoGenerator.generateCohort(referenceDate: nowProvider())
-        demoSessions = cohort.sessions.sorted { $0.startDate > $1.startDate }
-        demoOutdoorVO2Samples = cohort.outdoorVO2Samples.sorted { $0.date > $1.date }
+        demoSessions = cohort.sessions.sorted(by: MatchedRunSession.newestFirst)
+        demoOutdoorVO2Samples = cohort.outdoorVO2Samples.sorted(by: OutdoorVO2MaxSample.newestFirst)
         demoProfile = cohort.demoProfile
     }
 
@@ -884,7 +948,7 @@ public final class RunLabAppStore {
     }
 
     private func exportIndoorVO2ToHealthIfEnabled() async {
-        guard activeRestoreCount == 0 else { return }
+        guard !isRestoring else { return }
         guard !isDemoMode else {
             vo2ExportGeneration += 1
             indoorVO2ExportStatus = .demoMode
@@ -911,8 +975,8 @@ public final class RunLabAppStore {
             return IndoorVO2HealthSample(
                 sessionID: session.healthKitWorkout?.id ?? session.id,
                 localSessionID: session.id,
-                startDate: session.startDate,
-                endDate: session.endDate,
+                startDate: session.healthKitWorkout?.startDate ?? session.startDate,
+                endDate: session.healthKitWorkout?.endDate ?? session.endDate,
                 vo2MaxMLKgMin: estimate.vo2MaxMLKgMin
             )
         }

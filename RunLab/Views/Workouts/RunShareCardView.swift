@@ -330,19 +330,31 @@ struct RunShareCardPoster: View {
     let session: MatchedRunSession
     let analysis: WorkoutAnalysisSnapshot
     let units: UnitPreference
+    let effectiveVO2Max: MetricAvailability<VO2MaxEstimate>?
 
     private let traceGeometry: MiniTraceGeometry
 
-    init(session: MatchedRunSession, analysis: WorkoutAnalysisSnapshot, units: UnitPreference) {
+    init(
+        session: MatchedRunSession,
+        analysis: WorkoutAnalysisSnapshot,
+        units: UnitPreference,
+        effectiveVO2Max: MetricAvailability<VO2MaxEstimate>? = nil
+    ) {
         self.session = session
         self.analysis = analysis
         self.units = units
+        self.effectiveVO2Max = effectiveVO2Max
         self.traceGeometry = MiniTraceGeometry(
             session: session,
             trace: analysis.synchronizedTrace,
             intervals: analysis.intervals.value?.intervals ?? [],
             units: units
         )
+    }
+
+    private var displayedVO2Max: VO2MaxEstimate? {
+        if let effectiveVO2Max { return effectiveVO2Max.value }
+        return analysis.vo2Max.value
     }
 
     private var effectiveAverageSpeed: Double? {
@@ -396,7 +408,14 @@ struct RunShareCardPoster: View {
             tiles.append(("Climb", "+\(RunLabFormatting.formatElevation(meters: climb, units: units))"))
         }
         if session.activity.isFootActivity {
-            if let stepLength = analysis.biomechanics.value?.averageStepLengthMeters {
+            var stepLengthMeters = analysis.biomechanics.value?.averageStepLengthMeters
+            if stepLengthMeters == nil, session.isRun, let watch = session.healthKitWorkout {
+                let valid = watch.watchStrideLengthSamples.map(\.value).filter { $0.isFinite && $0 > 0.3 && $0 < 3.0 }
+                if !valid.isEmpty {
+                    stepLengthMeters = valid.reduce(0, +) / Double(valid.count)
+                }
+            }
+            if let stepLength = stepLengthMeters, stepLength.isFinite, stepLength > 0 {
                 let scaled = stepLength * (units == .imperial ? RunLabFormatting.feetPerMeter : 1.0)
                 tiles.append(("Step Length", "\(scaled.formatted(.number.precision(.fractionLength(2)))) \(units.stepLengthUnitShort)"))
             }
@@ -593,7 +612,7 @@ struct RunShareCardPoster: View {
         let isFaster = paceDelta <= -0.5
         let isSlower = paceDelta >= 0.5
         let deltaText = abs(paceDelta) < 0.5
-            ? "0:00"
+            ? "0:00\(units.paceUnitShort)"
             : "\(RunLabFormatting.formatSignedDurationDelta(seconds: paceDelta))\(units.paceUnitShort)"
         let deltaColor = isFaster
             ? RunShareCardPalette.positiveDelta
@@ -813,9 +832,10 @@ struct RunShareCardPoster: View {
 
     private var physiologyStrip: some View {
         let tiles = physiologyTilesData
+        let vo2 = session.isIndoorRun ? displayedVO2Max : nil
 
         return Group {
-            if !tiles.isEmpty || (session.isIndoorRun && analysis.vo2Max.value != nil) {
+            if !tiles.isEmpty || vo2 != nil {
                 VStack(alignment: .leading, spacing: 8) {
                     if !tiles.isEmpty {
                         HStack(spacing: 8) {
@@ -829,7 +849,7 @@ struct RunShareCardPoster: View {
                         }
                     }
 
-                    if session.isIndoorRun, let vo2 = analysis.vo2Max.value {
+                    if let vo2 {
                         HStack(spacing: 8) {
                             HStack(spacing: 5) {
                                 Text("VO₂ Max")
@@ -887,6 +907,7 @@ struct RunShareCardSheet: View {
     let session: MatchedRunSession
     let analysis: WorkoutAnalysisSnapshot
     let units: UnitPreference
+    var effectiveVO2Max: MetricAvailability<VO2MaxEstimate>? = nil
 
     @Environment(\.dismiss) private var dismiss
     @State private var renderedURL: URL?
@@ -897,7 +918,7 @@ struct RunShareCardSheet: View {
     @State private var isRendering = false
 
     private var cardPoster: RunShareCardPoster {
-        RunShareCardPoster(session: session, analysis: analysis, units: units)
+        RunShareCardPoster(session: session, analysis: analysis, units: units, effectiveVO2Max: effectiveVO2Max)
     }
 
     var body: some View {

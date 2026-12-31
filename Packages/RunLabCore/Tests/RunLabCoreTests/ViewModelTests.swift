@@ -87,6 +87,28 @@ struct ViewModelTests {
     }
 
     @MainActor
+    @Test func manualMatchRequiresSharedMovingTimeAfterOffset() async throws {
+        let start = fixedNow.addingTimeInterval(-1800)
+        let watch = MatchedRunSession(healthKitWorkout: .init(
+            startDate: start, endDate: fixedNow,
+            pauseIntervals: [.init(start: start, end: start.addingTimeInterval(300))]
+        ))
+        let belt = MatchedRunSession(treadmillSession: .init(
+            startDate: start, endDate: start.addingTimeInterval(300), captureMode: .ftmsLive
+        ))
+        let store = MockSessionStore(sessions: [watch, belt])
+        let app = RunLabAppStore(store: store, healthService: MockHealthService())
+        await app.bootstrap()
+        await #expect(throws: LocalStoreError.self) {
+            _ = try await app.confirmSessionMatch(workoutSessionID: watch.id, treadmillSessionID: belt.id)
+        }
+        #expect(try await store.loadAllSessions().count == 2)
+        let merged = try await app.confirmSessionMatch(workoutSessionID: watch.id, treadmillSessionID: belt.id,
+                                                       clockOffsetSeconds: 5)
+        #expect(merged.matchMetadata?.matchedMovingIntervals.first?.duration == 5)
+    }
+
+    @MainActor
     @Test func overlappingWatchWorkoutsRequireManualSelection() async throws {
         let health = MockHealthService()
         let app = RunLabAppStore(store: MockSessionStore(), healthService: health)
@@ -204,6 +226,14 @@ struct ViewModelTests {
             notes: "Felt smooth"
         )
         #expect(updated.isMatched)
+        let preserved = try await appStore.saveManualConsoleEntry(
+            forSessionID: importedID, title: updated.title, startDate: workoutStart, durationSeconds: 1800, entry: entry
+        )
+        #expect(preserved.notes == "Felt smooth")
+        let cleared = try await appStore.saveManualConsoleEntry(
+            forSessionID: importedID, title: updated.title, startDate: workoutStart, durationSeconds: 1800, entry: entry, notes: ""
+        )
+        #expect(cleared.notes == nil)
         let analysis = try #require(appStore.analysis(for: importedID))
         #expect(analysis.flatEquivalent.isAvailable)
         #expect(analysis.deviceAgreement.isAvailable)
@@ -279,7 +309,8 @@ struct ViewModelTests {
         let finalized = try #require(await vm.stopAndFinalize(machineLabel: "BowFlex T6"))
         #expect(finalized.captureMode == .ftmsLive)
         #expect(finalized.samples.count == 2)
-        #expect(finalized.totalDistanceMeters == 8.4)
+        #expect(finalized.samples.first?.cumulativeDistanceMeters == 0)
+        #expect(abs((finalized.totalDistanceMeters ?? 0) - 5.6) < 1e-9)
 
         // Synthetic replay runs in isolated mode and finalizes as .syntheticDemo
         await vm.startReplay(scenario: .splitPacketsBowFlexStyle, playbackInterval: 0)

@@ -285,10 +285,8 @@ public actor HealthKitService: HealthKitServiceProtocol {
             pendingUpdates.append((key, rounded))
         }
 
-        if legacyKeys != previousKeys {
-            UserDefaults.standard.set(legacyKeys, forKey: legacyDefaultsKey)
-        }
         guard !toSave.isEmpty else {
+            if legacyKeys != previousKeys { UserDefaults.standard.set(legacyKeys, forKey: legacyDefaultsKey) }
             if skippedCount > 0 {
                 healthKitLogger.debug("VO2 export up to date: skipped=\(skippedCount, privacy: .public)")
                 return .upToDate(skippedCount: skippedCount, checkedAt: Date())
@@ -296,7 +294,6 @@ public actor HealthKitService: HealthKitServiceProtocol {
             healthKitLogger.debug("VO2 export skipped: no valid samples after filtering")
             return .noEligibleSamples
         }
-        UserDefaults.standard.set(version, forKey: versionKey)
         do {
             try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, any Error>) in
                 healthStore.save(toSave) { success, error in
@@ -313,6 +310,8 @@ public actor HealthKitService: HealthKitServiceProtocol {
                     }
                 }
             }
+            UserDefaults.standard.set(version, forKey: versionKey)
+            if legacyKeys != previousKeys { UserDefaults.standard.set(legacyKeys, forKey: legacyDefaultsKey) }
             for entry in pendingUpdates {
                 syncedMap[entry.key] = entry.value
             }

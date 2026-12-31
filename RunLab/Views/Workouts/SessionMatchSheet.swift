@@ -76,15 +76,19 @@ struct SessionMatchSheet: View {
 
                             quickOffsetStrip
 
-                            LabeledContent("Overlap") {
-                                Text(activeOverlap >= 1 ? time(activeOverlap) : "None")
+                            LabeledContent("Shared moving time") {
+                                Text(activeOverlap >= SessionMatcher.minimumSharedMovingSeconds ? time(activeOverlap) : "None")
                                     .font(.subheadline.weight(.semibold))
-                                    .foregroundStyle(activeOverlap >= 1 ? Color.primary : RunLabTheme.warning)
+                                    .foregroundStyle(activeOverlap >= SessionMatcher.minimumSharedMovingSeconds ? Color.primary : RunLabTheme.warning)
                             }
                         } header: {
                             Text("Alignment")
                         } footer: {
-                            Text("Keep at 0s unless device clocks differed.")
+                            if activeOverlap < SessionMatcher.minimumSharedMovingSeconds {
+                                Text("Matching requires at least one shared second after pauses and treadmill stops.")
+                            } else {
+                                Text("Keep at 0s unless device clocks differed.")
+                            }
                         }
                     }
                 }
@@ -101,7 +105,7 @@ struct SessionMatchSheet: View {
                                 .frame(maxWidth: .infinity)
                         }
                         .buttonStyle(RunLabPrimaryButtonStyle())
-                        .disabled(activeOverlap < 1 || saving)
+                        .disabled(activeOverlap < SessionMatcher.minimumSharedMovingSeconds || saving)
                         .padding(.horizontal, RunLabSpacing.lg)
                         .padding(.vertical, RunLabSpacing.md)
                     }
@@ -204,12 +208,13 @@ struct SessionMatchSheet: View {
 
     private func overlapSeconds(for pair: Pair) -> Double {
         let c = pair.candidate
-        let belt = c.treadmillSession.window
-        let shifted = TimeIntervalWindow(
-            start: belt.start.addingTimeInterval(Double(offset)),
-            end: belt.end.addingTimeInterval(Double(offset))
-        )
-        return c.workout.window.overlapDuration(with: shifted)
+        return SessionMatcher.computeMatchedMovingIntervals(
+            workoutWindow: c.workout.window,
+            pauseIntervals: c.workout.pauseIntervals,
+            treadmillWindow: c.treadmillSession.window,
+            treadmillInterruptions: c.treadmillSession.interruptionIntervals,
+            clockOffsetSeconds: Double(offset)
+        ).reduce(0) { $0 + $1.duration }
     }
 
     private func overlapPreview(_ pair: Pair, overlap: Double) -> some View {
@@ -275,7 +280,7 @@ struct SessionMatchSheet: View {
         }
         .padding(.vertical, 4)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Alignment preview: \(startAlignmentSummary(watch: watch, belt: belt)), overlap \(overlap >= 1 ? time(overlap) : "none")")
+        .accessibilityLabel("Alignment preview: \(startAlignmentSummary(watch: watch, belt: belt)), shared moving time \(overlap >= SessionMatcher.minimumSharedMovingSeconds ? time(overlap) : "none")")
     }
 
     private func startAlignmentSummary(watch: TimeIntervalWindow, belt: TimeIntervalWindow) -> String {
@@ -314,7 +319,7 @@ struct SessionMatchSheet: View {
                 }
 
                 HStack(spacing: RunLabSpacing.sm) {
-                    Text("Overlap \(time(c.overlapSeconds))")
+                    Text("Clock overlap \(time(c.overlapSeconds))")
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(.primary)
                     Text(c.overlapRatio.formatted(.percent.precision(.fractionLength(0))))

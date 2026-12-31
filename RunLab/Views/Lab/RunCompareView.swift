@@ -488,7 +488,7 @@ struct RunCompareView: View {
                             runAValue: spdTextA,
                             runBValue: spdTextB,
                             deltaText: speedDeltaText,
-                            isPositiveDelta: (speedDeltaMPS ?? 0) >= 0.04,
+                            isPositiveDelta: RunLabFormatting.speedValue(metersPerSecond: speedDeltaMPS ?? 0, units: units) >= 0.05,
                             provenance: .derived
                         )
                     )

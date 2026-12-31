@@ -166,9 +166,99 @@ public enum RunLabFormatting {
         let secondsPerUnit = unitMeters / metersPerSecond
         guard secondsPerUnit.isFinite, secondsPerUnit > 0, secondsPerUnit < 3600 else { return "—" }
         let rounded = Int(secondsPerUnit.rounded())
+        guard rounded > 0, rounded < 3600 else { return "—" }
         let mins = rounded / 60
         let secs = rounded % 60
         return String(format: "%d:%02d%@", mins, secs, units.paceUnitShort)
+    }
+
+    public static func parseDecimal(_ text: String, locale: Locale = .current) -> Double? {
+        let bodyRaw = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !bodyRaw.isEmpty else { return nil }
+
+        var body = bodyRaw
+        var sign = ""
+        if let first = body.first, first == "-" || first == "+" || first == "\u{2212}" {
+            sign = first == "+" ? "" : "-"
+            body.removeFirst()
+        }
+        guard !body.isEmpty else { return nil }
+
+        func isASCIIDigit(_ ch: Character) -> Bool {
+            guard let ascii = ch.asciiValue else { return false }
+            return ascii >= 48 && ascii <= 57
+        }
+
+        func isValidGroupedInteger(_ s: String, separator: Character) -> Bool {
+            let parts = s.split(separator: separator, omittingEmptySubsequences: false)
+            guard parts.count >= 2,
+                  let first = parts.first,
+                  (1...3).contains(first.count),
+                  first.allSatisfy(isASCIIDigit) else { return false }
+            return parts.dropFirst().allSatisfy { $0.count == 3 && $0.allSatisfy(isASCIIDigit) }
+        }
+
+        let localeDecimal = locale.decimalSeparator.flatMap { $0.count == 1 ? $0.first : nil } ?? "."
+        let localeGrouping = locale.groupingSeparator.flatMap { $0.count == 1 ? $0.first : nil }
+
+        var groupingCandidates: Set<Character> = [" ", "\u{00A0}", "\u{202F}"]
+        if let localeGrouping, localeGrouping != localeDecimal {
+            groupingCandidates.insert(localeGrouping)
+        }
+
+        let decimalCandidates: Set<Character> = [".", ",", localeDecimal]
+        let nonDigits = body.filter { !isASCIIDigit($0) }
+        let uniqueNonDigits = Set(nonDigits)
+
+        guard uniqueNonDigits.allSatisfy({ decimalCandidates.contains($0) || groupingCandidates.contains($0) }),
+              body.contains(where: isASCIIDigit) else {
+            return nil
+        }
+
+        let normalized: String
+        if uniqueNonDigits.isEmpty {
+            normalized = body
+        } else if uniqueNonDigits.count == 1, let sep = uniqueNonDigits.first {
+            if nonDigits.count == 1 {
+                if sep == "." || sep == "," || sep == localeDecimal {
+                    if sep == localeGrouping, sep != localeDecimal, isValidGroupedInteger(body, separator: sep) {
+                        normalized = body.filter { $0 != sep }
+                    } else {
+                        normalized = body.map { $0 == sep ? "." : String($0) }.joined()
+                    }
+                } else if groupingCandidates.contains(sep), isValidGroupedInteger(body, separator: sep) {
+                    normalized = body.filter { $0 != sep }
+                } else {
+                    return nil
+                }
+            } else if groupingCandidates.contains(sep), isValidGroupedInteger(body, separator: sep) {
+                normalized = body.filter { $0 != sep }
+            } else {
+                return nil
+            }
+        } else {
+            guard let lastSepIndex = body.lastIndex(where: { !isASCIIDigit($0) }) else {
+                return nil
+            }
+            let lastSep = body[lastSepIndex]
+            guard decimalCandidates.contains(lastSep) else { return nil }
+            let intPart = String(body[..<lastSepIndex])
+            let fracPart = String(body[body.index(after: lastSepIndex)...])
+            guard fracPart.allSatisfy(isASCIIDigit) else { return nil }
+            let intSeparators = Set(intPart.filter { !isASCIIDigit($0) })
+            guard intSeparators.count == 1,
+                  let groupSep = intSeparators.first,
+                  groupSep != lastSep,
+                  isValidGroupedInteger(intPart, separator: groupSep),
+                  groupingCandidates.contains(groupSep) || ((groupSep == "," || groupSep == ".") && (lastSep == "," || lastSep == ".")) else {
+                return nil
+            }
+            let cleanInt = intPart.filter { $0 != groupSep }
+            normalized = fracPart.isEmpty ? cleanInt : "\(cleanInt).\(fracPart)"
+        }
+
+        guard let value = Double(sign + normalized), value.isFinite else { return nil }
+        return value
     }
 
     public static func formatWorkoutTime(_ seconds: TimeInterval) -> String {

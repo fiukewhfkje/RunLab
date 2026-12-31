@@ -147,13 +147,16 @@ struct AuditRegressionTests {
         #expect(trace[25].isGap && !trace[32].isGap)
         await vm.connect(to: .init(id: UUID(), name: "Live", rssi: -40, advertisesFTMS: true))
         #expect(vm.packetCount == 0 && vm.parserWarnings.isEmpty && vm.diagnosticPackets.isEmpty)
+        let beforeStart = Date()
         vm.startRecording()
+        let afterStart = Date()
         let since = Date().addingTimeInterval(-10)
         live.channel.continuation.yield(.sampleReceived(.init(timestamp: since, elapsedMonotonicSeconds: 0)))
         live.channel.continuation.yield(.signalStale(since: since))
         try await eventually { vm.isSignalStale }
         let record = try #require(await vm.stopAndFinalize())
-        #expect(record.interruptionIntervals.first?.start == since)
+        let gapStart = try #require(record.interruptionIntervals.first?.start)
+        #expect((beforeStart...afterStart).contains(gapStart))
         #expect(record.interruptionIntervals.first?.end == record.endDate)
     }
 
