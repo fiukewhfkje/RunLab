@@ -81,33 +81,11 @@ private struct MiniTraceGeometry {
             let e = min(maxSecond, win.end.timeIntervalSince(origin))
             return e - s >= 3 ? s...e : nil
         }
-        var gaps: [ClosedRange<Double>] = []
-        var gapStart: Double?
-        for point in trace {
-            if point.isGap && point.qualityFlag != .paused {
-                let insidePause = pauseRanges.contains { $0.contains(point.elapsedSeconds) }
-                if !insidePause && gapStart == nil {
-                    gapStart = max(0, point.elapsedSeconds - 0.5)
-                }
-            } else if let start = gapStart {
-                let end = min(maxSecond, max(start, point.elapsedSeconds - 0.5))
-                if end > start {
-                    gaps.append(start...end)
-                }
-                gapStart = nil
-            }
-        }
-        if let start = gapStart, maxSecond > start {
-            gaps.append(start...maxSecond)
-        }
-        let signalGaps = gaps.filter { band in
-            guard band.upperBound - band.lowerBound >= 10 else { return false }
-            let covered = pauseRanges.contains { $0.lowerBound <= band.lowerBound + 1 && $0.upperBound >= band.upperBound - 1 }
-            return !covered
-        }
-        self.gapBands = (pauseRanges + signalGaps).sorted { $0.lowerBound < $1.lowerBound }
+        self.gapBands = pauseRanges.sorted { $0.lowerBound < $1.lowerBound }
 
-        let hrResult = Self.buildSegments(trace: trace, limit: 220) { $0.heartRateBPM }
+        let preferWatchHeart = session.treadmillSession == nil
+            && !(session.healthKitWorkout?.heartRateSamples.isEmpty ?? true)
+        let hrResult = preferWatchHeart ? (segments: [[Point]](), range: Optional<ClosedRange<Double>>.none) : Self.buildSegments(trace: trace, limit: 220) { $0.heartRateBPM }
         if hrResult.range != nil {
             self.heartSegments = hrResult.segments
             self.heartRange = hrResult.range
@@ -116,9 +94,24 @@ private struct MiniTraceGeometry {
                 guard sample.bpm.isFinite, sample.bpm > 0 else { return nil }
                 let sec = sample.timestamp.timeIntervalSince(origin)
                 guard sec >= 0, sec <= maxSecond else { return nil }
+                let insidePause = pauseRanges.contains { $0.contains(sec) }
+                guard !insidePause else { return nil }
                 return Point(elapsed: sec, value: sample.bpm)
             }.sorted { $0.elapsed < $1.elapsed }
-            let fallbackHR = Self.buildTimedSegments(points: hrValues, pauseRanges: pauseRanges, gapThreshold: 20, limit: 220)
+            var spacings: [Double] = []
+            if hrValues.count >= 2 {
+                for i in 1..<hrValues.count {
+                    let prev = hrValues[i - 1].elapsed
+                    let curr = hrValues[i].elapsed
+                    let crossesPause = pauseRanges.contains { $0.lowerBound < curr && $0.upperBound > prev }
+                    let dt = curr - prev
+                    if !crossesPause && dt > 0 && dt.isFinite { spacings.append(dt) }
+                }
+                spacings.sort()
+            }
+            let medianSpacing = spacings.isEmpty ? 15.0 : spacings[spacings.count / 2]
+            let hrGap = min(90.0, max(40.0, medianSpacing * 3.0))
+            let fallbackHR = Self.buildTimedSegments(points: hrValues, pauseRanges: pauseRanges, gapThreshold: hrGap, limit: 220)
             self.heartSegments = fallbackHR.segments
             self.heartRange = fallbackHR.range
         } else {
@@ -590,7 +583,7 @@ struct RunShareCardPoster: View {
                 Text("0:00")
                 Spacer()
                 if !traceGeometry.gapBands.isEmpty {
-                    Text("Shaded areas show pauses or gaps")
+                    Text("Dots mark pauses")
                 }
                 Spacer()
                 Text(RunLabFormatting.formatDuration(seconds: traceGeometry.maxElapsed))
@@ -647,11 +640,27 @@ struct RunShareCardPoster: View {
                     }
                 }
 
+                let dotStep = max(4.0, maxX / 64.0)
+                let baselineY = size.height - 4
                 for gap in traceGeometry.gapBands {
-                    let left = xCoord(gap.lowerBound)
-                    let right = xCoord(gap.upperBound)
-                    let rect = CGRect(x: left, y: 0, width: max(1.5, right - left), height: size.height)
-                    context.fill(Path(rect), with: .color(RunShareCardPalette.gapFill))
+                    let width = gap.upperBound - gap.lowerBound
+                    let inset = min(dotStep * 0.4, width * 0.25)
+                    let innerStart = gap.lowerBound + inset
+                    let innerEnd = gap.upperBound - inset
+                    let innerSpan = innerEnd - innerStart
+                    let dotSeconds: [Double]
+                    if innerSpan < dotStep * 0.6 {
+                        dotSeconds = [(gap.lowerBound + gap.upperBound) / 2.0]
+                    } else {
+                        let count = max(2, Int((innerSpan / dotStep).rounded(.down)) + 1)
+                        let step = innerSpan / Double(count - 1)
+                        dotSeconds = (0..<count).map { innerStart + Double($0) * step }
+                    }
+                    for sec in dotSeconds {
+                        let cx = xCoord(sec)
+                        let dotRect = CGRect(x: cx - 1.5, y: baselineY - 1.5, width: 3, height: 3)
+                        context.fill(Path(ellipseIn: dotRect), with: .color(RunShareCardPalette.textTertiary.opacity(0.65)))
+                    }
                 }
 
                 drawSeries(

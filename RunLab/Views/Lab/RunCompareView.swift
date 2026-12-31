@@ -953,9 +953,22 @@ private enum ComparisonSeriesExtractor {
         runLabel: String,
         units: UnitPreference
     ) -> ExtractedSeries {
+        let origin = session.healthKitWorkout?.startDate ?? session.startDate
+        let end = resolvedDurationSeconds(session: session, analysis: analysis, origin: origin)
+        let resolvedPauses = WorkoutTelemetryFormatting.mergedPauseIntervals(for: session)
+        let pauseRanges = resolvedPauses.compactMap { win -> ClosedRange<Double>? in
+            let s = max(0, win.start.timeIntervalSince(origin))
+            let e = min(end, win.end.timeIntervalSince(origin))
+            return e - s >= 3 ? s...e : nil
+        }
+
+        let preferWatchHeart = metric == .heart
+            && session.treadmillSession == nil
+            && !(session.healthKitWorkout?.heartRateSamples.isEmpty ?? true)
+
         let trace = analysis.synchronizedTrace
         let readTrace = { (point: SynchronizedTracePoint) in metric.value(point, units: units) }
-        let traceValues = trace.compactMap(readTrace)
+        let traceValues = preferWatchHeart ? [] : trace.compactMap(readTrace)
 
         if !traceValues.isEmpty {
             let totalDuration = max(1.0, trace.last?.elapsedSeconds ?? 0)
@@ -969,9 +982,6 @@ private enum ComparisonSeriesExtractor {
             return ExtractedSeries(samples: samples, values: traceValues, average: avg)
         }
 
-        let origin = session.healthKitWorkout?.startDate ?? session.startDate
-        let end = resolvedDurationSeconds(session: session, analysis: analysis, origin: origin)
-
         switch metric {
         case .heart:
             guard let watch = session.healthKitWorkout else {
@@ -979,6 +989,8 @@ private enum ComparisonSeriesExtractor {
             }
             let timed = watch.heartRateSamples.compactMap { sample -> (second: Double, reading: Double)? in
                 guard sample.bpm.isFinite, sample.bpm > 0 else { return nil }
+                let insidePause = resolvedPauses.contains { $0.start <= sample.timestamp && sample.timestamp < $0.end }
+                guard !insidePause else { return nil }
                 let sec = sample.timestamp.timeIntervalSince(origin)
                 guard sec >= 0, sec <= end else { return nil }
                 return (sec, sample.bpm)
@@ -987,8 +999,21 @@ private enum ComparisonSeriesExtractor {
             guard !timed.isEmpty else {
                 return ExtractedSeries(samples: [], values: [], average: nil)
             }
+            var spacings: [Double] = []
+            if timed.count >= 2 {
+                for i in 1..<timed.count {
+                    let prev = timed[i - 1].second
+                    let curr = timed[i].second
+                    let crossesPause = pauseRanges.contains { $0.lowerBound < curr && $0.upperBound > prev }
+                    let dt = curr - prev
+                    if !crossesPause && dt > 0 && dt.isFinite { spacings.append(dt) }
+                }
+                spacings.sort()
+            }
+            let medianSpacing = spacings.isEmpty ? 15.0 : spacings[spacings.count / 2]
+            let hrGap = min(90.0, max(40.0, medianSpacing * 3.0))
             let total = max(1.0, end)
-            let segments = splitOnGap(timed, totalDuration: total, gapThreshold: 20.0)
+            let segments = splitOnGap(timed, totalDuration: total, pauseRanges: pauseRanges, gapThreshold: hrGap)
             let values = timed.map(\.reading)
             let avg = values.reduce(0, +) / Double(values.count)
             return ExtractedSeries(
@@ -1007,7 +1032,7 @@ private enum ComparisonSeriesExtractor {
                 return ExtractedSeries(samples: [], values: [], average: nil)
             }
             let total = max(1.0, end)
-            let segments = splitOnGap(timed, totalDuration: total, gapThreshold: watchSpeed.gapThreshold)
+            let segments = splitOnGap(timed, totalDuration: total, pauseRanges: pauseRanges, gapThreshold: watchSpeed.gapThreshold)
             let values = timed.map(\.reading)
             let avg = values.reduce(0, +) / Double(values.count)
             return ExtractedSeries(
@@ -1051,15 +1076,19 @@ private enum ComparisonSeriesExtractor {
     private static func splitOnGap(
         _ items: [(second: Double, reading: Double)],
         totalDuration: Double,
+        pauseRanges: [ClosedRange<Double>],
         gapThreshold: Double
     ) -> [[(index: Int, pct: Double, reading: Double)]] {
         var segments: [[(index: Int, pct: Double, reading: Double)]] = []
         var current: [(index: Int, pct: Double, reading: Double)] = []
         var previousSecond: Double?
         for (index, item) in items.enumerated() {
-            if let prev = previousSecond, item.second - prev > gapThreshold, !current.isEmpty {
-                segments.append(current)
-                current = []
+            if let prev = previousSecond, !current.isEmpty {
+                let crossesPause = pauseRanges.contains { $0.lowerBound < item.second && $0.upperBound > prev }
+                if crossesPause || item.second - prev > gapThreshold {
+                    segments.append(current)
+                    current = []
+                }
             }
             let pct = min(100, max(0, (item.second / totalDuration) * 100.0))
             current.append((index: index, pct: pct, reading: item.reading))

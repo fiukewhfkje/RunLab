@@ -515,6 +515,7 @@ public actor HealthKitService: HealthKitServiceProtocol {
                 source: Self.sourceMetadata(from: sample.sourceRevision, device: sample.device)
             ))
         }
+        readings.sort { $0.timestamp < $1.timestamp }
         return readings
     }
 
@@ -523,13 +524,14 @@ public actor HealthKitService: HealthKitServiceProtocol {
         predicate: NSPredicate,
         unit: HKUnit
     ) async throws -> [QuantityIntervalSample] {
+        let quantityType = HKQuantityType(typeIdentifier)
         let samples = try await executeQuantitySampleQuery(
-            quantityType: HKQuantityType(typeIdentifier),
+            quantityType: quantityType,
             predicate: predicate,
             limit: HKObjectQueryNoLimit,
             sortDescriptors: [NSSortDescriptor(key: HKSampleSortIdentifierStartDate, ascending: true)]
         )
-        return samples.map { sample in
+        var readings = samples.filter { $0.count == 1 }.map { sample in
             QuantityIntervalSample(
                 start: sample.startDate,
                 end: sample.endDate,
@@ -537,6 +539,29 @@ public actor HealthKitService: HealthKitServiceProtocol {
                 source: Self.sourceMetadata(from: sample.sourceRevision, device: sample.device)
             )
         }
+        let seriesIDs = Set(samples.filter { $0.count > 1 }.map(\.uuid))
+        if !seriesIDs.isEmpty {
+            let query = HKQuantitySeriesSampleQueryDescriptor(
+                predicate: .quantitySample(type: quantityType, predicate: HKQuery.predicateForObjects(with: seriesIDs)),
+                options: [.includeSample]
+            )
+            for try await entry in query.results(for: healthStore) {
+                guard let sample = entry.sample else { continue }
+                readings.append(QuantityIntervalSample(
+                    start: entry.dateInterval.start,
+                    end: entry.dateInterval.end,
+                    value: entry.quantity.doubleValue(for: unit),
+                    source: Self.sourceMetadata(from: sample.sourceRevision, device: sample.device)
+                ))
+            }
+        }
+        readings.sort { lhs, rhs in
+            if lhs.start != rhs.start {
+                return lhs.start < rhs.start
+            }
+            return lhs.end < rhs.end
+        }
+        return readings
     }
 
     // MARK: - Query Continuations

@@ -274,7 +274,10 @@ struct WorkoutsTabView: View {
                 sessions: sessions,
                 units: appStore.preferences.units,
                 highlightFilter: highlightFilter,
-                filterLabel: filterLabel
+                filterLabel: filterLabel,
+                onOpenSession: { id in
+                    path.append(id)
+                }
             ) { session, isMatching in
                 calendarRow(
                     session,
@@ -457,7 +460,7 @@ struct WorkoutsTabView: View {
         .padding(.horizontal, RunLabSpacing.lg)
         .padding(.vertical, RunLabSpacing.md)
         .contentShape(Rectangle())
-        .opacity(isPending ? 0.6 : (isMatching ? 1.0 : 0.55))
+        .opacity(isPending ? 0.6 : (isMatching ? 1.0 : 0.50))
         .disabled(isPending)
         .contextMenu {
             if canMatch {

@@ -88,14 +88,21 @@ struct RunCalendarView<Row: View>: View {
     var highlightFilter: ((MatchedRunSession) -> Bool)? = nil
     var filterLabel: String? = nil
     var emptyMessage: String = "No workouts this month"
+    let onOpenSession: (UUID) -> Void
     @ViewBuilder let row: (MatchedRunSession, Bool) -> Row
+
+    private struct DayPickerTarget: Identifiable {
+        let date: Date
+        let sessions: [MatchedRunSession]
+        var id: Date { date }
+    }
 
     @Environment(\.calendar) private var calendar
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var typeSize
     @State private var selectedMonthIndex: Int
-    @State private var selection: Date?
-    @State private var pendingSelection: (month: Date, day: Date)?
+    @State private var dayPicker: DayPickerTarget?
+    @State private var pendingOpenSessionID: UUID?
 
     init(
         sessions: [MatchedRunSession],
@@ -103,6 +110,7 @@ struct RunCalendarView<Row: View>: View {
         highlightFilter: ((MatchedRunSession) -> Bool)? = nil,
         filterLabel: String? = nil,
         emptyMessage: String = "No workouts this month",
+        onOpenSession: @escaping (UUID) -> Void,
         @ViewBuilder row: @escaping (MatchedRunSession, Bool) -> Row
     ) {
         self.sessions = sessions
@@ -110,6 +118,7 @@ struct RunCalendarView<Row: View>: View {
         self.highlightFilter = highlightFilter
         self.filterLabel = filterLabel
         self.emptyMessage = emptyMessage
+        self.onOpenSession = onOpenSession
         self.row = row
 
         let currentCalendar = Calendar.current
@@ -134,8 +143,8 @@ struct RunCalendarView<Row: View>: View {
 
         let activeDates = sessionsByMonth[activeMonth] ?? [:]
         let activeMonthSessions = activeDates.values.flatMap { $0 }
+        let monthListSessions = activeMonthSessions.sorted { $0.startDate > $1.startDate }
         let activeMatchingSessions = highlightFilter.map { filter in activeMonthSessions.filter(filter) } ?? activeMonthSessions
-        let selectedDay = resolvedSelectedDay(in: activeDates)
         let latestSessionDate = sessions.map(\.startDate).max()
         let isCurrentMonth = calendar.isDate(activeMonth, equalTo: .now, toGranularity: .month)
         let isLatestMonth = latestSessionDate.map { calendar.isDate(activeMonth, equalTo: $0, toGranularity: .month) } ?? true
@@ -166,11 +175,9 @@ struct RunCalendarView<Row: View>: View {
                 TabView(selection: $selectedMonthIndex) {
                     ForEach(Array(months.enumerated()), id: \.offset) { index, monthDate in
                         let monthDates = sessionsByMonth[monthDate] ?? [:]
-                        let pageSelectedDay = index == safeIndex ? selectedDay : resolvedSelectedDay(in: monthDates)
                         monthGrid(
                             start: monthDate,
-                            dates: monthDates,
-                            selectedDay: pageSelectedDay
+                            dates: monthDates
                         )
                         .padding(.horizontal, RunLabSpacing.md)
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
@@ -194,18 +201,18 @@ struct RunCalendarView<Row: View>: View {
             .padding(.vertical, RunLabSpacing.md)
             .runLabSurface()
 
-            if let selectedDay, let selected = activeDates[selectedDay], !selected.isEmpty {
+            if !monthListSessions.isEmpty {
                 VStack(alignment: .leading, spacing: RunLabSpacing.sm) {
-                    Text(selectedDayHeaderText(selectedDay: selectedDay, selected: selected))
-                        .font(.caption.weight(.semibold))
-                        .fontDesign(.rounded)
-                        .monospacedDigit()
-                        .foregroundStyle(.secondary)
-                        .padding(.horizontal, RunLabSpacing.xs)
-                        .accessibilityAddTraits(.isHeader)
+                    monthListHeader(
+                        activeMonth: activeMonth,
+                        monthSessions: activeMonthSessions,
+                        matchingSessions: activeMatchingSessions
+                    )
+                    .padding(.horizontal, RunLabSpacing.xs)
+                    .accessibilityAddTraits(.isHeader)
 
                     VStack(spacing: 0) {
-                        ForEach(Array(selected.enumerated()), id: \.element.id) { index, session in
+                        ForEach(Array(monthListSessions.enumerated()), id: \.element.id) { index, session in
                             if index > 0 {
                                 Rectangle()
                                     .fill(RunLabTheme.hairlineBorder)
@@ -220,6 +227,14 @@ struct RunCalendarView<Row: View>: View {
                     .runLabSurface()
                 }
             }
+        }
+        .sheet(item: $dayPicker, onDismiss: {
+            if let id = pendingOpenSessionID {
+                pendingOpenSessionID = nil
+                onOpenSession(id)
+            }
+        }) { target in
+            dayPickerSheet(for: target)
         }
         .onChange(of: months) { oldMonths, newMonths in
             guard !newMonths.isEmpty else {
@@ -237,26 +252,6 @@ struct RunCalendarView<Row: View>: View {
             let anchorMonth = Self.startOfMonth(for: anchor, calendar: calendar)
             selectedMonthIndex = newMonths.firstIndex(where: { calendar.isDate($0, equalTo: anchorMonth, toGranularity: .month) }) ?? (newMonths.count - 1)
         }
-        .onChange(of: selectedMonthIndex) { _, newIndex in
-            if let pending = pendingSelection,
-               months.indices.contains(newIndex),
-               calendar.isDate(months[newIndex], equalTo: pending.month, toGranularity: .month) {
-                selection = pending.day
-                pendingSelection = nil
-            } else {
-                selection = nil
-                pendingSelection = nil
-            }
-        }
-        .onChange(of: filterLabel) { _, _ in
-            guard let current = selection, let daySessions = activeDates[current] else {
-                selection = nil
-                return
-            }
-            if let highlightFilter, !daySessions.contains(where: highlightFilter) {
-                selection = nil
-            }
-        }
     }
 
     private var weekdayHeader: some View {
@@ -273,7 +268,7 @@ struct RunCalendarView<Row: View>: View {
         .padding(.bottom, 2)
     }
 
-    private func monthGrid(start: Date, dates: [Date: [MatchedRunSession]], selectedDay: Date?) -> some View {
+    private func monthGrid(start: Date, dates: [Date: [MatchedRunSession]]) -> some View {
         let blanks = (calendar.component(.weekday, from: start) - calendar.firstWeekday + 7) % 7
         let days = calendar.range(of: .day, in: .month, for: start)?.count ?? 0
         let isFiltering = highlightFilter != nil
@@ -286,17 +281,18 @@ struct RunCalendarView<Row: View>: View {
                     let hasSessions = !daySessions.isEmpty
                     let hasMatching = hasSessions && (highlightFilter.map { filter in daySessions.contains(where: filter) } ?? true)
                     let isDimmedOnly = isFiltering && hasSessions && !hasMatching
-                    let isSelected = dayKey == selectedDay
                     let isToday = calendar.isDateInToday(dayKey)
                     let displayedSessions = Array(daySessions.prefix(2))
 
-                    Button { selection = dayKey } label: {
+                    Button {
+                        handleDayTap(date: dayKey, sessions: daySessions)
+                    } label: {
                         VStack(spacing: 2) {
                             Text("\(index + 1)")
-                                .font(.callout.weight(dayNumberWeight(hasSessions: hasSessions, isDimmedOnly: isDimmedOnly, isToday: isToday, isSelected: isSelected)))
+                                .font(.callout.weight(dayNumberWeight(hasSessions: hasSessions, isDimmedOnly: isDimmedOnly, isToday: isToday)))
                                 .fontDesign(.rounded)
                                 .monospacedDigit()
-                                .foregroundStyle(dayNumberForeground(hasSessions: hasSessions, isDimmedOnly: isDimmedOnly, isToday: isToday, isSelected: isSelected))
+                                .foregroundStyle(dayNumberForeground(hasSessions: hasSessions, isDimmedOnly: isDimmedOnly, isToday: isToday))
                                 .lineLimit(1)
                                 .minimumScaleFactor(0.6)
                                 .frame(width: 32, height: 32)
@@ -304,8 +300,6 @@ struct RunCalendarView<Row: View>: View {
                                     dayCircleBackground(
                                         isFiltering: isFiltering,
                                         hasMatching: hasMatching,
-                                        isDimmedOnly: isDimmedOnly,
-                                        isSelected: isSelected,
                                         isToday: isToday
                                     )
                                 }
@@ -342,7 +336,7 @@ struct RunCalendarView<Row: View>: View {
                     .buttonStyle(.plain)
                     .disabled(!hasSessions)
                     .accessibilityLabel(dayAccessibilityLabel(date: dayKey, sessions: daySessions, isToday: isToday, hasMatching: hasMatching, isDimmedOnly: isDimmedOnly))
-                    .accessibilityAddTraits(isSelected ? .isSelected : [])
+                    .accessibilityHint(dayAccessibilityHint(sessions: daySessions))
                 } else {
                     Color.clear.frame(height: RunCalendarLayout.rowHeight)
                 }
@@ -350,16 +344,180 @@ struct RunCalendarView<Row: View>: View {
         }
     }
 
-    private func dayNumberWeight(hasSessions: Bool, isDimmedOnly: Bool, isToday: Bool, isSelected: Bool) -> Font.Weight {
-        if isSelected || isToday { return .bold }
+    private func handleDayTap(date: Date, sessions daySessions: [MatchedRunSession]) {
+        guard !daySessions.isEmpty else { return }
+        if daySessions.count == 1 {
+            onOpenSession(daySessions[0].id)
+        } else {
+            dayPicker = DayPickerTarget(date: date, sessions: daySessions)
+        }
+    }
+
+    private func dayPickerSheet(for target: DayPickerTarget) -> some View {
+        NavigationStack {
+            List {
+                Section {
+                    ForEach(target.sessions) { session in
+                        let isMatching = highlightFilter?(session) ?? true
+                        Button {
+                            pendingOpenSessionID = session.id
+                            dayPicker = nil
+                        } label: {
+                            dayPickerRow(session, isMatching: isMatching)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .opacity(isMatching ? 1.0 : 0.50)
+                        .listRowBackground(RunLabTheme.surfacePrimary)
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityLabel(dayPickerAccessibilityLabel(session: session, isMatching: isMatching))
+                        .accessibilityHint("Opens \(WorkoutDisplaySummary.singularNoun(for: session.activity)) details.")
+                    }
+                }
+            }
+            .listStyle(.insetGrouped)
+            .scrollContentBackground(.hidden)
+            .background(RunLabTheme.canvasBackground.ignoresSafeArea())
+            .navigationTitle(target.date.formatted(.dateTime.month(.abbreviated).day().year()))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("Done") { dayPicker = nil }
+                }
+            }
+        }
+        .presentationDetents([.medium])
+        .presentationDragIndicator(.visible)
+    }
+
+    private func dayPickerRow(_ session: MatchedRunSession, isMatching: Bool) -> some View {
+        let heroText: String = {
+            if let distance = session.displayDistance {
+                return WorkoutTelemetryFormatting.formatDistance(
+                    meters: distance.value,
+                    activity: session.activity,
+                    units: units
+                )
+            }
+            return RunLabFormatting.formatWorkoutTime(session.activeDurationSeconds)
+        }()
+
+        let secondaryText: String? = {
+            var parts: [String] = []
+            if session.displayDistance != nil {
+                parts.append(RunLabFormatting.formatWorkoutTime(session.activeDurationSeconds))
+            }
+            if session.activity.usesDistance,
+               let distance = session.displayDistance?.value,
+               distance > 0,
+               session.activeDurationSeconds > 0 {
+                let speed = distance / session.activeDurationSeconds
+                let pace = WorkoutTelemetryFormatting.formatSpeedOrPace(
+                    metersPerSecond: speed,
+                    activity: session.activity,
+                    units: units
+                )
+                if pace != "—" {
+                    parts.append(pace)
+                }
+            }
+            return parts.isEmpty ? nil : parts.joined(separator: " · ")
+        }()
+
+        return HStack(alignment: .center, spacing: RunLabSpacing.sm) {
+            HStack(alignment: .top, spacing: RunLabSpacing.md) {
+                if !typeSize.isAccessibilitySize {
+                    Image(systemName: session.activitySymbol)
+                        .font(.callout.weight(.semibold))
+                        .foregroundStyle(.primary.opacity(0.88))
+                        .frame(width: 34, height: 34)
+                        .background(RunLabTheme.surfaceInset, in: Circle())
+                        .padding(.top, 2)
+                        .accessibilityHidden(true)
+                }
+
+                VStack(alignment: .leading, spacing: 3) {
+                    if typeSize.isAccessibilitySize {
+                        Text(session.displayTitle)
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(.primary)
+                        Text(session.startDate.formatted(date: .omitted, time: .shortened))
+                            .font(.caption.weight(.medium))
+                            .fontDesign(.rounded)
+                            .monospacedDigit()
+                            .foregroundStyle(.secondary)
+                    } else {
+                        HStack(alignment: .firstTextBaseline, spacing: RunLabSpacing.xs) {
+                            Text(session.displayTitle)
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundStyle(.primary)
+                                .lineLimit(2)
+                            Spacer(minLength: RunLabSpacing.xs)
+                            Text(session.startDate.formatted(date: .omitted, time: .shortened))
+                                .font(.caption.weight(.medium))
+                                .fontDesign(.rounded)
+                                .monospacedDigit()
+                                .foregroundStyle(.secondary)
+                                .layoutPriority(1)
+                        }
+                    }
+
+                    if session.hasDistinctDisplayTitle {
+                        Text(session.activityTitle)
+                            .font(.caption.weight(.medium))
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
+
+                    Text(heroText)
+                        .font(.title3.weight(.bold))
+                        .fontDesign(.rounded)
+                        .monospacedDigit()
+                        .foregroundStyle(.primary)
+
+                    if let secondaryText {
+                        Text(secondaryText)
+                            .font(.caption.weight(.medium))
+                            .fontDesign(.rounded)
+                            .monospacedDigit()
+                            .foregroundStyle(.secondary)
+                    }
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+
+            Image(systemName: "chevron.right")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.tertiary)
+                .accessibilityHidden(true)
+        }
+        .padding(.vertical, 4)
+        .frame(minHeight: 44)
+    }
+
+    private func dayPickerAccessibilityLabel(session: MatchedRunSession, isMatching: Bool) -> String {
+        var parts: [String] = [session.displayTitle]
+        if session.hasDistinctDisplayTitle {
+            parts.append(session.activityTitle)
+        }
+        parts.append(session.startDate.formatted(date: .omitted, time: .shortened))
+        if let distance = session.displayDistance {
+            parts.append(WorkoutTelemetryFormatting.formatDistance(meters: distance.value, activity: session.activity, units: units))
+        }
+        parts.append("Duration \(Duration.seconds(session.activeDurationSeconds).formatted(.units()))")
+        if !isMatching, let filterLabel {
+            parts.append("Does not match \(filterLabel)")
+        }
+        return parts.joined(separator: ", ")
+    }
+
+    private func dayNumberWeight(hasSessions: Bool, isDimmedOnly: Bool, isToday: Bool) -> Font.Weight {
+        if isToday { return .bold }
         if hasSessions && !isDimmedOnly { return .bold }
         return .regular
     }
 
-    private func dayNumberForeground(hasSessions: Bool, isDimmedOnly: Bool, isToday: Bool, isSelected: Bool) -> Color {
-        if isSelected {
-            return isDimmedOnly ? .primary : RunLabTheme.onTint
-        }
+    private func dayNumberForeground(hasSessions: Bool, isDimmedOnly: Bool, isToday: Bool) -> Color {
         if isDimmedOnly {
             return .secondary
         }
@@ -373,25 +531,11 @@ struct RunCalendarView<Row: View>: View {
     private func dayCircleBackground(
         isFiltering: Bool,
         hasMatching: Bool,
-        isDimmedOnly: Bool,
-        isSelected: Bool,
         isToday: Bool
     ) -> some View {
-        if isSelected {
-            if isDimmedOnly {
-                Circle()
-                    .fill(Color.secondary.opacity(0.22))
-                    .overlay {
-                        Circle()
-                            .strokeBorder(Color.secondary.opacity(0.45), lineWidth: 1)
-                    }
-            } else {
-                Circle()
-                    .fill(RunLabTheme.tint)
-            }
-        } else if isFiltering && hasMatching {
+        if isFiltering && hasMatching {
             Circle()
-                .fill(RunLabTheme.tint.opacity(0.16))
+                .fill(RunLabTheme.tint.opacity(0.18))
                 .overlay {
                     if isToday {
                         Circle()
@@ -401,6 +545,36 @@ struct RunCalendarView<Row: View>: View {
         } else if isToday {
             Circle()
                 .strokeBorder(RunLabTheme.tint, lineWidth: 1.75)
+        }
+    }
+
+    @ViewBuilder
+    private func monthListHeader(
+        activeMonth: Date,
+        monthSessions: [MatchedRunSession],
+        matchingSessions: [MatchedRunSession]
+    ) -> some View {
+        let monthTitle = activeMonth.formatted(.dateTime.month(.wide).year())
+        let summary = monthSummaryText(monthSessions: monthSessions, matchingSessions: matchingSessions)
+
+        if typeSize.isAccessibilitySize {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(monthTitle)
+                    .font(.caption.weight(.semibold))
+                    .fontDesign(.rounded)
+                    .foregroundStyle(.secondary)
+                Text(summary)
+                    .font(.caption.weight(.medium))
+                    .fontDesign(.rounded)
+                    .monospacedDigit()
+                    .foregroundStyle(.secondary)
+            }
+        } else {
+            Text("\(monthTitle) · \(summary)")
+                .font(.caption.weight(.semibold))
+                .fontDesign(.rounded)
+                .monospacedDigit()
+                .foregroundStyle(.secondary)
         }
     }
 
@@ -442,31 +616,13 @@ struct RunCalendarView<Row: View>: View {
 
     private func jumpToMonth(containing date: Date, in months: [Date]) {
         let targetMonth = Self.startOfMonth(for: date, calendar: calendar)
-        guard let targetIndex = months.firstIndex(where: { calendar.isDate($0, equalTo: targetMonth, toGranularity: .month) }) else {
+        guard let targetIndex = months.firstIndex(where: { calendar.isDate($0, equalTo: targetMonth, toGranularity: .month) }),
+              targetIndex != selectedMonthIndex else {
             return
         }
-        let targetDay = calendar.startOfDay(for: date)
-        if targetIndex == selectedMonthIndex {
-            selection = targetDay
-        } else {
-            pendingSelection = (month: targetMonth, day: targetDay)
-            withAnimation(reduceMotion ? nil : .snappy(duration: 0.28)) {
-                selectedMonthIndex = targetIndex
-            }
+        withAnimation(reduceMotion ? nil : .snappy(duration: 0.28)) {
+            selectedMonthIndex = targetIndex
         }
-    }
-
-    private func resolvedSelectedDay(in dates: [Date: [MatchedRunSession]]) -> Date? {
-        if let selection, dates[selection] != nil {
-            return selection
-        }
-        if let highlightFilter,
-           let latestMatchingDay = dates.keys.filter({ key in
-               dates[key]?.contains(where: highlightFilter) == true
-           }).max() {
-            return latestMatchingDay
-        }
-        return dates.keys.max()
     }
 
     private func sortSessions(_ items: [MatchedRunSession]) -> [MatchedRunSession] {
@@ -497,20 +653,12 @@ struct RunCalendarView<Row: View>: View {
         return "0 \(label) · \(monthSessions.count) total"
     }
 
-    private func selectedDayHeaderText(selectedDay: Date, selected: [MatchedRunSession]) -> String {
-        let dayText = selectedDay.formatted(.dateTime.month(.abbreviated).day())
-        guard let highlightFilter else {
-            return "\(dayText) · \(WorkoutDisplaySummary.summary(for: selected, units: units))"
+    private func dayAccessibilityHint(sessions: [MatchedRunSession]) -> String {
+        guard !sessions.isEmpty else { return "" }
+        if sessions.count == 1 {
+            return "Opens \(WorkoutDisplaySummary.singularNoun(for: sessions[0].activity)) details."
         }
-        let matching = selected.filter(highlightFilter)
-        if matching.count == selected.count {
-            return "\(dayText) · \(WorkoutDisplaySummary.summary(for: selected, units: units))"
-        }
-        if matching.isEmpty {
-            let label = filterLabel ?? "matching"
-            return "\(dayText) · 0 \(label) · \(WorkoutDisplaySummary.summary(for: selected, units: units))"
-        }
-        return "\(dayText) · \(WorkoutDisplaySummary.summary(for: matching, units: units)) · \(selected.count) total"
+        return "Shows \(sessions.count) workouts for this day."
     }
 
     private func dayAccessibilityLabel(

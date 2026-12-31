@@ -26,7 +26,7 @@ public struct AppStatusNotice: Sendable, Equatable, Identifiable {
 @Observable
 @MainActor
 public final class RunLabAppStore {
-    public static let currentHealthHistoryBackfillVersion = 1
+    public static let currentHealthHistoryBackfillVersion = 2
 
     public private(set) var preferences: AppPreferences = AppPreferences()
     public private(set) var realSessions: [MatchedRunSession] = [] {

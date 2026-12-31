@@ -96,23 +96,60 @@ public actor LocalSessionStore: SessionStoreProtocol {
             options: [.skipsHiddenFiles]
         )
 
+        let jsonURLs = contents.filter { $0.pathExtension.lowercased() == "json" }
+
+        enum FileLoadResult: Sendable {
+            case loaded(MatchedRunSession)
+            case demo(URL, String)
+            case corrupted(URL, String)
+        }
+
+        let maxConcurrency = 6
         var sessions: [MatchedRunSession] = []
-        for fileURL in contents where fileURL.pathExtension.lowercased() == "json" {
-            let filename = fileURL.lastPathComponent
-            do {
-                let data = try Data(contentsOf: fileURL)
-                let session = try decoder.decode(MatchedRunSession.self, from: data)
-                if session.isDemo || session.treadmillSession?.captureMode == .syntheticDemo {
+        sessions.reserveCapacity(jsonURLs.count)
+
+        try await withThrowingTaskGroup(of: FileLoadResult.self) { group in
+            var nextIndex = 0
+
+            func enqueueNext() {
+                guard nextIndex < jsonURLs.count else { return }
+                let fileURL = jsonURLs[nextIndex]
+                nextIndex += 1
+                group.addTask {
+                    let filename = fileURL.lastPathComponent
+                    do {
+                        let data = try Data(contentsOf: fileURL)
+                        let localDecoder = JSONDecoder()
+                        localDecoder.dateDecodingStrategy = .iso8601
+                        let session = try localDecoder.decode(MatchedRunSession.self, from: data)
+                        if session.isDemo || session.treadmillSession?.captureMode == .syntheticDemo {
+                            return .demo(fileURL, filename)
+                        }
+                        return .loaded(session)
+                    } catch let error as CocoaError where error.code == .fileReadNoPermission {
+                        throw error
+                    } catch {
+                        return .corrupted(fileURL, filename)
+                    }
+                }
+            }
+
+            for _ in 0..<min(maxConcurrency, jsonURLs.count) {
+                enqueueNext()
+            }
+
+            while let result = try await group.next() {
+                switch result {
+                case .loaded(let session):
+                    sessions.append(session)
+                case .demo(let fileURL, let filename):
                     quarantineFile(at: fileURL)
                     lastLoadWarnings.append("Quarantined demo-flagged session file: \(filename)")
-                    continue
+                case .corrupted(let fileURL, let filename):
+                    quarantineFile(at: fileURL)
+                    lastLoadWarnings.append("Quarantined corrupted session file: \(filename)")
                 }
-                sessions.append(session)
-            } catch let error as CocoaError where error.code == .fileReadNoPermission {
-                throw error
-            } catch {
-                quarantineFile(at: fileURL)
-                lastLoadWarnings.append("Quarantined corrupted session file: \(filename)")
+                enqueueNext()
             }
         }
 
