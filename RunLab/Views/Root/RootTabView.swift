@@ -7,6 +7,7 @@ struct RootTabView: View {
 
     let healthService: HealthKitService
     let localStore: LocalSessionStore
+    let delivery: WorkoutDelivery
 
     private enum LaunchStage {
         case loading, needsHealthAccess, ready
@@ -50,12 +51,12 @@ struct RootTabView: View {
             guard newPhase == .active, launchStage == .ready else { return }
             Task { await appStore.syncIfStale() }
         }
-        .task {
-            guard launchStage == .loading else { return }
+        .task(id: scenePhase == .background) {
+            guard scenePhase != .background, launchStage == .loading else { return }
             if !completedOnboarding, (try? await localStore.loadHealthKitAnchor()) != nil {
                 completedOnboarding = true
             }
-            await appStore.bootstrap()
+            await delivery.prepare()
             if appStore.isDemoMode {
                 await appStore.toggleDemoMode(false)
             }
@@ -82,6 +83,7 @@ struct RootTabView: View {
 
     private func openAndSync() {
         completedOnboarding = true
+        delivery.observeWorkouts()
         launchStage = .ready
         Task { await appStore.syncHealthKit(forceFullRefresh: false) }
     }

@@ -34,7 +34,7 @@ struct OverviewTabView: View {
                         )
                     }
 
-                    if appStore.indoorRuns.isEmpty {
+                    if appStore.activeSessions.isEmpty {
                         emptyContent
                     } else {
                         populatedContent
@@ -119,9 +119,9 @@ struct OverviewTabView: View {
     private var emptyContent: some View {
         if appStore.healthAuthState == .requested || appStore.healthAuthState == .failed {
             ContentUnavailableView {
-                Label("No Indoor Runs Found", systemImage: "figure.run")
+                Label("No Workouts Found", systemImage: "figure.run")
             } description: {
-                Text("Record an indoor run on Apple Watch or check Apple Health access.")
+                Text("Record a workout on Apple Watch or check Apple Health access.")
             } actions: {
                 VStack(spacing: RunLabSpacing.sm) {
                     Button {
@@ -165,7 +165,7 @@ struct OverviewTabView: View {
             .padding(.top, RunLabSpacing.xl)
         } else {
             ContentUnavailableView {
-                Label("No Indoor Runs Yet", systemImage: "figure.run")
+                Label("No Workouts Yet", systemImage: "figure.run")
             } description: {
                 Text("Connect a treadmill or log a workout.")
             } actions: {
@@ -193,25 +193,27 @@ struct OverviewTabView: View {
     @ViewBuilder
     private var populatedContent: some View {
         if let latest = appStore.latestSession {
-            latestRunSection(for: latest)
+            latestWorkoutSection(for: latest)
         }
 
-        trendsSection
+        if !appStore.indoorRuns.isEmpty {
+            trendsSection
+        }
 
         racePredictionsSection
 
-        if appStore.indoorRuns.count > 1 {
-            recentRunsSection
+        if appStore.activeSessions.count > 1 {
+            recentWorkoutsSection
         }
     }
 
-    // MARK: - Latest Run
+    // MARK: - Latest Workout
 
-    private func latestRunSection(for session: MatchedRunSession) -> some View {
-        let analysis = appStore.analysis(for: session.id)
+    private func latestWorkoutSection(for session: MatchedRunSession) -> some View {
+        let analysis = appStore.analysisBySessionID[session.id]
 
         return VStack(alignment: .leading, spacing: RunLabSpacing.sm) {
-            sectionHeading("Latest Indoor")
+            sectionHeading("Latest Workout")
 
             NavigationLink(value: session.id) {
                 VStack(alignment: .leading, spacing: RunLabSpacing.md) {
@@ -252,8 +254,6 @@ struct OverviewTabView: View {
                             .minimumScaleFactor(0.75)
                     }
 
-                    Divider()
-
                     latestCompactMetrics(session: session, analysis: analysis)
 
                     if case .available(let result, _, _, _, _)? = analysis?.flatEquivalent {
@@ -280,9 +280,9 @@ struct OverviewTabView: View {
             }
             .buttonStyle(.plain)
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel(latestRunAccessibilityLabel(session: session, analysis: analysis))
+            .accessibilityLabel(latestWorkoutAccessibilityLabel(session: session, analysis: analysis))
             .accessibilityAddTraits(.isButton)
-            .accessibilityHint("Opens run details.")
+            .accessibilityHint("Opens workout details.")
         }
     }
 
@@ -346,29 +346,20 @@ struct OverviewTabView: View {
 
     @ViewBuilder
     private func latestCompactMetrics(session: MatchedRunSession, analysis: WorkoutAnalysisSnapshot?) -> some View {
-        let hasDistance = session.primaryDistanceMeters != nil
-        let paceValue = pace(for: session, analysis: analysis) ?? "—"
-        let hrValue = analysis?.averageHeartRateBPM.map { String(format: "%.0f bpm", $0) } ?? "—"
-
-        if dynamicTypeSize.isAccessibilitySize {
-            VStack(alignment: .leading, spacing: RunLabSpacing.md) {
-                if hasDistance {
-                    metric("Time", RunLabFormatting.formatDuration(seconds: session.activeDurationSeconds))
+        let metrics = workoutMetrics(for: session, analysis: analysis)
+        if !metrics.isEmpty {
+            Divider()
+            let layout = dynamicTypeSize.isAccessibilitySize
+                ? AnyLayout(VStackLayout(alignment: .leading, spacing: RunLabSpacing.md))
+                : AnyLayout(HStackLayout(alignment: .top, spacing: RunLabSpacing.md))
+            layout {
+                ForEach(metrics.indices, id: \.self) { index in
+                    if index > 0 && !dynamicTypeSize.isAccessibilitySize {
+                        Divider().frame(height: 36)
+                    }
+                    let item = metrics[index]
+                    metric(item.label, item.value, color: item.color)
                 }
-                metric("Pace", paceValue, color: RunLabTheme.speed)
-                metric("Avg HR", hrValue, color: RunLabTheme.heartRate)
-            }
-        } else {
-            HStack(alignment: .top, spacing: RunLabSpacing.md) {
-                if hasDistance {
-                    metric("Time", RunLabFormatting.formatDuration(seconds: session.activeDurationSeconds))
-                    Divider()
-                        .frame(height: 36)
-                }
-                metric("Pace", paceValue, color: RunLabTheme.speed)
-                Divider()
-                    .frame(height: 36)
-                metric("Avg HR", hrValue, color: RunLabTheme.heartRate)
             }
         }
     }
@@ -522,7 +513,7 @@ struct OverviewTabView: View {
             if age < 7 * 86400 { runs7d += 1 }
             if age < 30 * 86400 {
                 runs30d += 1
-                climb30d += appStore.analysis(for: session.id)?.flatEquivalent.value?.equivalentElevationGainMeters ?? 0
+                climb30d += appStore.analysisBySessionID[session.id]?.flatEquivalent.value?.equivalentElevationGainMeters ?? 0
             }
         }
 
@@ -777,24 +768,24 @@ struct OverviewTabView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    // MARK: - Recent Runs
+    // MARK: - Recent Workouts
 
-    private var recentRunsSection: some View {
-        let recentRuns = Array(appStore.indoorRuns.dropFirst().prefix(3))
+    private var recentWorkoutsSection: some View {
+        let recentWorkouts = Array(appStore.activeSessions.dropFirst().prefix(3))
 
         return VStack(alignment: .leading, spacing: RunLabSpacing.sm) {
             sectionHeaderLink(
-                "Recent",
+                "Recent Workouts",
                 actionLabel: "See All",
                 hint: "Opens all workouts.",
                 action: onOpenWorkouts
             )
 
             VStack(spacing: 0) {
-                ForEach(Array(recentRuns.enumerated()), id: \.element.id) { index, session in
-                    recentRunRow(session)
+                ForEach(Array(recentWorkouts.enumerated()), id: \.element.id) { index, session in
+                    recentWorkoutRow(session)
 
-                    if index < recentRuns.count - 1 {
+                    if index < recentWorkouts.count - 1 {
                         Divider()
                             .padding(.leading, RunLabSpacing.lg)
                     }
@@ -805,13 +796,13 @@ struct OverviewTabView: View {
         }
     }
 
-    private func recentRunRow(_ session: MatchedRunSession) -> some View {
-        let analysis = appStore.analysis(for: session.id)
+    private func recentWorkoutRow(_ session: MatchedRunSession) -> some View {
+        let analysis = appStore.analysisBySessionID[session.id]
         let distance = session.primaryDistanceMeters.map { RunLabFormatting.formatDistance(meters: $0.value, units: units) }
         let duration = RunLabFormatting.formatDuration(seconds: session.activeDurationSeconds)
-        let heartRate = analysis?.averageHeartRateBPM.map { String(format: "%.0f bpm", $0) }
-        let paceText = pace(for: session, analysis: analysis)
-        let summary = [paceText, heartRate].compactMap { $0 }.joined(separator: " · ")
+        let summary = workoutMetrics(for: session, analysis: analysis, includeTime: false)
+            .map(\.value)
+            .joined(separator: " · ")
 
         return NavigationLink(value: session.id) {
             HStack(spacing: RunLabSpacing.sm) {
@@ -859,9 +850,9 @@ struct OverviewTabView: View {
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(recentRunAccessibilityLabel(session: session, analysis: analysis))
+        .accessibilityLabel(workoutAccessibilityLabel(session: session, analysis: analysis))
         .accessibilityAddTraits(.isButton)
-        .accessibilityHint("Opens run details.")
+        .accessibilityHint("Opens workout details.")
     }
 
     // MARK: - Helpers
@@ -886,12 +877,41 @@ struct OverviewTabView: View {
             : "\(RunLabFormatting.formatSignedDurationDelta(seconds: seconds))\(units.paceUnitShort)"
     }
 
-    private func pace(for session: MatchedRunSession, analysis: WorkoutAnalysisSnapshot?) -> String? {
-        if let speed = analysis?.averageSpeedMetersPerSecond, speed > 0.1 {
-            return RunLabFormatting.formatPace(metersPerSecond: speed, units: units)
+    private struct WorkoutMetric {
+        let label: String
+        let value: String
+        let color: Color
+    }
+
+    private func workoutMetrics(
+        for session: MatchedRunSession,
+        analysis: WorkoutAnalysisSnapshot?,
+        includeTime: Bool = true
+    ) -> [WorkoutMetric] {
+        var metrics: [WorkoutMetric] = []
+        if let distance = session.primaryDistanceMeters {
+            let duration = session.activeDurationSeconds
+            if includeTime {
+                let time = RunLabFormatting.formatDuration(seconds: duration)
+                metrics.append(WorkoutMetric(label: "Time", value: time, color: .primary))
+            }
+            let measuredSpeed = analysis?.averageSpeedMetersPerSecond
+            let speed = measuredSpeed.flatMap { $0.isFinite && $0 > 0.1 ? $0 : nil }
+                ?? (duration > 0 ? distance.value / duration : 0)
+            let value = WorkoutTelemetryFormatting.formatSpeedOrPace(
+                metersPerSecond: speed, activity: session.activity, units: units
+            )
+            if value != "—" {
+                let mode = WorkoutTelemetryFormatting.speedDisplayMode(for: session.activity)
+                metrics.append(WorkoutMetric(label: mode == .speed ? "Speed" : "Pace", value: value, color: RunLabTheme.speed))
+            }
+        } else if let energy = session.healthKitWorkout?.activeKilocalories, energy.isFinite, energy > 0 {
+            metrics.append(WorkoutMetric(label: "Active", value: String(format: "%.0f kcal", energy), color: .primary))
         }
-        guard let distance = session.primaryDistanceMeters, session.activeDurationSeconds > 0 else { return nil }
-        return RunLabFormatting.formatPace(metersPerSecond: distance.value / session.activeDurationSeconds, units: units)
+        if let hr = analysis?.averageHeartRateBPM, hr.isFinite, hr > 0 {
+            metrics.append(WorkoutMetric(label: "Avg HR", value: String(format: "%.0f bpm", hr), color: RunLabTheme.heartRate))
+        }
+        return metrics
     }
 
     private func metric(_ name: String, _ value: String, color: Color = .primary) -> some View {
@@ -955,26 +975,11 @@ struct OverviewTabView: View {
         }
     }
 
-    private func latestRunAccessibilityLabel(
+    private func latestWorkoutAccessibilityLabel(
         session: MatchedRunSession,
         analysis: WorkoutAnalysisSnapshot?
     ) -> String {
-        var parts: [String] = [
-            "Latest indoor run: \(session.title)",
-            session.startDate.formatted(date: .abbreviated, time: .shortened)
-        ]
-        if let distance = session.primaryDistanceMeters {
-            parts.append(
-                "\(RunLabFormatting.formatDistance(meters: distance.value, units: units)), source \(distance.provenance.displayName)"
-            )
-        }
-        parts.append("Duration \(RunLabFormatting.formatDuration(seconds: session.activeDurationSeconds))")
-        if let paceText = pace(for: session, analysis: analysis) {
-            parts.append("Average pace \(paceText)")
-        }
-        if let hr = analysis?.averageHeartRateBPM {
-            parts.append(String(format: "Average heart rate %.0f beats per minute", hr))
-        }
+        var parts = ["Latest workout", workoutAccessibilityLabel(session: session, analysis: analysis)]
         if case .available(let result, _, let quality, _, _)? = analysis?.flatEquivalent {
             let flatPace = RunLabFormatting.formatPace(
                 metersPerSecond: result.equivalentFlatSpeedMetersPerSecond,
@@ -1016,7 +1021,7 @@ struct OverviewTabView: View {
         return parts.joined(separator: ". ")
     }
 
-    private func recentRunAccessibilityLabel(
+    private func workoutAccessibilityLabel(
         session: MatchedRunSession,
         analysis: WorkoutAnalysisSnapshot?
     ) -> String {
@@ -1030,11 +1035,9 @@ struct OverviewTabView: View {
             )
         }
         parts.append("Duration \(RunLabFormatting.formatDuration(seconds: session.activeDurationSeconds))")
-        if let paceText = pace(for: session, analysis: analysis) {
-            parts.append("Pace \(paceText)")
-        }
-        if let hr = analysis?.averageHeartRateBPM {
-            parts.append(String(format: "Average heart rate %.0f beats per minute", hr))
+        for item in workoutMetrics(for: session, analysis: analysis, includeTime: false) {
+            let label = item.label == "Avg HR" ? "Average heart rate" : item.label
+            parts.append("\(label) \(item.value)")
         }
         return parts.joined(separator: ". ")
     }

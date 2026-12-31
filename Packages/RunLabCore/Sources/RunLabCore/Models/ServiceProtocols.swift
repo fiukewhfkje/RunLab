@@ -74,8 +74,6 @@ public protocol HealthKitServiceProtocol: Sendable {
     func refreshSamples(forWorkoutIDs workoutIDs: [UUID]) async throws -> [HealthKitWorkoutRecord]
     func fetchOutdoorVO2Max(limit: Int) async throws -> [OutdoorVO2MaxSample]
     func saveIndoorVO2MaxSamples(_ samples: [IndoorVO2HealthSample]) async
-    func startObservingWorkouts(onChange: @escaping @Sendable () -> Void) async
-    func stopObservingWorkouts() async
 }
 
 public extension HealthKitServiceProtocol {

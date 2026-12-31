@@ -103,6 +103,8 @@ public actor LocalSessionStore: SessionStoreProtocol {
                     continue
                 }
                 sessions.append(session)
+            } catch let error as CocoaError where error.code == .fileReadNoPermission {
+                throw error
             } catch {
                 quarantineFile(at: fileURL)
                 lastLoadWarnings.append("Quarantined corrupted session file: \(filename)")

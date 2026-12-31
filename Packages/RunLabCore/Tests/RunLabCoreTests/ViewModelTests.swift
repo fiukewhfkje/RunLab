@@ -33,8 +33,6 @@ private actor MockHealthService: HealthKitServiceProtocol {
         Array(deltaToReturn.outdoorVO2MaxSamples.prefix(limit))
     }
 
-    func startObservingWorkouts(onChange: @escaping @Sendable () -> Void) async {}
-    func stopObservingWorkouts() async {}
 }
 
 private final class IdleBLEClient: TreadmillBLEClientProtocol, @unchecked Sendable {

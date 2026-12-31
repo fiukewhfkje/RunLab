@@ -66,10 +66,14 @@ Every analyzer returns typed results wrapped with `MeasurementProvenance`, `Qual
 
 ## Activity boundaries
 
-Workouts and its calendar include all available activities. Overview, volume, PRs, predictions and RunLab VO₂ max stay focused on indoor running so switching activities cannot change those trends. Compare accepts indoor and outdoor runs. Walking breaks remain part of their recorded run. Older records without an activity type retain their original running behavior.
+Workouts and its calendar include all available activities. Overview shows the latest and recent workouts across all activities. Volume, PRs, predictions and RunLab VO₂ max stay focused on indoor running so switching activities cannot change those trends. Compare accepts indoor and outdoor runs. Walking breaks remain part of their recorded run. Older records without an activity type retain their original running behavior.
 
 Watch activity takes precedence over a treadmill selection. A live belt recording and an indoor walk can link automatically if each has exactly one overlapping candidate, both last at least a minute, overlap covers at least 95% of the longer interval, both endpoints differ by at most 30 seconds and shared active time remains. This conservative matching rule avoids guessing between competing workouts. Other pairs remain available for manual review.
 
 Graphs use available samples. A distance total alone supports average speed but cannot establish a speed trace. Extra sports use existing permissions. No new sport-specific model feeds the running estimates.
 
 The [history](screenshots/history.png), [walk](screenshots/walk.png), [cycling](screenshots/cycle.png) and [strength](screenshots/strength.png) screenshots show synthetic data on iPhone 15.
+
+## Workout delivery
+
+After onboarding, RunLab registers a workout observer at launch and requests immediate HealthKit background delivery. iOS schedules these updates after the phone receives the workout. The observer waits for pending sync work before acknowledging delivery. When protected data is inaccessible, RunLab defers access until unlock or the next foreground sync. Routine successful updates stay quiet. Settings shows the last sync time.

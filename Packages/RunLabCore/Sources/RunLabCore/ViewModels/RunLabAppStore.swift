@@ -109,7 +109,7 @@ public final class RunLabAppStore {
     public var indoorRuns: [MatchedRunSession] { activeSessions.filter(\.isIndoorRun) }
 
     public var latestSession: MatchedRunSession? {
-        indoorRuns.first
+        activeSessions.first
     }
 
     public var unmatchedHealthWorkouts: [MatchedRunSession] {
@@ -165,14 +165,6 @@ public final class RunLabAppStore {
             await refreshStorageSummary()
             await recomputeAnalytics()
             hasLoaded = true
-
-            if healthService.isHealthDataAvailable {
-                await healthService.startObservingWorkouts { [weak self] in
-                    Task { @MainActor [weak self] in
-                        await self?.syncHealthKit(forceFullRefresh: false)
-                    }
-                }
-            }
         } catch {
             statusNotice = AppStatusNotice(
                 tone: .error,
@@ -212,6 +204,7 @@ public final class RunLabAppStore {
         }
     }
 
+    @ObservationIgnored private var syncWaiters: [CheckedContinuation<Void, Never>] = []
     @ObservationIgnored private var pendingHealthSync = false
     @ObservationIgnored private var pendingFullRefresh = false
 
@@ -229,6 +222,13 @@ public final class RunLabAppStore {
         }
     }
 
+    public func processWorkoutDelivery() async {
+        await syncHealthKit()
+        if isSyncingHealth {
+            await withCheckedContinuation { syncWaiters.append($0) }
+        }
+    }
+
     public func syncHealthKit(forceFullRefresh: Bool = false) async {
         guard healthService.isHealthDataAvailable else {
             healthAuthState = .notAvailableOnDevice
@@ -241,7 +241,11 @@ public final class RunLabAppStore {
         }
 
         isSyncingHealth = true
-        defer { isSyncingHealth = false }
+        defer {
+            isSyncingHealth = false
+            for waiter in syncWaiters { waiter.resume() }
+            syncWaiters.removeAll()
+        }
         var fullRefresh = forceFullRefresh
         repeat {
             pendingHealthSync = false
@@ -275,8 +279,6 @@ public final class RunLabAppStore {
             await refreshStorageSummary()
             await recomputeAnalytics()
 
-            let added = summary.reconciliation.addedSessionIDs.count
-            let updated = summary.reconciliation.updatedSessionIDs.count
             let unlinked = summary.reconciliation.unlinkedSessionIDs.count
 
             if unlinked > 0 {
@@ -290,12 +292,6 @@ public final class RunLabAppStore {
                     tone: .info,
                     message: "No workouts returned from Apple Health.",
                     detail: "Because Apple Health hides denied permissions as empty results, verify RunLab's read access in the Health app if you expected workouts."
-                )
-            } else if added > 0 || updated > 0 || summary.refreshedWorkoutCount > 0 {
-                statusNotice = AppStatusNotice(
-                    tone: .success,
-                    message: "Apple Health sync complete.",
-                    detail: "Added \(added), updated \(updated), refreshed \(summary.refreshedWorkoutCount) recent run(s)."
                 )
             } else {
                 statusNotice = nil

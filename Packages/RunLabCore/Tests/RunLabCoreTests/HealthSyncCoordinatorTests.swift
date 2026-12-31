@@ -51,6 +51,25 @@ struct HealthSyncCoordinatorTests {
         #expect(partial.sessions.first { $0.healthKitWorkout?.id == walk.id }?.healthKitWorkout == refreshed)
     }
 
+    @MainActor
+    @Test func latestWorkoutIncludesNonRunsWithoutChangingIndoorRecordsOrPostingSuccess() async throws {
+        let now = Date()
+        let indoor = HealthKitWorkoutRecord(startDate: now.addingTimeInterval(-7200), endDate: now.addingTimeInterval(-6000),
+                                            watchTotalDistanceMeters: 2500)
+        let outdoor = HealthKitWorkoutRecord(startDate: now.addingTimeInterval(-5400), endDate: now.addingTimeInterval(-4500),
+                                             indoorClassification: .confirmedOutdoor, watchTotalDistanceMeters: 5000)
+        var lift = HealthKitWorkoutRecord(startDate: now.addingTimeInterval(-1200), endDate: now)
+        lift.activity = .other("Strength Training")
+        let health = MockHealthKitService(delta: HealthSyncDelta(addedOrUpdatedWorkouts: [outdoor, lift, indoor]))
+        let app = RunLabAppStore(store: MockSessionStore(), healthService: health)
+        await app.bootstrap()
+        await app.syncHealthKit()
+        #expect(app.latestSession?.healthKitWorkout?.id == lift.id)
+        #expect(app.runningStats.totalRuns == 1)
+        #expect(app.runningStats.totalDistanceMeters == 2500)
+        #expect(app.statusNotice == nil)
+    }
+
     @Test func wholeRunEstimateRequiresTenValidReadings() {
         let start = Date()
         let profile = UserPhysiologyProfile(ageYears: 30)
@@ -227,6 +246,4 @@ private actor RecordingHealthService: HealthKitServiceProtocol {
     func saveIndoorVO2MaxSamples(_ samples: [IndoorVO2HealthSample]) async { writes.append(samples) }
     func refreshSamples(forWorkoutIDs workoutIDs: [UUID]) async throws -> [HealthKitWorkoutRecord] { [] }
     func fetchOutdoorVO2Max(limit: Int) async throws -> [OutdoorVO2MaxSample] { [] }
-    func startObservingWorkouts(onChange: @escaping @Sendable () -> Void) async {}
-    func stopObservingWorkouts() async {}
 }

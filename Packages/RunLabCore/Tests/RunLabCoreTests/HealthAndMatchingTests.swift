@@ -621,8 +621,6 @@ actor MockHealthKitService: HealthKitServiceProtocol {
         Array(delta.outdoorVO2MaxSamples.prefix(limit))
     }
 
-    func startObservingWorkouts(onChange: @escaping @Sendable () -> Void) async {}
-    func stopObservingWorkouts() async {}
 }
 
 actor MockSessionStore: SessionStoreProtocol {

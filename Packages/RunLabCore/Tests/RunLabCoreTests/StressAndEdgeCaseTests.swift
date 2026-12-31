@@ -151,8 +151,6 @@ private actor StressMockHealthService: HealthKitServiceProtocol {
     func fetchOutdoorVO2Max(limit: Int) async throws -> [OutdoorVO2MaxSample] {
         Array(delta.outdoorVO2MaxSamples.prefix(limit))
     }
-    func startObservingWorkouts(onChange: @escaping @Sendable () -> Void) async {}
-    func stopObservingWorkouts() async {}
 }
 
 private final class ControlledBLEClient: TreadmillBLEClientProtocol, @unchecked Sendable {

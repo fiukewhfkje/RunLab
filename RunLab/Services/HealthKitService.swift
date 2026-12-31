@@ -7,7 +7,6 @@ import RunLabCore
 /// Reads workouts and associated measurements and optionally saves indoor VO₂ max estimates to Cardio Fitness.
 public actor HealthKitService: HealthKitServiceProtocol {
     private let healthStore: HKHealthStore
-    private var observerQuery: HKObserverQuery?
     private static let syncedVO2DefaultsKey = "runlab.syncedIndoorVO2MapV1"
 
     public init(healthStore: HKHealthStore = HKHealthStore()) {
@@ -279,35 +278,6 @@ public actor HealthKitService: HealthKitServiceProtocol {
         } catch {
             return
         }
-    }
-
-    public func startObservingWorkouts(onChange: @escaping @Sendable () -> Void) async {
-        guard isHealthDataAvailable else { return }
-        stopActiveObserverQuery()
-
-        let workoutType = HKWorkoutType.workoutType()
-        let query = HKObserverQuery(
-            sampleType: workoutType,
-            predicate: nil
-        ) { _, completionHandler, error in
-            if error == nil {
-                onChange()
-            }
-            completionHandler()
-        }
-
-        observerQuery = query
-        healthStore.execute(query)
-    }
-
-    public func stopObservingWorkouts() async {
-        stopActiveObserverQuery()
-    }
-
-    private func stopActiveObserverQuery() {
-        guard let existingQuery = observerQuery else { return }
-        observerQuery = nil
-        healthStore.stop(existingQuery)
     }
 
     // MARK: - Workout Hydration
