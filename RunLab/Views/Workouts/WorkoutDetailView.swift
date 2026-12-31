@@ -558,19 +558,20 @@ struct WorkoutDetailView: View {
                     )
                 )
             case .unavailable(let reason, _, _):
-                let opensSettings = reason.localizedCaseInsensitiveContains("Settings") && onOpenSettings != nil
-                rows.append(
-                    MetricRow(
-                        id: "vo2max_unavailable",
-                        title: "VO₂ Max",
-                        value: reason,
-                        unit: nil,
-                        subtitle: nil,
-                        accent: opensSettings ? RunLabTheme.tint : .secondary,
-                        isPlaceholder: true,
-                        action: opensSettings ? onOpenSettings : nil
+                if reason.localizedCaseInsensitiveContains("Settings"), let onOpenSettings {
+                    rows.append(
+                        MetricRow(
+                            id: "vo2max_unavailable",
+                            title: "VO₂ Max",
+                            value: "Settings",
+                            unit: nil,
+                            subtitle: nil,
+                            accent: RunLabTheme.tint,
+                            isPlaceholder: true,
+                            action: onOpenSettings
+                        )
                     )
-                )
+                }
             }
 
             if !analysis.flatEquivalent.isAvailable,
