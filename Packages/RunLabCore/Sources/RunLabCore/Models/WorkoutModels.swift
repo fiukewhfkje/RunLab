@@ -478,6 +478,20 @@ public struct TreadmillSessionRecord: Codable, Sendable, Equatable, Identifiable
         self.parserWarnings = parserWarnings
     }
 
+    mutating func trimTrailingSignalLoss() {
+        guard captureMode == .ftmsLive,
+              let tail = interruptionIntervals.last, tail.end == endDate,
+              let last = samples.last?.timestamp, last >= startDate, last < endDate,
+              tail.start <= last.addingTimeInterval(FTMSSessionAssembler.mergeWindow) else { return }
+        let supportedEnd = max(last, manualPauseIntervals?.map(\.end).max() ?? last)
+        guard supportedEnd < endDate else { return }
+        endDate = supportedEnd
+        interruptionIntervals.removeLast()
+        if tail.start < endDate {
+            interruptionIntervals.append(.init(start: tail.start, end: endDate))
+        }
+    }
+
     mutating func normalizeRecordedDistance() {
         guard captureMode == .ftmsLive else { return }
         let pauses = SourceDeduplicator.mergedWindows(manualPauseIntervals ?? [])

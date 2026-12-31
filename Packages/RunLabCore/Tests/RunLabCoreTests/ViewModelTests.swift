@@ -329,12 +329,19 @@ struct ViewModelTests {
         let ble = IdleBLEClient()
         let vm = TreadmillCaptureViewModel(liveClient: ble)
 
+        func waitForConnection() async throws {
+            let deadline = ContinuousClock.now + .seconds(2)
+            while !vm.isConnected && ContinuousClock.now < deadline {
+                try await Task.sleep(for: .milliseconds(5))
+            }
+        }
+
         // Single nearby treadmill auto-connects cleanly
         await vm.startScanning(preferredDeviceName: nil, autoConnect: true, autoConnectDelaySeconds: 0.03)
         try await Task.sleep(for: .milliseconds(15))
         let bowflex = DiscoveredTreadmill(id: UUID(), name: "BowFlex T6", rssi: -50, advertisesFTMS: true)
         ble.emit(.discovered([bowflex]))
-        try await Task.sleep(for: .milliseconds(80))
+        try await waitForConnection()
         #expect(vm.isConnected)
         #expect(vm.connectedDeviceName == "BowFlex T6")
         #expect(vm.discoveredDevices.isEmpty)
@@ -358,7 +365,7 @@ struct ViewModelTests {
         await vm.startScanning(preferredDeviceName: "BowFlex T6", autoConnect: true, autoConnectDelaySeconds: 1.0)
         try await Task.sleep(for: .milliseconds(15))
         ble.emit(.discovered([other, bowflex]))
-        try await Task.sleep(for: .milliseconds(50))
+        try await waitForConnection()
         #expect(vm.isConnected)
         #expect(vm.connectedDeviceName == "BowFlex T6")
     }

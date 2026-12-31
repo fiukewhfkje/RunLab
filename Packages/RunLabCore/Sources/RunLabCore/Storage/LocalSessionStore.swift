@@ -99,6 +99,22 @@ public actor LocalSessionStore: SessionStoreProtocol {
         self.decoder = decoder
     }
 
+    private static func readSession(at url: URL, decoder: JSONDecoder) throws -> MatchedRunSession {
+        var session = try decoder.decode(MatchedRunSession.self, from: Data(contentsOf: url))
+        let previousEnd = session.treadmillSession?.endDate
+        session.treadmillSession?.trimTrailingSignalLoss()
+        if let belt = session.treadmillSession, belt.endDate != previousEnd,
+           let watch = session.healthKitWorkout, let metadata = session.matchMetadata {
+            session.matchMetadata = SessionMatcher.confirmMatch(
+                workout: watch, treadmill: belt, clockOffsetSeconds: metadata.clockOffsetSeconds,
+                confirmedAt: metadata.confirmedAt ?? session.createdAt
+            ).matchMetadata
+            session.matchMetadata?.confirmedAt = metadata.confirmedAt
+            session.matchMetadata?.userConfirmed = metadata.userConfirmed
+        }
+        return session
+    }
+
     public func loadAllSessions() async throws -> [MatchedRunSession] {
         lastLoadWarnings = []
         let fm = FileManager.default
@@ -134,10 +150,9 @@ public actor LocalSessionStore: SessionStoreProtocol {
                 group.addTask {
                     let filename = fileURL.lastPathComponent
                     do {
-                        let data = try Data(contentsOf: fileURL)
                         let localDecoder = JSONDecoder()
                         localDecoder.dateDecodingStrategy = Self.storedDates
-                        let session = try localDecoder.decode(MatchedRunSession.self, from: data)
+                        let session = try Self.readSession(at: fileURL, decoder: localDecoder)
                         if session.isDemo || session.treadmillSession?.captureMode == .syntheticDemo {
                             return .demo(fileURL, filename)
                         }
@@ -176,7 +191,7 @@ public actor LocalSessionStore: SessionStoreProtocol {
     public func applyHealthChange(id: UUID, expected: MatchedRunSession?, replacement: MatchedRunSession?) async throws {
         let url = sessionFileURL(for: id)
         let current = FileManager.default.fileExists(atPath: url.path)
-            ? try decoder.decode(MatchedRunSession.self, from: Data(contentsOf: url)) : nil
+            ? try Self.readSession(at: url, decoder: decoder) : nil
         guard current == expected else {
             throw LocalStoreError.writeFailed("Workout changed during sync. Sync again to refresh it.")
         }

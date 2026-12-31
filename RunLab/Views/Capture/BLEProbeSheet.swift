@@ -28,15 +28,39 @@ struct BLEProbeSheet: View {
         !captureVM.diagnosticPackets.isEmpty || !captureVM.parserWarnings.isEmpty || captureVM.featureFlags != nil
     }
 
+    private var showsSignalWarning: Bool {
+        !captureVM.isReplayMode && (
+            (captureVM.isConnected && captureVM.isSignalStale)
+                || (captureVM.isRecording && !captureVM.isConnected)
+        )
+    }
+
     private var traceStatusText: String {
+        if captureVM.isReplayMode {
+            return "Synthetic replay active"
+        }
         if captureVM.isRecording {
+            if !captureVM.isConnected {
+                if case .reconnecting = captureVM.connectionState {
+                    return "Recording — reconnecting"
+                }
+                return "Recording — disconnected"
+            }
+            if captureVM.isSignalStale {
+                return "Recording — no new readings"
+            }
+            if captureVM.isPaused {
+                return "Recording paused"
+            }
             return "Recording live trace"
         }
         if captureVM.isConnected {
-            return "Connected — capturing packets"
-        }
-        if captureVM.isReplayMode {
-            return "Synthetic replay active"
+            if captureVM.isSignalStale {
+                return "Connected — no new readings"
+            }
+            return captureVM.diagnosticPackets.isEmpty
+                ? "Connected — waiting for packets"
+                : "Connected — capturing packets"
         }
         if canExport {
             return "Saved from last session"
@@ -66,9 +90,15 @@ struct BLEProbeSheet: View {
             List {
                 Section {
                     VStack(alignment: .leading, spacing: RunLabSpacing.sm) {
-                        Text(traceStatusText)
-                            .font(.subheadline.weight(.medium))
-                            .foregroundStyle(canExport || captureVM.isConnected ? .primary : .secondary)
+                        if showsSignalWarning {
+                            Label(traceStatusText, systemImage: "exclamationmark.triangle")
+                                .font(.subheadline.weight(.medium))
+                                .foregroundStyle(RunLabTheme.warning)
+                        } else {
+                            Text(traceStatusText)
+                                .font(.subheadline.weight(.medium))
+                                .foregroundStyle(canExport || captureVM.isConnected ? .primary : .secondary)
+                        }
 
                         HStack(spacing: RunLabSpacing.md) {
                             Label(
@@ -83,12 +113,6 @@ struct BLEProbeSheet: View {
                         }
                         .font(.footnote)
                         .foregroundStyle(.secondary)
-
-                        if captureVM.isSignalStale {
-                            Label("Signal paused", systemImage: "exclamationmark.triangle")
-                                .font(.footnote)
-                                .foregroundStyle(RunLabTheme.warning)
-                        }
                     }
                     .padding(.vertical, RunLabSpacing.xs)
 
@@ -96,6 +120,7 @@ struct BLEProbeSheet: View {
                         exportAndShareLog()
                     } label: {
                         Label("Export BLE Trace", systemImage: "square.and.arrow.up")
+                            .foregroundStyle(.black)
                             .font(.headline)
                             .frame(maxWidth: .infinity, minHeight: 44)
                     }

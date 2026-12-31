@@ -52,6 +52,45 @@ struct RecordingAccuracyTests {
         #expect(!VO2MaxEstimator.estimateSingleRun(session: missingTail, profile: fixtures.profile).isAvailable)
     }
 
+    @Test func savedSignalLossIsTrimmedInMemoryAndDuringSync() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = LocalSessionStore(rootDirectory: root)
+        let run = fixtures.run(240)
+        var belt = try #require(run.treadmillSession)
+        var watch = try #require(run.healthKitWorkout)
+        watch.lastSyncedAt = fixtures.date
+        let gap = TimeIntervalWindow(start: fixtures.date.addingTimeInterval(30), end: fixtures.date.addingTimeInterval(45))
+        let pause = TimeIntervalWindow(start: fixtures.date.addingTimeInterval(90), end: fixtures.date.addingTimeInterval(100))
+        belt.manualPauseIntervals = [pause]
+        belt.endDate.addTimeInterval(143)
+        belt.interruptionIntervals = [gap, pause, .init(start: watch.endDate.addingTimeInterval(0.05), end: belt.endDate)]
+        let saved = SessionMatcher.confirmMatch(workout: watch, treadmill: belt, confirmedAt: fixtures.date)
+        try await store.saveSession(saved)
+        let url = root.appendingPathComponent("sessions/\(saved.id.uuidString.lowercased()).json")
+        let original = try Data(contentsOf: url)
+        let loaded = try #require(try await store.loadAllSessions().first)
+        #expect(loaded.endDate == watch.endDate)
+        #expect(loaded.treadmillSession?.interruptionIntervals == [gap, pause])
+        #expect(loaded.treadmillSession?.manualPauseIntervals == [pause])
+        #expect(loaded.matchMetadata?.overlapRatio == 1)
+        #expect(try Data(contentsOf: url) == original)
+        try await store.applyHealthChange(id: loaded.id, expected: loaded, replacement: loaded)
+        let reread = try #require(try await store.loadAllSessions().first)
+        #expect(reread == loaded)
+    }
+
+    @Test func explicitFinalPauseSurvivesSignalLoss() throws {
+        var belt = try #require(fixtures.run(240).treadmillSession)
+        let pause = TimeIntervalWindow(start: belt.endDate, end: belt.endDate.addingTimeInterval(20))
+        belt.manualPauseIntervals = [pause]
+        belt.endDate.addTimeInterval(143)
+        belt.interruptionIntervals = [.init(start: pause.start, end: belt.endDate)]
+        belt.trimTrailingSignalLoss()
+        #expect(belt.endDate == pause.end)
+        #expect(belt.interruptionIntervals == [pause])
+    }
+
     @Test func subsecondSamplesSurviveReloadAndConcurrentEditWins() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }

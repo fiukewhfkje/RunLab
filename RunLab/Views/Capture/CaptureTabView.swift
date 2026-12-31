@@ -42,6 +42,9 @@ struct CaptureTabView: View {
     @State private var showingDiagnostics = false
     @State private var showingEndConfirmation = false
     @State private var saving = false
+    @State private var navigatingAfterSave = false
+    @State private var frozenElapsedSeconds: TimeInterval?
+    @State private var clearSavedStateTask: Task<Void, Never>?
     @State private var activity = WorkoutActivity.running
     @State private var pendingRecord: TreadmillSessionRecord?
     @State private var saveError: String?
@@ -59,8 +62,12 @@ struct CaptureTabView: View {
         }
     }
 
+    private var isFinishingSave: Bool {
+        saving || navigatingAfterSave || pendingRecord != nil
+    }
+
     private var showsBottomControlsBar: Bool {
-        saving || pendingRecord != nil || (!captureVM.isReplayMode && showLiveTelemetry)
+        isFinishingSave || (!captureVM.isReplayMode && showLiveTelemetry)
     }
 
     var body: some View {
@@ -101,7 +108,7 @@ struct CaptureTabView: View {
                         } label: {
                             Label("BLE Diagnostics", systemImage: "antenna.radiowaves.left.and.right")
                         }
-                        .disabled(saving || pendingRecord != nil)
+                        .disabled(isFinishingSave)
                         #endif
                     } label: {
                         Image(systemName: "ellipsis")
@@ -120,19 +127,14 @@ struct CaptureTabView: View {
             }
             #endif
             .confirmationDialog(
-                "End Run?",
+                "End Workout?",
                 isPresented: $showingEndConfirmation,
                 titleVisibility: .visible
             ) {
                 Button("End & Save") {
-                    Task {
-                        guard let record = await captureVM.stopAndFinalize(), record.captureMode == .ftmsLive else {
-                            return
-                        }
-                        await save(record)
-                    }
+                    Task { await endAndSave() }
                 }
-                Button("Discard Run", role: .destructive) {
+                Button("Discard Workout", role: .destructive) {
                     Task { _ = await captureVM.stopAndFinalize() }
                 }
                 Button("Cancel", role: .cancel) {}
@@ -142,6 +144,9 @@ struct CaptureTabView: View {
             }
             .onChange(of: captureVM.isConnected) {
                 updateIdleTimer()
+                if !captureVM.isConnected {
+                    clearSavedState()
+                }
                 if captureVM.isConnected,
                    !captureVM.isReplayMode,
                    let name = captureVM.connectedDeviceName?.trimmingCharacters(in: .whitespacesAndNewlines),
@@ -157,9 +162,13 @@ struct CaptureTabView: View {
             }
             .onChange(of: captureVM.isRecording) {
                 updateIdleTimer()
+                if captureVM.isRecording {
+                    clearSavedState()
+                }
             }
             .onDisappear {
                 setIdleTimerDisabled(false)
+                clearSavedState()
             }
         }
     }
@@ -410,7 +419,7 @@ struct CaptureTabView: View {
                         Task { await captureVM.stopReplay() }
                     }
                     .buttonStyle(RunLabSecondaryButtonStyle())
-                } else if !captureVM.isRecording {
+                } else if !captureVM.isRecording && !isFinishingSave {
                     Button("Disconnect") {
                         Task { await captureVM.disconnect() }
                     }
@@ -437,20 +446,28 @@ struct CaptureTabView: View {
         return VStack(spacing: RunLabSpacing.lg) {
             VStack(spacing: RunLabSpacing.sm) {
                 liveStatusPill
+                    .accessibilityHidden(true)
 
-                Text(RunLabFormatting.formatWorkoutTime(captureVM.elapsedSeconds))
-                    .font(.system(size: elapsedHeroSize, weight: .bold, design: .rounded))
-                    .monospacedDigit()
-                    .contentTransition(.numericText())
-                    .foregroundStyle(.primary)
-                    .lineLimit(typeSize.isAccessibilitySize ? nil : 1)
-                    .minimumScaleFactor(0.65)
+                TimelineView(.animation(minimumInterval: 0.25, paused: !shouldTickElapsedTimer)) { context in
+                    let displayedSeconds = isFinishingSave
+                        ? (frozenElapsedSeconds ?? captureVM.displayElapsedSeconds(at: context.date))
+                        : captureVM.displayElapsedSeconds(at: context.date)
+                    let elapsedText = RunLabFormatting.formatWorkoutTime(displayedSeconds)
+
+                    Text(elapsedText)
+                        .font(.system(size: elapsedHeroSize, weight: .bold, design: .rounded))
+                        .monospacedDigit()
+                        .contentTransition(.numericText())
+                        .foregroundStyle(.primary)
+                        .lineLimit(typeSize.isAccessibilitySize ? nil : 1)
+                        .minimumScaleFactor(0.65)
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityLabel("Elapsed Time, \(liveStatusLabel)")
+                        .accessibilityValue(elapsedText)
+                }
             }
             .frame(maxWidth: .infinity)
             .padding(.vertical, RunLabSpacing.sm)
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel("Elapsed Time, \(liveStatusLabel)")
-            .accessibilityValue(RunLabFormatting.formatWorkoutTime(captureVM.elapsedSeconds))
 
             if typeSize >= .xxLarge {
                 VStack(spacing: RunLabSpacing.md) {
@@ -489,7 +506,7 @@ struct CaptureTabView: View {
     }
 
     private var liveStatusPill: some View {
-        let shouldPulse = captureVM.isRecording && !captureVM.isPaused && !showsSignalWarning && !reduceMotion
+        let shouldPulse = captureVM.isRecording && !captureVM.isPaused && !showsSignalWarning && !isFinishingSave && !reduceMotion
 
         return HStack(spacing: 6) {
             Circle()
@@ -574,17 +591,29 @@ struct CaptureTabView: View {
 
             VStack(spacing: RunLabSpacing.sm) {
                 if saving {
-                    ProgressView("Saving run…")
+                    ProgressView("Saving workout…")
+                        .frame(maxWidth: .infinity, minHeight: 48)
+                } else if navigatingAfterSave {
+                    Label("Workout saved", systemImage: "checkmark.circle.fill")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(RunLabTheme.tint)
                         .frame(maxWidth: .infinity, minHeight: 48)
                 } else if let pendingRecord {
                     SyncStatusBanner(
                         tone: .error,
-                        message: "Couldn’t save run",
+                        message: "Couldn’t save workout",
                         detail: saveError,
                         actionTitle: "Retry Save",
                         action: { Task { await save(pendingRecord) } }
                     )
                 } else if captureVM.isRecording {
+                    if isPostDataSilence {
+                        Text("If you stopped the treadmill, tap End to save. Otherwise, recording resumes with the next reading.")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+
                     controlsLayout {
                         Button {
                             if captureVM.isPaused {
@@ -656,16 +685,35 @@ struct CaptureTabView: View {
         !captureVM.isReplayMode && captureVM.isRecording && !captureVM.isConnected
     }
 
+    private var isWaitingForInitialData: Bool {
+        captureVM.isRecording && !captureVM.isReplayMode && !captureVM.isPaused
+            && !isLiveConnectionLost && captureVM.recordedSampleCount == 0
+    }
+
+    private var isPostDataSilence: Bool {
+        captureVM.isRecording && !captureVM.isReplayMode && !captureVM.isPaused
+            && !isLiveConnectionLost && captureVM.recordedSampleCount > 0 && captureVM.isSignalStale
+    }
+
     private var showsSignalWarning: Bool {
-        captureVM.waitingForTelemetry || isLiveConnectionLost
+        isWaitingForInitialData || isPostDataSilence || isLiveConnectionLost
+    }
+
+    private var shouldTickElapsedTimer: Bool {
+        captureVM.isRecording && captureVM.recordedSampleCount > 0 && !captureVM.isPaused && !captureVM.isSignalStale
+            && !isLiveConnectionLost && !isFinishingSave
     }
 
     private var liveStatusLabel: String {
+        if saving { return "SAVING" }
+        if navigatingAfterSave { return "SAVED" }
+        if pendingRecord != nil { return "UNSAVED" }
         if isLiveConnectionLost {
             if case .reconnecting = state { return "RECONNECTING" }
             return "OFFLINE"
         }
-        if captureVM.waitingForTelemetry { return "WAITING" }
+        if isPostDataSilence { return "LAST READING" }
+        if isWaitingForInitialData { return "WAITING" }
         if captureVM.isReplayMode {
             return "REPLAY"
         }
@@ -716,8 +764,12 @@ struct CaptureTabView: View {
     }
 
     private var statusDotColor: Color {
+        if saving { return .secondary }
+        if navigatingAfterSave { return RunLabTheme.tint }
+        if pendingRecord != nil { return RunLabTheme.critical }
         if isLiveConnectionLost { return RunLabTheme.warning }
-        if captureVM.waitingForTelemetry { return .secondary }
+        if isPostDataSilence { return .secondary }
+        if isWaitingForInitialData { return .secondary }
         if captureVM.isRecording && !captureVM.isPaused {
             return RunLabTheme.critical
         }
@@ -755,10 +807,36 @@ struct CaptureTabView: View {
         .accessibilityHidden(true)
     }
 
+    private func clearSavedState() {
+        clearSavedStateTask?.cancel()
+        clearSavedStateTask = nil
+        navigatingAfterSave = false
+        if !saving && pendingRecord == nil {
+            frozenElapsedSeconds = nil
+        }
+    }
+
+    private func endAndSave() async {
+        guard !saving, pendingRecord == nil else { return }
+        clearSavedState()
+        frozenElapsedSeconds = captureVM.displayElapsedSeconds(at: Date())
+        saving = true
+        guard let record = await captureVM.stopAndFinalize(), record.captureMode == .ftmsLive else {
+            frozenElapsedSeconds = nil
+            saving = false
+            return
+        }
+        await performSave(record)
+    }
+
     private func save(_ record: TreadmillSessionRecord) async {
         guard !saving, record.captureMode == .ftmsLive else { return }
+        clearSavedState()
         saving = true
-        defer { saving = false }
+        await performSave(record)
+    }
+
+    private func performSave(_ record: TreadmillSessionRecord) async {
         var record = record
         record.activity = activity
         pendingRecord = record
@@ -766,9 +844,18 @@ struct CaptureTabView: View {
             let saved = try await appStore.saveRecordedTreadmillSession(record, title: "Treadmill \(activity.name)")
             pendingRecord = nil
             saveError = nil
+            navigatingAfterSave = true
+            saving = false
             onSavedSession(saved.id)
+            clearSavedStateTask = Task { @MainActor in
+                do { try await Task.sleep(for: .seconds(1)) } catch { return }
+                navigatingAfterSave = false
+                frozenElapsedSeconds = nil
+                clearSavedStateTask = nil
+            }
         } catch {
             saveError = error.localizedDescription
+            saving = false
         }
     }
 

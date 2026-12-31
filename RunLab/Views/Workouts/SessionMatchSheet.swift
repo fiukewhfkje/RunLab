@@ -9,6 +9,7 @@ struct SessionMatchSheet: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var selected: UUID?
     @State private var offset = 0
+    @State private var showDetails = false
     @State private var saving = false
     @State private var failure: String?
 
@@ -20,6 +21,9 @@ struct SessionMatchSheet: View {
         let id: UUID
         let title: String
         let date: Date
+        let activity: WorkoutActivity
+        let durationSeconds: Double
+        let distanceMeters: Double?
         let candidate: SessionMatchCandidate
     }
 
@@ -39,15 +43,24 @@ struct SessionMatchSheet: View {
             guard let watch = watches.first(where: { $0.healthKitWorkout?.id == candidate.workout.id }),
                   let belt = belts.first(where: { $0.treadmillSession?.id == candidate.treadmillSession.id }) else { return nil }
             let other = sessionID == watch.id ? belt : watch
-            return Pair(watch: watch.id, treadmill: belt.id, id: other.id, title: other.displayTitle,
-                        date: other.startDate, candidate: candidate)
+            return Pair(
+                watch: watch.id,
+                treadmill: belt.id,
+                id: other.id,
+                title: other.displayTitle,
+                date: other.startDate,
+                activity: other.activity,
+                durationSeconds: other.activeDurationSeconds,
+                distanceMeters: other.primaryDistanceMeters?.value,
+                candidate: candidate
+            )
         }
     }
 
     var body: some View {
         let options = pairs
         let activePair = options.first(where: { $0.id == selected })
-        let activeOverlap = activePair.map { overlapSeconds(for: $0) } ?? 0
+        let activeOverlap = activePair.map { overlapSeconds(for: $0, clockOffsetSeconds: offset) } ?? 0
 
         NavigationStack {
             List {
@@ -60,36 +73,16 @@ struct SessionMatchSheet: View {
                 if options.isEmpty {
                     ContentUnavailableView("No Nearby Workouts", systemImage: "clock")
                 } else {
-                    Section("Candidates") {
-                        ForEach(options) { pair in candidateRow(pair) }
+                    Section("Possible Matches") {
+                        ForEach(options) { pair in candidateRow(pair, sourceActivity: sourceRun?.activity) }
                     }
 
                     if let activePair {
-                        Section {
-                            overlapPreview(activePair, overlap: activeOverlap)
-
-                            Stepper(
-                                "Clock offset: \(offset.formatted(.number.sign(strategy: .always())))s",
-                                value: $offset,
-                                in: -60...60
-                            )
-
-                            quickOffsetStrip
-
-                            LabeledContent("Shared moving time") {
-                                Text(activeOverlap >= SessionMatcher.minimumSharedMovingSeconds ? time(activeOverlap) : "None")
-                                    .font(.subheadline.weight(.semibold))
-                                    .foregroundStyle(activeOverlap >= SessionMatcher.minimumSharedMovingSeconds ? Color.primary : RunLabTheme.warning)
-                            }
-                        } header: {
-                            Text("Alignment")
-                        } footer: {
-                            if activeOverlap < SessionMatcher.minimumSharedMovingSeconds {
-                                Text("Matching requires at least one shared second after pauses and treadmill stops.")
-                            } else {
-                                Text("Keep at 0s unless device clocks differed.")
-                            }
-                        }
+                        matchSummarySection(
+                            activePair,
+                            sourceActivity: sourceRun?.activity,
+                            overlap: activeOverlap
+                        )
                     }
                 }
             }
@@ -190,30 +183,178 @@ struct SessionMatchSheet: View {
                 Text(run.startDate, format: .dateTime.month(.abbreviated).day().hour().minute())
                     .font(.caption)
                     .foregroundStyle(.secondary)
-                HStack(spacing: RunLabSpacing.sm) {
-                    Text(RunLabFormatting.formatWorkoutTime(run.activeDurationSeconds))
-                    if let distance = run.primaryDistanceMeters {
-                        Text("·")
-                            .foregroundStyle(.tertiary)
-                        Text(RunLabFormatting.formatDistance(meters: distance.value, units: units))
-                    }
-                }
-                .font(.subheadline.weight(.medium))
-                .foregroundStyle(.secondary)
+                summaryLine(
+                    activity: run.activity,
+                    durationSeconds: run.activeDurationSeconds,
+                    distanceMeters: run.primaryDistanceMeters?.value
+                )
             }
         }
         .padding(.vertical, 2)
         .accessibilityElement(children: .combine)
     }
 
-    private func overlapSeconds(for pair: Pair) -> Double {
+    private func summaryLine(
+        activity: WorkoutActivity,
+        durationSeconds: Double,
+        distanceMeters: Double?
+    ) -> some View {
+        HStack(spacing: RunLabSpacing.sm) {
+            Text(activity.name)
+            Text("·")
+                .foregroundStyle(.tertiary)
+            Text(RunLabFormatting.formatWorkoutTime(durationSeconds))
+            if let distanceMeters {
+                Text("·")
+                    .foregroundStyle(.tertiary)
+                Text(RunLabFormatting.formatDistance(meters: distanceMeters, units: units))
+            }
+        }
+        .font(.subheadline.weight(.medium))
+        .foregroundStyle(.secondary)
+    }
+
+    private func matchSummarySection(
+        _ pair: Pair,
+        sourceActivity: WorkoutActivity?,
+        overlap: Double
+    ) -> some View {
+        let c = pair.candidate
+        let hasSharedTime = overlap >= SessionMatcher.minimumSharedMovingSeconds
+        let metrics = windowOverlapMetrics(for: pair, clockOffsetSeconds: offset)
+        let notices = mismatchNotices(
+            for: pair,
+            sourceActivity: sourceActivity,
+            overlap: overlap,
+            overlapRatio: metrics.ratio
+        )
+
+        return Section("Match Summary") {
+            VStack(alignment: .leading, spacing: 4) {
+                LabeledContent("Shared time") {
+                    Text(hasSharedTime ? time(overlap) : "None")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(hasSharedTime ? Color.primary : RunLabTheme.warning)
+                }
+                if offset != 0 {
+                    Text("Includes \(offset.formatted(.number.sign(strategy: .always())))s clock offset.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+
+            ForEach(notices, id: \.self) { notice in
+                Label(notice, systemImage: "exclamationmark.triangle")
+                    .font(.caption)
+                    .foregroundStyle(RunLabTheme.warning)
+            }
+
+            DisclosureGroup(isExpanded: $showDetails) {
+                VStack(alignment: .leading, spacing: RunLabSpacing.md) {
+                    overlapPreview(pair, overlap: overlap)
+
+                    Stepper(
+                        "Clock offset: \(offset.formatted(.number.sign(strategy: .always())))s",
+                        value: $offset,
+                        in: -60...60
+                    )
+
+                    quickOffsetStrip
+
+                    Text("Keep clock offset at 0s unless the two device clocks differed.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+
+                    Divider()
+
+                    LabeledContent("Clock overlap") {
+                        Text("\(time(metrics.seconds)) (\(metrics.ratio.formatted(.percent.precision(.fractionLength(0)))))")
+                            .font(.caption.weight(.medium))
+                            .foregroundStyle(.secondary)
+                    }
+                    .font(.caption)
+
+                    LabeledContent("Start difference") {
+                        Text(startAlignmentSummary(watch: metrics.watch, belt: metrics.belt))
+                            .font(.caption.weight(.medium))
+                            .foregroundStyle(.secondary)
+                    }
+                    .font(.caption)
+
+                    if c.workoutPauseCount > 0 || c.treadmillInterruptionCount > 0 {
+                        LabeledContent("Pauses / stops") {
+                            Text("Watch \(c.workoutPauseCount) · Treadmill \(c.treadmillInterruptionCount)")
+                                .font(.caption.weight(.medium))
+                                .foregroundStyle(.secondary)
+                        }
+                        .font(.caption)
+                    }
+
+                    if !c.warnings.isEmpty {
+                        VStack(alignment: .leading, spacing: 6) {
+                            ForEach(c.warnings.indices, id: \.self) { i in
+                                Label(c.warnings[i], systemImage: "info.circle")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                        .padding(.top, 2)
+                    }
+                }
+                .padding(.top, RunLabSpacing.xs)
+            } label: {
+                Text("Details & clock alignment")
+                    .font(.subheadline.weight(.medium))
+            }
+        }
+    }
+
+    private func mismatchNotices(
+        for pair: Pair,
+        sourceActivity: WorkoutActivity?,
+        overlap: Double,
+        overlapRatio: Double
+    ) -> [String] {
+        var notices: [String] = []
+        if overlap < SessionMatcher.minimumSharedMovingSeconds {
+            notices.append("No shared moving time after pauses and stops. Adjust clock alignment in Details if the device clocks differed.")
+        } else if overlapRatio < 0.7 {
+            let pct = Int((overlapRatio * 100).rounded())
+            notices.append("Only \(pct)% of these workouts overlap in time.")
+        }
+        if let sourceActivity, sourceActivity != pair.activity {
+            notices.append("These activities differ (\(sourceActivity.name) and \(pair.activity.name)).")
+        }
+        if pair.candidate.workout.indoorClassification == .ambiguousNeedsReview {
+            notices.append("Check that this was an indoor workout.")
+        }
+        return notices
+    }
+
+    private func windowOverlapMetrics(
+        for pair: Pair,
+        clockOffsetSeconds: Int
+    ) -> (watch: TimeIntervalWindow, belt: TimeIntervalWindow, seconds: Double, ratio: Double) {
+        let watch = pair.candidate.workout.window
+        let beltBase = pair.candidate.treadmillSession.window
+        let belt = TimeIntervalWindow(
+            start: beltBase.start.addingTimeInterval(Double(clockOffsetSeconds)),
+            end: beltBase.end.addingTimeInterval(Double(clockOffsetSeconds))
+        )
+        let seconds = watch.overlapDuration(with: belt)
+        let maxDuration = max(watch.duration, belt.duration)
+        let ratio = maxDuration > 0 ? seconds / maxDuration : 0
+        return (watch, belt, seconds, ratio)
+    }
+
+    private func overlapSeconds(for pair: Pair, clockOffsetSeconds: Int) -> Double {
         let c = pair.candidate
         return SessionMatcher.computeMatchedMovingIntervals(
             workoutWindow: c.workout.window,
             pauseIntervals: c.workout.pauseIntervals,
             treadmillWindow: c.treadmillSession.window,
             treadmillInterruptions: c.treadmillSession.interruptionIntervals,
-            clockOffsetSeconds: Double(offset)
+            clockOffsetSeconds: Double(clockOffsetSeconds)
         ).reduce(0) { $0 + $1.duration }
     }
 
@@ -292,12 +433,18 @@ struct SessionMatchSheet: View {
         return delta > 0 ? "Watch started \(amount) earlier" : "Treadmill started \(amount) earlier"
     }
 
-    private func candidateRow(_ pair: Pair) -> some View {
+    private func candidateRow(_ pair: Pair, sourceActivity: WorkoutActivity?) -> some View {
         let c = pair.candidate
         let isSelected = selected == pair.id
+        let effectiveOffset = isSelected ? offset : 0
+        let shared = overlapSeconds(for: pair, clockOffsetSeconds: effectiveOffset)
+        let hasSharedTime = shared >= SessionMatcher.minimumSharedMovingSeconds
+        let metrics = windowOverlapMetrics(for: pair, clockOffsetSeconds: effectiveOffset)
         let dateText = pair.date.formatted(.dateTime.month(.abbreviated).day().hour().minute())
         let machine = c.treadmillSession.machineLabel.trimmingCharacters(in: .whitespacesAndNewlines)
         let metadataText = machine.isEmpty ? dateText : "\(dateText) · \(machine)"
+        let activityMismatch = sourceActivity.map { $0 != pair.activity } ?? false
+        let ambiguousIndoor = c.workout.indoorClassification == .ambiguousNeedsReview
 
         return Button {
             if !isSelected { offset = 0 }
@@ -318,36 +465,36 @@ struct SessionMatchSheet: View {
                         .foregroundStyle(isSelected ? RunLabTheme.tint : Color.secondary)
                 }
 
-                HStack(spacing: RunLabSpacing.sm) {
-                    Text("Clock overlap \(time(c.overlapSeconds))")
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(.primary)
-                    Text(c.overlapRatio.formatted(.percent.precision(.fractionLength(0))))
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(c.overlapRatio >= 1 ? RunLabTheme.positiveDelta : RunLabTheme.warning)
-                    if c.overlapRatio > 0 && c.overlapRatio < 1 {
-                        Text("Partial")
-                            .font(.caption2.weight(.semibold))
-                            .foregroundStyle(RunLabTheme.warning)
-                    }
-                }
+                summaryLine(
+                    activity: pair.activity,
+                    durationSeconds: pair.durationSeconds,
+                    distanceMeters: pair.distanceMeters
+                )
 
-                HStack(spacing: RunLabSpacing.md) {
-                    Text(shortStartDelta(c.startDeltaSeconds))
-                    if c.workoutPauseCount > 0 {
-                        Text("Pauses \(c.workoutPauseCount)")
+                if !isSelected {
+                    HStack(spacing: RunLabSpacing.sm) {
+                        Text(hasSharedTime ? "Shared time \(time(shared))" : "No shared time")
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(hasSharedTime ? Color.primary : RunLabTheme.warning)
+                        if hasSharedTime && metrics.ratio < 0.7 {
+                            Text("Partial overlap")
+                                .font(.caption.weight(.medium))
+                                .foregroundStyle(RunLabTheme.warning)
+                        }
                     }
-                    if c.treadmillInterruptionCount > 0 {
-                        Text("Stops \(c.treadmillInterruptionCount)")
-                    }
-                }
-                .font(.caption)
-                .foregroundStyle(.secondary)
 
-                ForEach(c.warnings.indices, id: \.self) { i in
-                    Label(c.warnings[i], systemImage: "exclamationmark.triangle")
+                    if activityMismatch || ambiguousIndoor {
+                        VStack(alignment: .leading, spacing: 2) {
+                            if activityMismatch {
+                                Label("Different activity", systemImage: "exclamationmark.triangle")
+                            }
+                            if ambiguousIndoor {
+                                Label("Confirm indoor", systemImage: "exclamationmark.triangle")
+                            }
+                        }
                         .font(.caption)
                         .foregroundStyle(RunLabTheme.warning)
+                    }
                 }
             }
             .padding(.vertical, 4)
@@ -355,12 +502,6 @@ struct SessionMatchSheet: View {
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(isSelected ? .isSelected : [])
-    }
-
-    private func shortStartDelta(_ seconds: Double) -> String {
-        guard abs(seconds) >= 0.5 else { return "Same start" }
-        let magnitude = time(abs(seconds))
-        return seconds > 0 ? "Watch started \(magnitude) earlier" : "Treadmill started \(magnitude) earlier"
     }
 
     private func time(_ seconds: Double) -> String { RunLabFormatting.formatDuration(seconds: seconds) }

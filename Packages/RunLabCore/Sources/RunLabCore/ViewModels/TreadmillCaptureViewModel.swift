@@ -140,6 +140,16 @@ public final class TreadmillCaptureViewModel {
         isRecording && !isReplayMode && !isPaused && (recordedSampleCount == 0 || isSignalStale)
     }
 
+    public func displayElapsedSeconds(at date: Date) -> TimeInterval {
+        guard isRecording else { return 0 }
+        guard !isReplayMode, !isSignalStale, let first = recordedSamples.first,
+              let last = recordedSamples.last else { return elapsedSeconds }
+        let end = min(pauseStartedAt ?? date, last.timestamp.addingTimeInterval(1.5))
+        let interval = TimeIntervalWindow(start: first.timestamp, end: end)
+        let paused = manualPauseIntervals.reduce(0) { $0 + interval.overlapDuration(with: $1) }
+        return max(elapsedSeconds, interval.duration - paused)
+    }
+
     public func startRecording() {
         guard !isRecording else { return }
         let now = nowProvider()
@@ -219,6 +229,7 @@ public final class TreadmillCaptureViewModel {
         record.interruptionIntervals = SourceDeduplicator.mergedWindows(record.interruptionIntervals + allInterruptions)
         if let last = record.interruptionIntervals.last {
             record.endDate = max(record.endDate, last.end)
+            record.trimTrailingSignalLoss()
         }
         if !isReplayMode, case .disconnected = connectionState {
             connectedDeviceName = nil

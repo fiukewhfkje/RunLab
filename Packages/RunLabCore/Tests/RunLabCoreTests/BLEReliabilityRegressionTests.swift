@@ -29,6 +29,29 @@ struct BLEReliabilityRegressionTests {
         try #require(ready())
     }
 
+    @MainActor @Test func delayedSaveAfterBeltStopsEndsAtLastSample() async throws {
+        let ble = ReliabilityMockBLE()
+        var now = baseDate
+        let vm = TreadmillCaptureViewModel(liveClient: ble, nowProvider: { now })
+        ble.emit(.stateChanged(.connected(deviceName: "T6")))
+        try await eventually { vm.isConnected }
+        vm.startRecording()
+        for second in [0.0, 239.0] {
+            now = baseDate.addingTimeInterval(second)
+            ble.emit(.sampleReceived(.init(timestamp: now, elapsedMonotonicSeconds: second,
+                                           speedMetersPerSecond: 3, cumulativeDistanceMeters: second * 3)))
+        }
+        ble.emit(.signalStale(since: now))
+        try await eventually { vm.isSignalStale }
+        now.addTimeInterval(143)
+        let record = try #require(await vm.stopAndFinalize())
+        let session = MatchedRunSession(treadmillSession: record)
+        #expect(record.window.duration == 239)
+        #expect(record.interruptionIntervals.isEmpty)
+        #expect(session.activeDurationSeconds == 239)
+        #expect(WorkoutAnalyzer.analyze(session: session).averageSpeedMetersPerSecond == 3)
+    }
+
     @MainActor @Test func quietTreadmillStartsAndRecoversWithoutResettingCapture() async throws {
         let ble = ReliabilityMockBLE()
         let vm = TreadmillCaptureViewModel(liveClient: ble)
@@ -63,7 +86,12 @@ struct BLEReliabilityRegressionTests {
             if second == 79 {
                 try await eventually { vm.recordedSampleCount == 2 }
                 #expect(vm.elapsedSeconds == 1)
+                #expect(vm.displayElapsedSeconds(at: baseDate.addingTimeInterval(80)) == 2)
+                ble.emit(.signalStale(since: baseDate.addingTimeInterval(79)))
+                try await eventually { vm.isSignalStale }
+                #expect(vm.displayElapsedSeconds(at: baseDate.addingTimeInterval(100)) == 1)
                 _ = await vm.stopAndFinalize()
+                #expect(vm.displayElapsedSeconds(at: baseDate.addingTimeInterval(101)) == 0)
             }
         }
         try await eventually { vm.packetCount == 3 }
@@ -230,10 +258,8 @@ struct BLEReliabilityRegressionTests {
         try await Task.sleep(for: .milliseconds(30))
         let record = try #require(await vm.stopAndFinalize())
         #expect(record.manualPauseIntervals == [])
-        let gap = try #require(record.interruptionIntervals.last)
-        #expect(gap.start == sampleTime)
-        #expect(gap.end == record.endDate)
-        #expect(gap.duration > 0)
+        #expect(record.endDate == sampleTime)
+        #expect(record.interruptionIntervals.isEmpty)
     }
 
     @MainActor
