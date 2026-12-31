@@ -55,9 +55,7 @@ struct LabTabView: View {
                         .pickerStyle(.segmented)
                         .accessibilityLabel("Lab view section")
 
-                        RunScopePicker(selection: $appStore.runScope)
                         sectionContent
-                            .id(appStore.runScope)
                     }
                     .padding(.horizontal, RunLabSpacing.lg)
                     .padding(.top, RunLabSpacing.md)
@@ -137,6 +135,7 @@ struct LabTabView: View {
         case .trends:
             TrendsAndComparisonSectionView(appStore: appStore, forceDistanceToken: forceDistanceToken)
         case .records:
+            RunScopePicker(selection: $appStore.runScope)
             if appStore.runningStats.totalRuns == 0 {
                 ContentUnavailableView(
                     "No Runs in This View",

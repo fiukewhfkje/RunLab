@@ -10,7 +10,7 @@ struct OverviewTabView: View {
     let onOpenSettings: () -> Void
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-    @Environment(\.colorScheme) private var colorScheme
+
     @ScaledMetric(relativeTo: .largeTitle) private var heroDistanceSize: CGFloat = 42
     @ScaledMetric(relativeTo: .title) private var bentoNumberSize: CGFloat = 32
     @State private var navPath: [UUID] = []
@@ -266,20 +266,7 @@ struct OverviewTabView: View {
                 }
                 .padding(RunLabSpacing.lg)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background {
-                    RoundedRectangle(cornerRadius: RunLabRadius.card, style: .continuous)
-                        .fill(
-                            LinearGradient(
-                                colors: [
-                                    RunLabTheme.tint.opacity(colorScheme == .dark ? 0.08 : 0.05),
-                                    Color.clear
-                                ],
-                                startPoint: .topTrailing,
-                                endPoint: .bottomLeading
-                            )
-                        )
-                }
-                .runLabSurface(elevated: true)
+                .runLabSurface()
             }
             .buttonStyle(.plain)
             .accessibilityElement(children: .ignore)
@@ -370,23 +357,11 @@ struct OverviewTabView: View {
     // MARK: - Trends Bento Row
 
     private var resolvedVO2Max: ResolvedVO2Max? {
-        let latestIndoorSession = appStore.indoorRuns.first {
-            appStore.effectiveVO2Max(for: $0.id).value != nil
-        }
-        if let longitudinal = appStore.longitudinalVO2Max.value {
-            return ResolvedVO2Max(
-                estimate: longitudinal,
-                date: latestIndoorSession?.startDate,
-                isSingleRunFallback: false
-            )
-        }
-        guard appStore.activeProfile.resolvedMaxHeartRate() != nil else { return nil }
-        for session in appStore.indoorRuns.prefix(10) {
+        for session in appStore.indoorRuns {
             if let single = appStore.effectiveVO2Max(for: session.id).value {
                 return ResolvedVO2Max(
                     estimate: single,
-                    date: session.startDate,
-                    isSingleRunFallback: true
+                    date: session.startDate
                 )
             }
         }
@@ -394,13 +369,30 @@ struct OverviewTabView: View {
     }
 
     private var trendsSection: some View {
-        let indoor = appStore.runScope == .outdoor ? nil : resolvedVO2Max
-        let outdoor = appStore.runScope == .indoor ? nil : appStore.activeOutdoorVO2Samples.first
-        let showsVO2MaxCard = indoor != nil || outdoor != nil || (appStore.runScope != .outdoor && !appStore.indoorRuns.isEmpty && appStore.activeProfile.resolvedMaxHeartRate() == nil)
+        let indoor = resolvedVO2Max
+        let outdoor = appStore.activeOutdoorVO2Samples.first
+        let showsVO2MaxCard = indoor != nil || outdoor != nil || (!appStore.indoorRuns.isEmpty && appStore.activeProfile.resolvedMaxHeartRate() == nil)
 
         return VStack(alignment: .leading, spacing: RunLabSpacing.sm) {
-            sectionHeading("Running Trends")
-            RunScopePicker(selection: $appStore.runScope)
+            HStack {
+                sectionHeading("Running Trends")
+                Spacer()
+                Menu {
+                    Picker("Running distance", selection: $appStore.runScope) {
+                        ForEach(RunScope.allCases, id: \.self) { scope in
+                            Text(scope.rawValue).tag(scope)
+                        }
+                    }
+                } label: {
+                    HStack(spacing: 4) {
+                        Text("Distance · \(appStore.runScope.rawValue)")
+                        Image(systemName: "chevron.down")
+                    }
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                    .frame(minHeight: 44)
+                }
+            }
 
             if showsVO2MaxCard {
                 if dynamicTypeSize.isAccessibilitySize {
@@ -450,7 +442,7 @@ struct OverviewTabView: View {
             let valueText = String(format: "%.1f", latestReading.value)
             let accent = latestReading.isIndoor ? RunLabTheme.vo2 : RunLabTheme.provenanceWatch
             let dateText = latestReading.date?.formatted(.dateTime.month(.abbreviated).day())
-            let sourceName = latestReading.isIndoor ? "Indoor" : "Outdoor"
+            let sourceName = latestReading.isIndoor ? "RunLab" : "Apple Health"
             let accessibilityParts = [
                 "Latest VO2 Max \(valueText)",
                 sourceName,
@@ -958,7 +950,6 @@ struct OverviewTabView: View {
 private struct ResolvedVO2Max {
     let estimate: VO2MaxEstimate
     let date: Date?
-    let isSingleRunFallback: Bool
 }
 
 private struct InspectedRacePrediction: Identifiable {
