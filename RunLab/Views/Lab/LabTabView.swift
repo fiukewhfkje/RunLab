@@ -32,7 +32,7 @@ struct LabTabView: View {
             ScrollViewReader { proxy in
                 ScrollView {
                     VStack(alignment: .leading, spacing: RunLabSpacing.xl) {
-                        Picker("Lab Section", selection: $selectedSection) {
+                        Picker("Progress Section", selection: $selectedSection) {
                             ForEach(LabSection.allCases) { section in
                                 Text(section.rawValue)
                                     .accessibilityLabel(section.accessibilityName)

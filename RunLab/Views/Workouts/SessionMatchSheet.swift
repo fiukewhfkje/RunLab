@@ -144,7 +144,7 @@ struct SessionMatchSheet: View {
                         .padding(.horizontal, isAX ? RunLabSpacing.md : 0)
                         .frame(maxWidth: isAX ? nil : .infinity, minHeight: 34)
                         .background(
-                            isActive ? RunLabTheme.tint : RunLabTheme.surfaceElevated,
+                            isActive ? RunLabTheme.tint : RunLabTheme.surfaceInset,
                             in: Capsule()
                         )
                         .overlay {

@@ -308,7 +308,7 @@ struct WorkoutsTabView: View {
                     .font(.caption.weight(.medium))
                     .fontDesign(.rounded)
                     .monospacedDigit()
-                    .foregroundStyle(.tertiary)
+                    .foregroundStyle(.secondary)
             }
             .textCase(nil)
         } else {
@@ -322,7 +322,7 @@ struct WorkoutsTabView: View {
                     .font(.caption.weight(.medium))
                     .fontDesign(.rounded)
                     .monospacedDigit()
-                    .foregroundStyle(.tertiary)
+                    .foregroundStyle(.secondary)
             }
             .textCase(nil)
         }

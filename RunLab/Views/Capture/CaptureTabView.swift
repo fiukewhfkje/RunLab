@@ -73,10 +73,6 @@ struct CaptureTabView: View {
                     } else {
                         scannerCard
                         manualEntryCard
-                        Text("Bluetooth FTMS · Read-only")
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
-                            .frame(maxWidth: .infinity, alignment: .center)
                     }
                 }
                 .padding(.horizontal, RunLabSpacing.lg)
@@ -219,14 +215,6 @@ struct CaptureTabView: View {
                                 .controlSize(.small)
                                 .accessibilityHidden(true)
                         }
-                    }
-
-                    if !captureVM.isReplayMode && state == .idle {
-                        Text("Scan to pair a Bluetooth FTMS treadmill for live speed, incline, and distance.")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                            .multilineTextAlignment(.center)
-                            .padding(.top, 2)
                     }
                 }
                 .accessibilityElement(children: .combine)

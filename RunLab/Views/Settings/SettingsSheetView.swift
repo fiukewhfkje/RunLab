@@ -543,9 +543,14 @@ struct SettingsSheetView: View {
             return "Turn on Cardio Fitness write access in Apple Health, then retry."
         case .versionLimitReached:
             return "Sync version limit reached; new exports are paused."
+        case .noEligibleSamples:
+            if appStore.preferences.profile.resolvedMaxHeartRate() == nil {
+                return "Set Age or Max HR in Profile to estimate indoor VO₂ Max."
+            }
+            return "Requires a qualifying indoor run with a VO₂ Max estimate."
         case .failed(let message, let at):
             return "\(message) · \(at.formatted(date: .abbreviated, time: .shortened))"
-        case .idle, .exporting, .disabled, .healthDataUnavailable, .noEligibleSamples, .notSupported:
+        case .idle, .exporting, .disabled, .healthDataUnavailable, .notSupported:
             return nil
         }
     }

@@ -37,7 +37,7 @@ enum RunLabTheme {
 
     static let hairlineBorder = adaptiveColor(
         dark: rgba(1.0, 1.0, 1.0, 0.06),
-        light: rgba(0.0, 0.0, 0.0, 0.06)
+        light: rgba(0.0, 0.0, 0.0, 0.08)
     )
 
     // MARK: - Single Committed App Tint
@@ -45,7 +45,7 @@ enum RunLabTheme {
     /// Electric Volt (dark) / Deep Athletic Olive-Volt (light).
     static let tint = adaptiveColor(
         dark: rgb(0xC8, 0xFF, 0x2E),
-        light: rgb(0x3D, 0x7A, 0x00)
+        light: rgb(0x35, 0x6B, 0x00)
     )
 
     /// High-contrast foreground for solid `tint`-filled buttons.
@@ -58,7 +58,7 @@ enum RunLabTheme {
 
     static let heartRate = adaptiveColor(
         dark: rgb(0xFF, 0x4D, 0x6D),
-        light: rgb(0xD9, 0x23, 0x44)
+        light: rgb(0xBE, 0x12, 0x3C)
     )
 
     static let speed = adaptiveColor(
@@ -68,7 +68,7 @@ enum RunLabTheme {
 
     static let incline = adaptiveColor(
         dark: rgb(0xF5, 0x9E, 0x0B),
-        light: rgb(0xC2, 0x41, 0x0C)
+        light: rgb(0x9A, 0x34, 0x12)
     )
 
     static let vo2 = adaptiveColor(
@@ -78,12 +78,12 @@ enum RunLabTheme {
 
     static let positiveDelta = adaptiveColor(
         dark: rgb(0x34, 0xD3, 0x99),
-        light: rgb(0x04, 0x78, 0x57)
+        light: rgb(0x06, 0x5F, 0x46)
     )
 
     static let warning = adaptiveColor(
         dark: rgb(0xFB, 0xBF, 0x24),
-        light: rgb(0xB4, 0x53, 0x09)
+        light: rgb(0x92, 0x40, 0x0E)
     )
 
     static let critical = adaptiveColor(

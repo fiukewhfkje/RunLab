@@ -601,8 +601,9 @@ private struct TelemetryTrack {
     let samples: [Sample]
     let range: ClosedRange<Double>?
     let binWidth: Double
+    let effectiveBins: Int
 
-    static let targetBins = 56
+    static let maxTargetBins = 80
 
     init(
         _ trace: [SynchronizedTracePoint],
@@ -649,6 +650,7 @@ private struct TelemetryTrack {
         samples = built.samples
         range = built.range
         binWidth = built.binWidth
+        effectiveBins = built.effectiveBins
     }
 
     init(
@@ -663,6 +665,7 @@ private struct TelemetryTrack {
             samples = []
             range = nil
             binWidth = 1.0
+            effectiveBins = Self.maxTargetBins
             return
         }
 
@@ -698,6 +701,7 @@ private struct TelemetryTrack {
         samples = built.samples
         range = built.range
         binWidth = built.binWidth
+        effectiveBins = built.effectiveBins
     }
 
     private static func buildBinnedTrack(
@@ -705,11 +709,29 @@ private struct TelemetryTrack {
         totalDuration: Double,
         pauseBands: [ClosedRange<Double>],
         smooth: Bool
-    ) -> (samples: [Sample], range: ClosedRange<Double>?, binWidth: Double) {
-        let binWidth = max(1.0, totalDuration / Double(targetBins))
+    ) -> (samples: [Sample], range: ClosedRange<Double>?, binWidth: Double, effectiveBins: Int) {
         guard !rawSegments.isEmpty else {
-            return ([], nil, binWidth)
+            let fallbackBinWidth = max(1.0, totalDuration / Double(maxTargetBins))
+            return ([], nil, fallbackBinWidth, maxTargetBins)
         }
+
+        var spacings: [Double] = []
+        for segment in rawSegments where segment.count >= 2 {
+            for i in 1..<segment.count {
+                let prev = segment[i - 1].second
+                let curr = segment[i].second
+                let dt = curr - prev
+                let crossesPause = pauseBands.contains { $0.lowerBound < curr && $0.upperBound > prev }
+                if !crossesPause && dt > 0 && dt.isFinite {
+                    spacings.append(dt)
+                }
+            }
+        }
+        spacings.sort()
+        let medianSpacing = spacings.isEmpty ? 1.0 : spacings[spacings.count / 2]
+        let minBinWidth = max(1.0, medianSpacing * 1.15)
+        let effectiveBins = min(maxTargetBins, max(12, Int((totalDuration / minBinWidth).rounded(.down))))
+        let binWidth = max(1.0, totalDuration / Double(effectiveBins))
 
         struct RawBin {
             let bin: Int
@@ -750,7 +772,7 @@ private struct TelemetryTrack {
             }
 
             for point in segment {
-                let bin = min(targetBins - 1, max(0, Int((max(0, point.second) / binWidth).rounded(.down))))
+                let bin = min(effectiveBins - 1, max(0, Int((max(0, point.second) / binWidth).rounded(.down))))
                 if let active = currentBin, bin != active {
                     flushBucket(active)
                     bucket.removeAll(keepingCapacity: true)
@@ -798,7 +820,7 @@ private struct TelemetryTrack {
         }
 
         let resolvedRange = trackLow <= trackHigh ? trackLow...trackHigh : nil
-        return (allSamples, resolvedRange, binWidth)
+        return (allSamples, resolvedRange, binWidth, effectiveBins)
     }
 
     func nearestValue(to targetSecond: Double, maxDistance: Double = 3.0) -> Double? {
@@ -893,26 +915,6 @@ struct SynchronizedChartsView: View {
         }
         pauseBands = computedPauseBands
         totalPausedSeconds = resolvedPauseWindows.reduce(0.0) { $0 + $1.duration }
-        let gridStep = max(1.0, maximum / Double(TelemetryTrack.targetBins))
-        var baselineDots: [Double] = []
-        for band in computedPauseBands {
-            var addedForBand = false
-            let startBin = max(0, Int((band.lowerBound / gridStep).rounded(.down)))
-            let endBin = min(TelemetryTrack.targetBins - 1, Int((band.upperBound / gridStep).rounded(.down)))
-            if startBin <= endBin {
-                for bin in startBin...endBin {
-                    let center = (Double(bin) + 0.5) * gridStep
-                    if band.contains(center) {
-                        baselineDots.append(center)
-                        addedForBand = true
-                    }
-                }
-            }
-            if !addedForBand {
-                baselineDots.append((band.lowerBound + band.upperBound) / 2.0)
-            }
-        }
-        pauseBaselineSeconds = baselineDots
 
         let traceHeartTrack = TelemetryTrack(trace, totalDuration: maximum, pauseBands: computedPauseBands, smooth: true) { $0.heartRateBPM }
         func buildWatchHeartTrack(_ watch: HealthKitWorkoutRecord) -> (track: TelemetryTrack, gapThreshold: Double)? {
@@ -1007,6 +1009,29 @@ struct SynchronizedChartsView: View {
         let gradeTrack = TelemetryTrack(trace, totalDuration: maximum, pauseBands: computedPauseBands, smooth: false) { $0.inclinePercent }
         heart = heartTrack
         grade = gradeTrack
+
+        let activeBins = [heartTrack, speed].compactMap { $0.range != nil ? $0.effectiveBins : nil }.max() ?? 56
+        let pauseGridBins = min(TelemetryTrack.maxTargetBins, max(12, activeBins))
+        let gridStep = max(1.0, maximum / Double(pauseGridBins))
+        var baselineDots: [Double] = []
+        for band in computedPauseBands {
+            var addedForBand = false
+            let startBin = max(0, Int((band.lowerBound / gridStep).rounded(.down)))
+            let endBin = min(pauseGridBins - 1, Int((band.upperBound / gridStep).rounded(.down)))
+            if startBin <= endBin {
+                for bin in startBin...endBin {
+                    let center = (Double(bin) + 0.5) * gridStep
+                    if band.contains(center) {
+                        baselineDots.append(center)
+                        addedForBand = true
+                    }
+                }
+            }
+            if !addedForBand {
+                baselineDots.append((band.lowerBound + band.upperBound) / 2.0)
+            }
+        }
+        pauseBaselineSeconds = baselineDots
 
         let shouldShowCadence: Bool = {
             guard let session else { return false }
@@ -1696,7 +1721,11 @@ struct SynchronizedChartsView: View {
         let activeSecond = scrubbedSecond ?? selected?.elapsedSeconds ?? 0
         let scrubPoint = isScrubbing ? selected : nil
         let scrubY = isScrubbing ? selectedValue(activeSecond, scrubPoint) : nil
-        let capsuleWidth: CGFloat = data.samples.count <= 24 ? 4.0 : 3.4
+        let capsuleWidth: CGFloat = {
+            if data.samples.count <= 20 || data.effectiveBins < 45 { return 3.2 }
+            if data.effectiveBins < 68 { return 2.7 }
+            return 2.3
+        }()
 
         return Chart {
             if work {
@@ -1714,7 +1743,7 @@ struct SynchronizedChartsView: View {
                     y: .value("Baseline", yDomain.lowerBound)
                 )
                 .foregroundStyle(Color.secondary.opacity(0.45))
-                .symbolSize(7)
+                .symbolSize(5)
                 .accessibilityHidden(true)
             }
             ForEach(data.samples) { sample in
@@ -1885,7 +1914,7 @@ struct SynchronizedChartsView: View {
 }
 
 #if canImport(UIKit)
-private struct HoldScrubOverlay: UIViewRepresentable {
+struct HoldScrubOverlay: UIViewRepresentable {
     let isInPlot: (CGFloat) -> Bool
     let onTap: (CGFloat) -> Void
     let onScrub: (CGFloat) -> Void

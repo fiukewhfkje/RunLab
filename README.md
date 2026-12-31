@@ -64,6 +64,7 @@ See [docs/Architecture.md](docs/Architecture.md) for the full component map.
 
 | Document | Description |
 | --- | --- |
+| [BME Science & Engineering Guide](docs/BMEScienceGuide.md) | Engaging, plain-language mini-book & interview prep guide with analogies, worked examples, verified benchmarks, and real sensor/signal engineering stories |
 | [Portfolio Summary](docs/PortfolioSummary.md) | Admissions-ready ~2-page BME technical brief with key validation results & figures |
 | [Science Walkthrough](docs/ScienceWalkthrough.md) | Plain-language guide to FTMS decoding, VO₂ max modeling, compensating error, HRDP, and the 6-run pilot |
 | [Device Verification Checklist](docs/DeviceVerificationChecklist.md) | 15-minute hands-on checklist for iPhone 15, Apple Watch SE, and BowFlex T6 |

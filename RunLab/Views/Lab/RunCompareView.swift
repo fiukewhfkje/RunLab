@@ -1205,6 +1205,7 @@ private struct OverlayChartCard: View {
     private let accessibilitySummary: String
 
     @State private var selectedPercent: Double?
+    @State private var isPinnedByTap = false
 
     init(
         sessionA: MatchedRunSession,
@@ -1304,30 +1305,19 @@ private struct OverlayChartCard: View {
                 let labelB = selectedPercent.map { String(format: "B · %.0f%%", $0) } ?? "B avg"
                 let deltaLabel = selectedPercent != nil ? "Δ at point" : "B − A avg"
 
-                HStack(alignment: .top, spacing: RunLabSpacing.xs) {
-                    let layout = dynamicTypeSize.isAccessibilitySize
-                        ? AnyLayout(VStackLayout(alignment: .leading, spacing: RunLabSpacing.sm))
-                        : AnyLayout(HStackLayout(alignment: .top, spacing: RunLabSpacing.sm))
+                let layout = dynamicTypeSize.isAccessibilitySize
+                    ? AnyLayout(VStackLayout(alignment: .leading, spacing: RunLabSpacing.sm))
+                    : AnyLayout(HStackLayout(alignment: .top, spacing: RunLabSpacing.sm))
 
-                    layout {
-                        readoutCell(labelA, value: rawA.map { Self.format($0, unit: unit) } ?? "—", dot: RunLabTheme.speed)
-                        readoutCell(labelB, value: rawB.map { Self.format($0, unit: unit) } ?? "—", dot: RunLabTheme.heartRate)
-                        readoutCell(deltaLabel, value: delta.map { Self.formatDelta($0, unit: unit) } ?? "—", dot: nil)
-                    }
-
-                    if selectedPercent != nil {
-                        Button {
-                            selectedPercent = nil
-                        } label: {
-                            Image(systemName: "xmark.circle.fill")
-                                .font(.subheadline)
-                                .foregroundStyle(.secondary)
-                                .frame(minWidth: 44, minHeight: 44)
-                                .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel("Clear chart selection")
-                    }
+                layout {
+                    readoutCell(labelA, value: rawA.map { Self.format($0, unit: unit) } ?? "—", dot: RunLabTheme.speed)
+                    readoutCell(labelB, value: rawB.map { Self.format($0, unit: unit) } ?? "—", dot: RunLabTheme.heartRate)
+                    readoutCell(deltaLabel, value: delta.map { Self.formatDelta($0, unit: unit) } ?? "—", dot: nil)
+                }
+                .contentShape(Rectangle())
+                .onTapGesture {
+                    selectedPercent = nil
+                    isPinnedByTap = false
                 }
                 .frame(maxWidth: .infinity, minHeight: 48, alignment: .topLeading)
 
@@ -1406,25 +1396,67 @@ private struct OverlayChartCard: View {
                         }
                     }
                 }
-                .chartGesture { proxy in
-                    SpatialTapGesture()
-                        .onEnded { tap in
-                            updateSelection(at: tap.location.x, proxy: proxy, toggleIfClose: true)
-                        }
-                        .exclusively(
-                            before: LongPressGesture(minimumDuration: 0.15)
-                                .sequenced(before: DragGesture(minimumDistance: 0))
-                                .onChanged { value in
-                                    guard case let .second(true, drag?) = value else { return }
-                                    updateSelection(at: drag.location.x, proxy: proxy, toggleIfClose: false)
+                .chartOverlay { proxy in
+                    GeometryReader { geo in
+                        #if canImport(UIKit)
+                        HoldScrubOverlay(
+                            isInPlot: { locationX in
+                                guard let plotFrame = proxy.plotFrame else { return false }
+                                let frame = geo[plotFrame]
+                                return (frame.minX...frame.maxX).contains(locationX)
+                            },
+                            onTap: { locationX in
+                                guard let plotFrame = proxy.plotFrame else { return }
+                                let frame = geo[plotFrame]
+                                guard (frame.minX...frame.maxX).contains(locationX) else { return }
+                                updateSelection(at: locationX - frame.origin.x, proxy: proxy, pinned: true)
+                            },
+                            onScrub: { locationX in
+                                guard let plotFrame = proxy.plotFrame else { return }
+                                let frame = geo[plotFrame]
+                                let clampedX = min(frame.maxX, max(frame.minX, locationX))
+                                updateSelection(at: clampedX - frame.origin.x, proxy: proxy, pinned: false)
+                            },
+                            onEnd: {
+                                if !isPinnedByTap {
+                                    selectedPercent = nil
                                 }
+                            }
                         )
+                        #else
+                        Color.clear
+                            .contentShape(Rectangle())
+                            .onTapGesture { location in
+                                guard let plotFrame = proxy.plotFrame else { return }
+                                let frame = geo[plotFrame]
+                                guard (frame.minX...frame.maxX).contains(location.x) else { return }
+                                updateSelection(at: location.x - frame.origin.x, proxy: proxy, pinned: true)
+                            }
+                            .gesture(
+                                LongPressGesture(minimumDuration: 0.14)
+                                    .sequenced(before: DragGesture(minimumDistance: 0, coordinateSpace: .local))
+                                    .onChanged { value in
+                                        guard case let .second(true, drag) = value,
+                                              let location = drag?.location,
+                                              let plotFrame = proxy.plotFrame else { return }
+                                        let frame = geo[plotFrame]
+                                        guard (frame.minX...frame.maxX).contains(location.x) else { return }
+                                        updateSelection(at: location.x - frame.origin.x, proxy: proxy, pinned: false)
+                                    }
+                                    .onEnded { _ in
+                                        if !isPinnedByTap {
+                                            selectedPercent = nil
+                                        }
+                                    }
+                            )
+                        #endif
+                    }
                 }
                 .sensoryFeedback(.selection, trigger: selectedPercent.map { Int($0.rounded()) }) { _, new in new != nil }
                 .frame(height: 204)
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(accessibilitySummary)
-                .accessibilityHint("Tap or press and drag to compare values along the run.")
+                .accessibilityHint("Tap or drag horizontally to compare values along the run.")
             }
         }
         .padding(RunLabSpacing.lg)
@@ -1432,14 +1464,25 @@ private struct OverlayChartCard: View {
         .runLabSurface()
     }
 
-    private func updateSelection(at x: CGFloat, proxy: ChartProxy, toggleIfClose: Bool) {
+    private func updateSelection(at x: CGFloat, proxy: ChartProxy, pinned: Bool) {
         guard let pct = proxy.value(atX: x, as: Double.self) else { return }
         let clamped = min(100, max(0, pct))
-        if toggleIfClose, let current = selectedPercent, abs(current - clamped) < 4 {
-            selectedPercent = nil
-        } else if let current = selectedPercent, abs(current - clamped) < 0.1 {
-            return
+        if pinned {
+            if isPinnedByTap, let current = selectedPercent, abs(current - clamped) < 5.0 {
+                selectedPercent = nil
+                isPinnedByTap = false
+            } else {
+                selectedPercent = clamped
+                isPinnedByTap = true
+            }
         } else {
+            if let current = selectedPercent, abs(current - clamped) < 0.1 {
+                if isPinnedByTap {
+                    isPinnedByTap = false
+                }
+                return
+            }
+            isPinnedByTap = false
             selectedPercent = clamped
         }
     }
