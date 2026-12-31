@@ -1111,10 +1111,11 @@ struct ViewModelStressTests {
     }
 
     @MainActor
-    @Test("TreadmillCaptureViewModel caps diagnostics at 100, records signalStale->signalResumed gaps, and skips paused samples")
+    @Test("TreadmillCaptureViewModel defaults to a 5000-packet diagnostic buffer, caps strictly at maxDiagnosticPackets, records signalStale->signalResumed gaps, and skips paused samples")
     func captureViewModelDiagnosticsStaleAndPause() async throws {
+        #expect(TreadmillCaptureViewModel.defaultMaxDiagnosticPackets == 5_000)
         let ble = ControlledBLEClient()
-        let vm = TreadmillCaptureViewModel(liveClient: ble)
+        let vm = TreadmillCaptureViewModel(liveClient: ble, maxDiagnosticPackets: 100)
         let device = DiscoveredTreadmill(id: UUID(), name: "Stress T6", rssi: -45, advertisesFTMS: true)
         await vm.connect(to: device)
         let connected = await waitUntil { vm.isConnected }

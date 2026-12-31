@@ -26,6 +26,8 @@ public final class TreadmillCaptureViewModel {
     public private(set) var parserWarnings: [String] = []
     public private(set) var lastFinalizedSession: TreadmillSessionRecord?
 
+    public static let defaultMaxDiagnosticPackets = 5_000
+
     private let liveClient: any TreadmillBLEClientProtocol
     private var activeReplayClient: FTMSReplayClient?
     @ObservationIgnored private var liveEventsTask: Task<Void, Never>?
@@ -40,10 +42,14 @@ public final class TreadmillCaptureViewModel {
     private var pauseStartedAt: Date?
     private var recordingStartedAt: Date?
     private var staleStartedAt: Date?
-    private let maxDiagnosticPackets = 100
+    private let maxDiagnosticPackets: Int
 
-    public init(liveClient: any TreadmillBLEClientProtocol) {
+    public init(
+        liveClient: any TreadmillBLEClientProtocol,
+        maxDiagnosticPackets: Int = TreadmillCaptureViewModel.defaultMaxDiagnosticPackets
+    ) {
         self.liveClient = liveClient
+        self.maxDiagnosticPackets = max(1, maxDiagnosticPackets)
         attachLiveStream()
     }
 
