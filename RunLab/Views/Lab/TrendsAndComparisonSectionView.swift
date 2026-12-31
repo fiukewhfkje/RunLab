@@ -535,7 +535,6 @@ private struct VolumeBarChart: View {
     let scale: VolumeScale
     let climb: Bool
     let unit: String
-    @State private var leftSlot: Double?
 
     private var startSlot: Double {
         let trailingStart = max(-0.6, Double(bars.count) - 0.4 - visibleCount)
@@ -624,12 +623,7 @@ private struct VolumeBarChart: View {
             style: .continuous
         )
 
-        let left = leftSlot ?? startSlot
-        let lower = max(0, min(bars.count, Int(ceil(left - halfWidth))))
-        let upper = min(bars.count, max(lower, Int(floor(left + visibleCount + halfWidth)) + 1))
-        let visibleMax = bars[lower..<upper].map(\.value).max() ?? 0
-        let effectiveMax = visibleMax > 0 ? visibleMax : (bars.map(\.value).max() ?? 0)
-        let yScale = VolumeYAxisScale.make(maxValue: effectiveMax, integerOnly: climb)
+        let yScale = VolumeYAxisScale.make(maxValue: bars.map(\.value).max() ?? 0, integerOnly: climb)
         let chart = Chart {
             ForEach(bars.indices, id: \.self) { index in
                 let bar = bars[index]
@@ -717,7 +711,7 @@ private struct VolumeBarChart: View {
             chart
                 .chartScrollableAxes(.horizontal)
                 .chartXVisibleDomain(length: visibleCount)
-                .chartScrollPosition(x: Binding(get: { leftSlot ?? startSlot }, set: { if $0.isFinite { leftSlot = $0 } }))
+                .chartScrollPosition(initialX: startSlot)
                 .chartXSelection(value: $rawSelectedSlot)
                 .onChange(of: rawSelectedSlot) { _, newSlot in
                     guard let newSlot else { return }
@@ -911,25 +905,15 @@ private struct VO2HistoryChart: View {
     @Binding var selectedPointID: UUID?
     let activePoint: TrendPoint?
 
-    @State private var scrollDate: Date?
     @State private var rawSelectedDate: Date?
     @State private var lastDragScrubAt: Date = .distantPast
 
-    private var visiblePoints: [TrendPoint] {
-        guard let window = scrollableWindowSeconds else { return points }
-        let left = scrollDate ?? initialScrollDate
-        let right = left.addingTimeInterval(window)
-        let inWindow = points.filter { $0.date >= left && $0.date <= right }
-        return inWindow.isEmpty ? points : inWindow
-    }
-
     private var yDomain: ClosedRange<Double> {
-        let values = visiblePoints.map(\.value)
+        let values = points.map(\.value)
         guard let low = values.min(), let high = values.max() else { return 30...60 }
         let rawSpan = high - low
-        let pad = rawSpan > 0 ? max(1.0, rawSpan * 0.12) : 2.0
-        let lower = max(0, low - pad)
-        return lower...(high + pad)
+        let pad = rawSpan > 0 ? max(1.0, rawSpan * 0.10) : 2.0
+        return max(0, low - pad)...(high + pad)
     }
 
     private var totalSpanSeconds: TimeInterval {
@@ -1108,7 +1092,7 @@ private struct VO2HistoryChart: View {
                 .chartXScale(domain: xDomain)
                 .chartScrollableAxes(.horizontal)
                 .chartXVisibleDomain(length: window)
-                .chartScrollPosition(x: Binding(get: { scrollDate ?? initialScrollDate }, set: { scrollDate = $0 }))
+                .chartScrollPosition(initialX: initialScrollDate)
                 .chartXSelection(value: $rawSelectedDate)
                 .onChange(of: rawSelectedDate) { _, newDate in
                     guard let newDate else { return }

@@ -437,7 +437,7 @@ struct OverviewTabView: View {
                 title: "Latest VO₂ Max",
                 action: { onOpenLab(.trends, .vo2Max) },
                 accessibilityLabel: accessibilityParts.joined(separator: ", "),
-                accessibilityHint: "Opens Trends in Lab."
+                accessibilityHint: "Opens Trends in Progress."
             ) {
                 Text(valueText)
                     .font(.system(size: bentoNumberSize, weight: .bold, design: .rounded))
@@ -492,7 +492,7 @@ struct OverviewTabView: View {
             title: title,
             action: { onOpenLab(.trends, .runningDistance) },
             accessibilityLabel: accessibilitySummary,
-            accessibilityHint: "Opens Trends in Lab."
+            accessibilityHint: "Opens Trends in Progress."
         ) {
             Text(value)
                 .font(.system(size: bentoNumberSize, weight: .bold, design: .rounded))

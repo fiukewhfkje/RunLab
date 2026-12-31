@@ -15,6 +15,9 @@ public enum RunScope: String, CaseIterable, Sendable {
 }
 
 public enum RecordsAndStatsEngine: Sendable {
+    private static let watchGapToleranceSeconds: TimeInterval = 5.5
+    private static let maxPlausibleSpeedMetersPerSecond: Double = 12.0
+
     public static func climbMeters(for run: MatchedRunSession) -> Double? {
         guard run.isRun else { return nil }
         if run.treadmillSession != nil,
@@ -27,21 +30,51 @@ public enum RecordsAndStatsEngine: Sendable {
 
     private static func recordGroups(_ data: RunData) -> [[RunSpan]] {
         if data.session.isIndoorRun && !data.spans.isEmpty { return data.groups() }
-        guard let watch = data.session.healthKitWorkout,
-              abs(data.seconds - watch.activeDurationSeconds) < 1 else { return [] }
+        guard let watch = data.session.healthKitWorkout, !data.windows.isEmpty else { return [] }
+        let useSpeed = watch.watchDistanceSamples.isEmpty
+        let rawSamples = useSpeed ? watch.watchRunningSpeedSamples : watch.watchDistanceSamples
         let samples = SourceDeduplicator.selectSingleSourceSamples(
-            watch.watchDistanceSamples, preferredSource: watch.source, workoutWindow: watch.window
+            rawSamples, preferredSource: watch.source, workoutWindow: watch.window
         ).selectedSamples
+
         var groups: [[RunSpan]] = []
-        var previousEnd = watch.startDate
+        var lastWindowIndex: Int?
+        var consumedThrough: Date?
+
         for sample in samples {
-            defer { previousEnd = max(previousEnd, sample.end) }
-            guard sample.start >= previousEnd, sample.duration > 0, sample.duration <= 60,
-                  sample.value <= 12 * sample.duration,
-                  data.windows.contains(where: { $0.start <= sample.start && sample.end <= $0.end }) else { continue }
-            if groups.last?.last?.end != sample.start { groups.append([]) }
-            groups[groups.count - 1].append(RunSpan(start: sample.start, end: sample.end,
-                speed: sample.value / sample.duration, grade: nil))
+            let fullDuration = sample.duration
+            guard fullDuration > 0, sample.value.isFinite else { continue }
+            let speed = useSpeed ? sample.value : sample.value / fullDuration
+            if useSpeed {
+                guard speed > 0, speed <= maxPlausibleSpeedMetersPerSecond else { continue }
+            } else {
+                guard sample.value >= 0, speed <= maxPlausibleSpeedMetersPerSecond else { continue }
+            }
+            let start = max(sample.start, consumedThrough ?? sample.start)
+            guard sample.end > start else { continue }
+            let sampleWindow = TimeIntervalWindow(start: start, end: sample.end)
+            consumedThrough = sample.end
+
+            for (windowIndex, active) in data.windows.enumerated() where active.intersects(sampleWindow) {
+                let s = max(sampleWindow.start, active.start)
+                let e = min(sampleWindow.end, active.end)
+                guard e > s else { continue }
+                let span = RunSpan(start: s, end: e, speed: speed, grade: nil)
+                if let last = groups.last?.last, lastWindowIndex == windowIndex {
+                    let gap = s.timeIntervalSince(last.end)
+                    if gap >= 0, gap <= watchGapToleranceSeconds {
+                        if gap > 0 {
+                            groups[groups.count - 1].append(RunSpan(start: last.end, end: s, speed: 0, grade: nil))
+                        }
+                        groups[groups.count - 1].append(span)
+                    } else {
+                        groups.append([span])
+                    }
+                } else {
+                    groups.append([span])
+                }
+                lastWindowIndex = windowIndex
+            }
         }
         return groups
     }
@@ -72,8 +105,14 @@ public enum RecordsAndStatsEngine: Sendable {
                     value -= contribution(steps[left])
                     left += 1
                 }
-                let fraction = (size - target) / width(steps[left])
-                let result = value - contribution(steps[left]) * fraction
+                let leftWidth = width(steps[left])
+                let result: Double
+                if leftWidth > 0 {
+                    let fraction = (size - target) / leftWidth
+                    result = value - contribution(steps[left]) * fraction
+                } else {
+                    result = value
+                }
                 if byTime { best = max(best ?? 0, result / target) }
                 else { best = min(best ?? .infinity, result) }
             }
@@ -105,7 +144,21 @@ public enum RecordsAndStatsEngine: Sendable {
                     let target = category == .fastestMile ? 1609.344 : category == .fastest10K ? 10000.0 : 5000.0
                     let flat = category == .fastestFlatEquivalent5K
                     if flat { source = .experimentalEstimate }
-                    value = groups.compactMap { bestWindow($0, target: target, byTime: false, flat: flat) }.min()
+                    if let bestSplit = groups.compactMap({ bestWindow($0, target: target, byTime: false, flat: flat) }).min() {
+                        value = bestSplit
+                    } else if !flat {
+                        let totalDist = session.primaryDistanceMeters?.value ?? data.distance
+                        let activeSec = session.activeDurationSeconds
+                        if let totalDist, totalDist.isFinite, totalDist >= target,
+                           activeSec > 0, activeSec.isFinite,
+                           (totalDist / activeSec) <= maxPlausibleSpeedMetersPerSecond {
+                            value = activeSec * (target / totalDist)
+                        } else {
+                            value = nil
+                        }
+                    } else {
+                        value = nil
+                    }
                     unit = "s"
                 }
                 guard let value, value > 0, value.isFinite else { continue }

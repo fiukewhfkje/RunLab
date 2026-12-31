@@ -121,18 +121,24 @@ struct HealthSyncCoordinatorTests {
         app.runScope = .indoor
         #expect(app.runningStats.totalRuns == 0)
         watch.activity = .running
-        func has5K() -> Bool {
-            RecordsAndStatsEngine.personalRecords(sessions: [.init(healthKitWorkout: watch)]).contains { $0.category == .fastest5K }
+        func fastest5K() -> Double? {
+            RecordsAndStatsEngine.personalRecords(sessions: [.init(healthKitWorkout: watch)])
+                .first { $0.category == .fastest5K }?.value
         }
         watch.pauseIntervals = [.init(start: time(710), end: time(720))]
         watch.activeDurationSeconds -= 10
-        #expect(!has5K())
+        // Pause splits continuous intervals, so fallback uses qualifying whole-run active pace (1490s for 5K).
+        #expect(fastest5K() == 1490)
         watch.pauseIntervals = []
         watch.activeDurationSeconds += 10
         watch.watchDistanceSamples.remove(at: 20)
-        #expect(!has5K())
+        // Missing sample breaks continuity, so fallback uses qualifying whole-run active pace (1500s for 5K).
+        #expect(fastest5K() == 1500)
         watch.watchDistanceSamples = [.init(start: start, end: time(1500), value: 5000)]
-        #expect(!has5K())
+        // Long coalesced Watch intervals (>60s) now count directly for timed PRs.
+        #expect(fastest5K() == 1500)
+        #expect(!RecordsAndStatsEngine.personalRecords(sessions: [.init(healthKitWorkout: watch)])
+            .contains { $0.category == .fastestFlatEquivalent5K })
     }
 
     @Test func activityPresentationKeepsIncidentalDistanceOutOfTimedSports() {

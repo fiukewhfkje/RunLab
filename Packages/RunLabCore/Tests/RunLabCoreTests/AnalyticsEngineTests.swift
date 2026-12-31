@@ -647,7 +647,9 @@ struct AnalyticsEngineTests {
         #expect(records.first { $0.category == .highestSpeed10Min }?.value == 4)
         let flat = try #require(records.first { $0.category == .fastestFlatEquivalent5K })
         #expect(abs(flat.value - 1250 / FlatEquivalentPaceEngine.costRatio(inclinePercent: 2)) < 1e-7)
-        #expect(RecordsAndStatsEngine.personalRecords(sessions: [manual()]).map(\.category) == [.longestDistance, .greatestElevationGain])
+        #expect(RecordsAndStatsEngine.personalRecords(sessions: [manual()]).map(\.category) == [
+            .fastestMile, .fastest5K, .longestDistance, .greatestElevationGain
+        ])
         let calendar = Calendar(identifier: .iso8601)
         for days in [1, 8, 31] {
             let stats = RecordsAndStatsEngine.summarize(sessions: [recorded, recorded, manual()],
@@ -709,7 +711,7 @@ struct AnalyticsEngineTests {
             #expect(snapshot.synchronizedTrace[0].heartRateBPM == 150)
             #expect(snapshot.flatEquivalent.value?.actualDurationSeconds == (gap == 3 ? 995 : 990))
             #expect(!RaceTimePredictor.predict(sessions: [session], profile: profile, referenceDate: date).isAvailable)
-            #expect(RecordsAndStatsEngine.personalRecords(sessions: [session]).map(\.category) == [.longestDistance])
+            #expect(RecordsAndStatsEngine.personalRecords(sessions: [session]).map(\.category) == [.fastestMile, .longestDistance])
         }
     }
 
@@ -740,6 +742,98 @@ struct AnalyticsEngineTests {
         let flat = try #require(FlatEquivalentPaceEngine.evaluate(session: session).value)
         #expect(flat.actualDistanceMeters == 870)
         #expect(!RecordsAndStatsEngine.evaluate(sessions: [], referenceDate: date).isAvailable)
+    }
+
+    @Test func coalescedOutdoorLongRunWithSmallGapsProducesDistancePRs() throws {
+        // 11.80 miles (~18,990 m) with 4-minute (240s) coalesced Watch distance samples and 2s unpaused gaps.
+        let totalMeters = 11.80 * RunLabFormatting.metersPerMile
+        let sampleDuration = 240.0
+        let gapDuration = 2.0
+        let speed = 3.0 // 3.0 m/s active running speed
+        let chunkMeters = speed * sampleDuration // 720 m per 240s sample
+        var samples: [QuantityIntervalSample] = []
+        var cursor = 0.0
+        var remaining = totalMeters
+        while remaining > 0 {
+            let dist = min(remaining, chunkMeters)
+            let dt = dist / speed
+            samples.append(.init(start: date.addingTimeInterval(cursor),
+                                 end: date.addingTimeInterval(cursor + dt),
+                                 value: dist))
+            cursor += dt
+            remaining -= dist
+            if remaining > 0 { cursor += gapDuration }
+        }
+        let watch = HealthKitWorkoutRecord(
+            startDate: date,
+            endDate: date.addingTimeInterval(cursor),
+            activeDurationSeconds: cursor,
+            indoorClassification: .confirmedOutdoor,
+            watchTotalDistanceMeters: totalMeters,
+            watchDistanceSamples: samples
+        )
+        let records = RecordsAndStatsEngine.personalRecords(sessions: [.init(healthKitWorkout: watch)])
+        let mile = try #require(records.first { $0.category == .fastestMile })
+        let fiveK = try #require(records.first { $0.category == .fastest5K })
+        let tenK = try #require(records.first { $0.category == .fastest10K })
+        #expect(!records.contains { $0.category == .fastestFlatEquivalent5K })
+
+        // Each 1-mile window crosses 2 gaps of 2s (720 + 720 + 169.344 m -> 4s gap time).
+        #expect(abs(mile.value - (1609.344 / speed + 4.0)) < 0.001)
+        // Each 5K window crosses 6 gaps of 2s (6 * 720 = 4320, plus 680 m -> 12s gap time).
+        #expect(abs(fiveK.value - (5000.0 / speed + 12.0)) < 0.001)
+        // Each 10K window crosses 13 gaps of 2s (13 * 720 = 9360, plus 640 m -> 26s gap time).
+        #expect(abs(tenK.value - (10000.0 / speed + 26.0)) < 0.001)
+    }
+
+    @Test func qualifyingTotalOnlyRunCountsFor10KWhileShorterRunDoesNot() throws {
+        let tenKPlus = HealthKitWorkoutRecord(
+            startDate: date,
+            endDate: date.addingTimeInterval(3600),
+            activeDurationSeconds: 3600,
+            indoorClassification: .confirmedOutdoor,
+            watchTotalDistanceMeters: 12000
+        )
+        let tenKRecords = RecordsAndStatsEngine.personalRecords(sessions: [.init(healthKitWorkout: tenKPlus)])
+        let mile = try #require(tenKRecords.first { $0.category == .fastestMile })
+        let fiveK = try #require(tenKRecords.first { $0.category == .fastest5K })
+        let tenK = try #require(tenKRecords.first { $0.category == .fastest10K })
+        #expect(abs(mile.value - 3600.0 * (1609.344 / 12000.0)) < 0.001)
+        #expect(abs(fiveK.value - 1500.0) < 0.001)
+        #expect(abs(tenK.value - 3000.0) < 0.001)
+        #expect(!tenKRecords.contains { $0.category == .fastestFlatEquivalent5K })
+        #expect(!tenKRecords.contains { $0.category == .highestSpeed10Min })
+
+        let nineHalf = HealthKitWorkoutRecord(
+            startDate: date,
+            endDate: date.addingTimeInterval(2850),
+            activeDurationSeconds: 2850,
+            indoorClassification: .confirmedOutdoor,
+            watchTotalDistanceMeters: 9500
+        )
+        let nineHalfRecords = RecordsAndStatsEngine.personalRecords(sessions: [.init(healthKitWorkout: nineHalf)])
+        #expect(nineHalfRecords.contains { $0.category == .fastestMile })
+        #expect(nineHalfRecords.contains { $0.category == .fastest5K })
+        #expect(!nineHalfRecords.contains { $0.category == .fastest10K })
+    }
+
+    @Test func smallUnpausedWatchGapsCountElapsedTimeWithoutBreakingContinuity() throws {
+        let samples: [QuantityIntervalSample] = [
+            .init(start: date, end: date.addingTimeInterval(300), value: 900),
+            .init(start: date.addingTimeInterval(302.5), end: date.addingTimeInterval(602.5), value: 900)
+        ]
+        let watch = HealthKitWorkoutRecord(
+            startDate: date,
+            endDate: date.addingTimeInterval(602.5),
+            activeDurationSeconds: 602.5,
+            indoorClassification: .confirmedOutdoor,
+            watchTotalDistanceMeters: 1800,
+            watchDistanceSamples: samples
+        )
+        let records = RecordsAndStatsEngine.personalRecords(sessions: [.init(healthKitWorkout: watch)])
+        let mile = try #require(records.first { $0.category == .fastestMile })
+        // 1609.344 m spans 900 m (300 s) + 2.5 s unpaused gap (0 m) + 709.344 m (236.448 s).
+        #expect(abs(mile.value - (1609.344 / 3.0 + 2.5)) < 0.001)
     }
 
     @Test func demoIntegration() throws {

@@ -15,7 +15,7 @@ extension BLEConnectionState {
 
     var captureStatus: String {
         switch self {
-        case .idle: "Ready"
+        case .idle: "Not Connected"
         case .scanning: "Scanning…"
         case .connecting: "Connecting…"
         case .connected: "Connected"
@@ -203,9 +203,7 @@ struct CaptureTabView: View {
                 }
 
                 VStack(spacing: RunLabSpacing.xs) {
-                    Text(captureVM.isReplayMode
-                         ? captureVM.selectedReplayScenario.displayName
-                         : (captureVM.connectedDeviceName ?? "Treadmill"))
+                    Text(scannerTitle)
                         .font(.title3.weight(.bold))
                         .fontDesign(.rounded)
                         .foregroundStyle(.primary)
@@ -221,6 +219,14 @@ struct CaptureTabView: View {
                                 .controlSize(.small)
                                 .accessibilityHidden(true)
                         }
+                    }
+
+                    if !captureVM.isReplayMode && state == .idle {
+                        Text("Scan to pair a Bluetooth FTMS treadmill for live speed, incline, and distance.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .multilineTextAlignment(.center)
+                            .padding(.top, 2)
                     }
                 }
                 .accessibilityElement(children: .combine)
@@ -644,6 +650,21 @@ struct CaptureTabView: View {
             return captureVM.isPaused ? "PAUSED" : "LIVE"
         }
         return "READY"
+    }
+
+    private var scannerTitle: String {
+        if captureVM.isReplayMode {
+            return captureVM.selectedReplayScenario.displayName
+        }
+        if let connected = captureVM.connectedDeviceName?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !connected.isEmpty {
+            return connected
+        }
+        if let preferred = appStore.preferences.profile.preferredTreadmillLabel?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !preferred.isEmpty {
+            return preferred
+        }
+        return "Connect Treadmill"
     }
 
     private var scannerSymbolName: String {

@@ -40,7 +40,7 @@ struct LabTabView: View {
                             }
                         }
                         .pickerStyle(.segmented)
-                        .accessibilityLabel("Lab view section")
+                        .accessibilityLabel("Progress section")
 
                         sectionContent
                     }
@@ -62,7 +62,7 @@ struct LabTabView: View {
             .navigationDestination(for: UUID.self) { id in
                 WorkoutDetailView(appStore: appStore, sessionID: id, onOpenSettings: onOpenSettings)
             }
-            .navigationTitle("Lab")
+            .navigationTitle("Progress")
             .navigationBarTitleDisplayMode(.large)
             .toolbar {
                 ToolbarItemGroup(placement: .topBarTrailing) {

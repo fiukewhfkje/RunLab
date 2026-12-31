@@ -90,81 +90,38 @@ struct WorkoutsTabView: View {
         let isCalendarMode = calendar && sessions.count >= 2
         let visible = sessions.filter(activeFilter.includes)
         let monthGroups = isCalendarMode ? [] : groupedByMonth(visible)
+        let highlightFilter: ((MatchedRunSession) -> Bool)? = activeFilter == .all
+            ? nil
+            : { session in activeFilter.includes(session) }
+        let activeFilterLabel: String? = activeFilter == .all ? nil : activeFilter.title
 
         NavigationStack(path: $path) {
-            List {
+            VStack(spacing: 0) {
                 if sessions.count >= 2 {
-                    Section {
-                        VStack(spacing: 0) {
-                            Picker("View", selection: $calendar) {
-                                Text("List").tag(false)
-                                Text("Calendar").tag(true)
-                            }
-                            .pickerStyle(.segmented)
-
-                            if !visibleFilters.isEmpty {
-                                filters(
-                                    activityFilters: activityFilters,
-                                    sourceFilters: sourceFilters,
-                                    ambiguousCount: ambiguousCount,
-                                    activeFilter: activeFilter
-                                )
-                            }
-                        }
-                    }
-                    .listRowBackground(Color.clear)
-                    .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0))
-                    .listRowSeparator(.hidden)
+                    topControls(
+                        activityFilters: activityFilters,
+                        sourceFilters: sourceFilters,
+                        visibleFilters: visibleFilters,
+                        ambiguousCount: ambiguousCount,
+                        activeFilter: activeFilter
+                    )
                 }
 
-                if sessions.isEmpty {
-                    RunLabEmptyStateView(
-                        title: "No Workouts",
-                        systemImage: "figure.mixed.cardio",
-                        description: "Record a workout on Apple Watch, connect a treadmill, or log a run or walk manually.",
-                        onConnectTreadmill: onOpenCapture,
-                        onLogManualRun: { adding = true }
+                if isCalendarMode {
+                    calendarContent(
+                        sessions: sessions,
+                        highlightFilter: highlightFilter,
+                        filterLabel: activeFilterLabel
                     )
-                    .listRowBackground(Color.clear)
-                    .listRowSeparator(.hidden)
-                } else if isCalendarMode {
-                    RunCalendarView(
-                        sessions: visible,
-                        units: appStore.preferences.units,
-                        emptyMessage: activeFilter == .all ? "No workouts this month" : "No matching workouts this month"
-                    ) { session in
-                        row(session)
-                    }
-                } else if visible.isEmpty {
-                    Section {
-                        ContentUnavailableView {
-                            Label("No Matching Workouts", systemImage: "line.3.horizontal.decrease.circle")
-                        } actions: {
-                            if activeFilter != .all {
-                                Button("Show All Workouts") {
-                                    filter = .all
-                                }
-                                .buttonStyle(RunLabSecondaryButtonStyle())
-                            }
-                        }
-                        .listRowBackground(Color.clear)
-                        .listRowSeparator(.hidden)
-                    }
                 } else {
-                    ForEach(monthGroups, id: \.month) { group in
-                        Section {
-                            ForEach(group.sessions) { session in
-                                row(session)
-                            }
-                        } header: {
-                            monthHeader(month: group.month, sessions: group.sessions)
-                        }
-                    }
+                    listContent(
+                        sessions: sessions,
+                        visible: visible,
+                        monthGroups: monthGroups,
+                        activeFilter: activeFilter
+                    )
                 }
             }
-            .listStyle(.insetGrouped)
-            .listSectionSpacing(.compact)
-            .scrollContentBackground(.hidden)
             .background(RunLabTheme.canvasBackground.ignoresSafeArea())
             .monospacedDigit()
             .navigationTitle("Workouts")
@@ -183,9 +140,6 @@ struct WorkoutsTabView: View {
             }
             .sheet(item: $matchTarget) { target in
                 SessionMatchSheet(appStore: appStore, sessionID: target.id)
-            }
-            .refreshable {
-                await appStore.syncHealthKit(forceFullRefresh: false)
             }
             .onAppear {
                 consumeDeepLink()
@@ -226,6 +180,115 @@ struct WorkoutsTabView: View {
             .alert("Error", isPresented: .init(
                 get: { failure != nil }, set: { if !$0 { failure = nil } }
             )) {} message: { Text(failure ?? "") }
+        }
+    }
+
+    private func topControls(
+        activityFilters: [Filter],
+        sourceFilters: [Filter],
+        visibleFilters: [Filter],
+        ambiguousCount: Int,
+        activeFilter: Filter
+    ) -> some View {
+        VStack(spacing: RunLabSpacing.sm) {
+            Picker("View", selection: $calendar) {
+                Text("List").tag(false)
+                Text("Calendar").tag(true)
+            }
+            .pickerStyle(.segmented)
+            .padding(.horizontal, RunLabSpacing.lg)
+
+            if !visibleFilters.isEmpty {
+                filters(
+                    activityFilters: activityFilters,
+                    sourceFilters: sourceFilters,
+                    ambiguousCount: ambiguousCount,
+                    activeFilter: activeFilter
+                )
+            }
+        }
+        .padding(.top, RunLabSpacing.xs)
+        .padding(.bottom, RunLabSpacing.sm)
+    }
+
+    private func listContent(
+        sessions: [MatchedRunSession],
+        visible: [MatchedRunSession],
+        monthGroups: [(month: Date, sessions: [MatchedRunSession])],
+        activeFilter: Filter
+    ) -> some View {
+        List {
+            if sessions.isEmpty {
+                RunLabEmptyStateView(
+                    title: "No Workouts",
+                    systemImage: "figure.mixed.cardio",
+                    description: "Record a workout on Apple Watch, connect a treadmill, or log a run or walk manually.",
+                    onConnectTreadmill: onOpenCapture,
+                    onLogManualRun: { adding = true }
+                )
+                .listRowBackground(Color.clear)
+                .listRowSeparator(.hidden)
+            } else if visible.isEmpty {
+                Section {
+                    ContentUnavailableView {
+                        Label("No Matching Workouts", systemImage: "line.3.horizontal.decrease.circle")
+                    } actions: {
+                        if activeFilter != .all {
+                            Button("Show All Workouts") {
+                                filter = .all
+                            }
+                            .buttonStyle(RunLabSecondaryButtonStyle())
+                        }
+                    }
+                    .listRowBackground(Color.clear)
+                    .listRowSeparator(.hidden)
+                }
+            } else {
+                ForEach(monthGroups, id: \.month) { group in
+                    Section {
+                        ForEach(group.sessions) { session in
+                            row(session)
+                        }
+                    } header: {
+                        monthHeader(month: group.month, sessions: group.sessions)
+                    }
+                }
+            }
+        }
+        .listStyle(.insetGrouped)
+        .listSectionSpacing(.compact)
+        .contentMargins(.top, RunLabSpacing.xs, for: .scrollContent)
+        .scrollContentBackground(.hidden)
+        .refreshable {
+            await appStore.syncHealthKit(forceFullRefresh: false)
+        }
+    }
+
+    private func calendarContent(
+        sessions: [MatchedRunSession],
+        highlightFilter: ((MatchedRunSession) -> Bool)?,
+        filterLabel: String?
+    ) -> some View {
+        ScrollView {
+            RunCalendarView(
+                sessions: sessions,
+                units: appStore.preferences.units,
+                highlightFilter: highlightFilter,
+                filterLabel: filterLabel
+            ) { session, isMatching in
+                calendarRow(
+                    session,
+                    isMatching: isMatching,
+                    nonMatchingFilterLabel: filterLabel
+                )
+            }
+            .padding(.horizontal, RunLabSpacing.lg)
+            .padding(.top, RunLabSpacing.xs)
+            .padding(.bottom, RunLabSpacing.xxl)
+        }
+        .scrollContentBackground(.hidden)
+        .refreshable {
+            await appStore.syncHealthKit(forceFullRefresh: false)
         }
     }
 
@@ -305,9 +368,11 @@ struct WorkoutsTabView: View {
                     filterChip(option, activeFilter: activeFilter, ambiguousCount: ambiguousCount)
                 }
             }
+            .padding(.horizontal, RunLabSpacing.lg)
             .padding(.vertical, 2)
         }
         .scrollIndicators(.hidden)
+        .scrollClipDisabled()
     }
 
     private func filterChip(_ option: Filter, activeFilter: Filter, ambiguousCount: Int) -> some View {
@@ -356,92 +421,15 @@ struct WorkoutsTabView: View {
     }
 
     private func row(_ session: MatchedRunSession) -> some View {
-        let analysis = appStore.analysisBySessionID[session.id]
-        let isPending = pending.contains(session.id)
         let canMatch = !session.isMatched && appStore.hasMatchCandidates(for: session.id)
-        let showsDistanceAsHero = showsDistancePrimary(for: session)
-        let heroText = heroValueText(for: session, showsDistance: showsDistanceAsHero)
-        let showsActivitySubtitle = session.hasDistinctDisplayTitle
+        let isPending = pending.contains(session.id)
 
-        return VStack(alignment: .leading, spacing: RunLabSpacing.sm) {
-            NavigationLink(value: session.id) {
-                HStack(alignment: .top, spacing: RunLabSpacing.md) {
-                    if !typeSize.isAccessibilitySize {
-                        activityBadge(for: session)
-                            .padding(.top, 2)
-                    }
-
-                    VStack(alignment: .leading, spacing: 5) {
-                        if typeSize.isAccessibilitySize {
-                            VStack(alignment: .leading, spacing: 2) {
-                                HStack(alignment: .firstTextBaseline, spacing: RunLabSpacing.xs) {
-                                    Image(systemName: session.activitySymbol)
-                                        .font(.subheadline.weight(.semibold))
-                                        .foregroundStyle(.secondary)
-                                        .accessibilityHidden(true)
-                                    Text(session.displayTitle)
-                                        .font(.subheadline.weight(.semibold))
-                                        .foregroundStyle(.primary)
-                                        .fixedSize(horizontal: false, vertical: true)
-                                }
-                                HStack(spacing: 4) {
-                                    sourceCue(session)
-                                    Text(session.startDate, format: .dateTime.month(.abbreviated).day())
-                                        .font(.caption.weight(.medium))
-                                        .fontDesign(.rounded)
-                                        .foregroundStyle(.secondary)
-                                }
-                            }
-                        } else {
-                            HStack(alignment: .firstTextBaseline, spacing: RunLabSpacing.xs) {
-                                Text(session.displayTitle)
-                                    .font(.subheadline.weight(.semibold))
-                                    .foregroundStyle(.primary)
-                                    .lineLimit(2)
-                                    .fixedSize(horizontal: false, vertical: true)
-                                Spacer(minLength: RunLabSpacing.xs)
-                                HStack(spacing: 4) {
-                                    sourceCue(session)
-                                    Text(session.startDate, format: .dateTime.month(.abbreviated).day())
-                                        .font(.caption.weight(.medium))
-                                        .fontDesign(.rounded)
-                                        .foregroundStyle(.secondary)
-                                        .lineLimit(1)
-                                }
-                                .layoutPriority(1)
-                            }
-                        }
-
-                        if showsActivitySubtitle {
-                            Text(session.activityTitle)
-                                .font(.caption.weight(.medium))
-                                .foregroundStyle(.secondary)
-                                .lineLimit(1)
-                        }
-
-                        Text(heroText)
-                            .font(.title2.weight(.bold))
-                            .fontDesign(.rounded)
-                            .monospacedDigit()
-                            .foregroundStyle(.primary)
-
-                        metricsStrip(
-                            session: session,
-                            analysis: analysis,
-                            distanceIsHero: showsDistanceAsHero
-                        )
-                    }
-                }
-                .padding(.vertical, 4)
-            }
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(rowAccessibilityLabel(session: session, analysis: analysis, distanceIsHero: showsDistanceAsHero))
-            .accessibilityHint("Opens \(WorkoutDisplaySummary.singularNoun(for: session.activity)) details.")
-
-            if session.healthKitWorkout?.indoorClassification == .ambiguousNeedsReview {
-                reviewPrompt(for: session)
-            }
-        }
+        return rowContent(
+            session,
+            isInList: true,
+            isMatching: true,
+            nonMatchingFilterLabel: nil
+        )
         .opacity(isPending ? 0.6 : 1.0)
         .disabled(isPending)
         .listRowBackground(RunLabTheme.surfacePrimary)
@@ -452,6 +440,155 @@ struct WorkoutsTabView: View {
                     matchTarget = MatchTarget(id: session.id)
                 }
                 .tint(RunLabTheme.speed)
+            }
+        }
+    }
+
+    private func calendarRow(_ session: MatchedRunSession, isMatching: Bool, nonMatchingFilterLabel: String?) -> some View {
+        let canMatch = !session.isMatched && appStore.hasMatchCandidates(for: session.id)
+        let isPending = pending.contains(session.id)
+
+        return rowContent(
+            session,
+            isInList: false,
+            isMatching: isMatching,
+            nonMatchingFilterLabel: nonMatchingFilterLabel
+        )
+        .padding(.horizontal, RunLabSpacing.lg)
+        .padding(.vertical, RunLabSpacing.md)
+        .contentShape(Rectangle())
+        .opacity(isPending ? 0.6 : (isMatching ? 1.0 : 0.55))
+        .disabled(isPending)
+        .contextMenu {
+            if canMatch {
+                Button("Match", systemImage: "link") {
+                    matchTarget = MatchTarget(id: session.id)
+                }
+            }
+            Button("Delete", systemImage: "trash", role: .destructive) {
+                deletion = session
+            }
+        }
+    }
+
+    private func rowContent(
+        _ session: MatchedRunSession,
+        isInList: Bool,
+        isMatching: Bool,
+        nonMatchingFilterLabel: String?
+    ) -> some View {
+        let analysis = appStore.analysisBySessionID[session.id]
+        let showsDistanceAsHero = showsDistancePrimary(for: session)
+        let heroText = heroValueText(for: session, showsDistance: showsDistanceAsHero)
+        let showsActivitySubtitle = session.hasDistinctDisplayTitle
+
+        let linkContent = HStack(alignment: .center, spacing: RunLabSpacing.sm) {
+            HStack(alignment: .top, spacing: RunLabSpacing.md) {
+                if !typeSize.isAccessibilitySize {
+                    activityBadge(for: session)
+                        .padding(.top, 2)
+                }
+
+                VStack(alignment: .leading, spacing: 5) {
+                    if typeSize.isAccessibilitySize {
+                        VStack(alignment: .leading, spacing: 2) {
+                            HStack(alignment: .firstTextBaseline, spacing: RunLabSpacing.xs) {
+                                Image(systemName: session.activitySymbol)
+                                    .font(.subheadline.weight(.semibold))
+                                    .foregroundStyle(.secondary)
+                                    .accessibilityHidden(true)
+                                Text(session.displayTitle)
+                                    .font(.subheadline.weight(.semibold))
+                                    .foregroundStyle(.primary)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                            HStack(spacing: 4) {
+                                sourceCue(session)
+                                Text(session.startDate, format: .dateTime.month(.abbreviated).day())
+                                    .font(.caption.weight(.medium))
+                                    .fontDesign(.rounded)
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                    } else {
+                        HStack(alignment: .firstTextBaseline, spacing: RunLabSpacing.xs) {
+                            Text(session.displayTitle)
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundStyle(.primary)
+                                .lineLimit(2)
+                                .fixedSize(horizontal: false, vertical: true)
+                            Spacer(minLength: RunLabSpacing.xs)
+                            HStack(spacing: 4) {
+                                sourceCue(session)
+                                Text(session.startDate, format: .dateTime.month(.abbreviated).day())
+                                    .font(.caption.weight(.medium))
+                                    .fontDesign(.rounded)
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(1)
+                            }
+                            .layoutPriority(1)
+                        }
+                    }
+
+                    if showsActivitySubtitle {
+                        Text(session.activityTitle)
+                            .font(.caption.weight(.medium))
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
+
+                    Text(heroText)
+                        .font(.title2.weight(.bold))
+                        .fontDesign(.rounded)
+                        .monospacedDigit()
+                        .foregroundStyle(.primary)
+
+                    metricsStrip(
+                        session: session,
+                        analysis: analysis,
+                        distanceIsHero: showsDistanceAsHero
+                    )
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+
+            if !isInList {
+                Image(systemName: "chevron.right")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.tertiary)
+                    .accessibilityHidden(true)
+            }
+        }
+        .padding(.vertical, isInList ? 4 : 0)
+
+        let accessibilityLabelText = rowAccessibilityLabel(
+            session: session,
+            analysis: analysis,
+            distanceIsHero: showsDistanceAsHero,
+            nonMatchingFilterLabel: isMatching ? nil : nonMatchingFilterLabel
+        )
+
+        return VStack(alignment: .leading, spacing: RunLabSpacing.sm) {
+            if isInList {
+                NavigationLink(value: session.id) {
+                    linkContent
+                }
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(accessibilityLabelText)
+                .accessibilityHint("Opens \(WorkoutDisplaySummary.singularNoun(for: session.activity)) details.")
+            } else {
+                NavigationLink(value: session.id) {
+                    linkContent
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(accessibilityLabelText)
+                .accessibilityHint("Opens \(WorkoutDisplaySummary.singularNoun(for: session.activity)) details.")
+            }
+
+            if session.healthKitWorkout?.indoorClassification == .ambiguousNeedsReview {
+                reviewPrompt(for: session)
             }
         }
     }
@@ -700,7 +837,8 @@ struct WorkoutsTabView: View {
     private func rowAccessibilityLabel(
         session: MatchedRunSession,
         analysis: WorkoutAnalysisSnapshot?,
-        distanceIsHero: Bool
+        distanceIsHero: Bool,
+        nonMatchingFilterLabel: String? = nil
     ) -> String {
         var parts: [String] = [session.displayTitle]
         if session.hasDistinctDisplayTitle {
@@ -720,6 +858,9 @@ struct WorkoutsTabView: View {
         }
         if session.healthKitWorkout?.indoorClassification == .ambiguousNeedsReview {
             parts.append("Needs review")
+        }
+        if let nonMatchingFilterLabel {
+            parts.append("Does not match \(nonMatchingFilterLabel)")
         }
         return parts.joined(separator: ", ")
     }

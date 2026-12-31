@@ -135,7 +135,7 @@ struct RootTabView: View {
                 deepLink: $labDeepLink,
                 onOpenSettings: { showingSettings = true }
             )
-            .tabItem { Label("Lab", systemImage: "waveform.path.ecg") }
+            .tabItem { Label("Progress", systemImage: "chart.line.uptrend.xyaxis") }
             .tag(RootTab.lab)
         }
         .sheet(isPresented: $showingSettings, onDismiss: {

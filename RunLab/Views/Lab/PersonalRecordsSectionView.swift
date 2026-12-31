@@ -96,7 +96,7 @@ struct PersonalRecordsSectionView: View {
                 }
             }
             .runLabSurface()
-            Text("Timed PRs use continuous treadmill or Watch intervals. Workout totals alone count toward longest run.")
+            Text("Timed PRs use your fastest continuous split or qualifying run for each distance.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
         }
