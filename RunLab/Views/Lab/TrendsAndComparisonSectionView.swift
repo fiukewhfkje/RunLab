@@ -317,6 +317,7 @@ private struct VolumeTrendCardContent: View {
             }
         }
         .pickerStyle(.segmented)
+        .controlSize(.large)
         .onChange(of: scale) { selectedBarID = nil }
         .onChange(of: climb) { selectedBarID = nil }
 
@@ -981,28 +982,13 @@ private struct VO2HistoryChart: View {
 
         let baseChart = Chart {
             ForEach(points) { point in
-                AreaMark(
-                    x: .value("Date", point.date),
-                    yStart: .value("Base", bounds.lowerBound),
-                    yEnd: .value("VO2", point.value)
-                )
-                .interpolationMethod(.linear)
-                .foregroundStyle(
-                    LinearGradient(
-                        colors: [RunLabTheme.vo2.opacity(0.11), RunLabTheme.vo2.opacity(0)],
-                        startPoint: .top,
-                        endPoint: .bottom
-                    )
-                )
-                .accessibilityHidden(true)
-
                 LineMark(
                     x: .value("Date", point.date),
                     y: .value("VO2", point.value)
                 )
                 .interpolationMethod(.linear)
-                .foregroundStyle(Color.primary.opacity(0.60))
-                .lineStyle(StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
+                .foregroundStyle(Color.primary.opacity(0.28))
+                .lineStyle(StrokeStyle(lineWidth: 1.5, lineCap: .round, lineJoin: .round))
             }
 
             ForEach(points) { point in
@@ -1013,7 +999,7 @@ private struct VO2HistoryChart: View {
                         y: .value("VO2", point.value)
                     )
                     .foregroundStyle(RunLabTheme.surfacePrimary)
-                    .symbolSize(58)
+                    .symbolSize(64)
                     .accessibilityHidden(true)
                 }
                 PointMark(
@@ -1021,7 +1007,7 @@ private struct VO2HistoryChart: View {
                     y: .value("VO2", point.value)
                 )
                 .foregroundStyle(point.color)
-                .symbolSize(isSelected ? 64 : 34)
+                .symbolSize(isSelected ? 64 : 38)
                 .accessibilityLabel("\(point.source), \(point.date.formatted(date: .abbreviated, time: .omitted)), \(String(format: "%.1f", point.value))")
             }
 

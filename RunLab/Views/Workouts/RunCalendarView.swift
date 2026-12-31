@@ -76,10 +76,21 @@ enum WorkoutDisplaySummary {
 
 private enum RunCalendarLayout {
     static let rowHeight: CGFloat = 46
-    static let rowSpacing: CGFloat = 4
+    static let rowSpacing: CGFloat = 3
     static let maxWeekRows: Int = 6
-    static let gridHeight: CGFloat = CGFloat(maxWeekRows) * rowHeight + CGFloat(maxWeekRows - 1) * rowSpacing + 4
+    static let gridHeight: CGFloat = CGFloat(maxWeekRows) * rowHeight + CGFloat(maxWeekRows - 1) * rowSpacing + 2
     static let maxMonthSpan: Int = 240
+}
+
+private struct CalendarDayButtonStyle: ButtonStyle {
+    let reduceMotion: Bool
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(configuration.isPressed ? 0.90 : 1.0)
+            .opacity(configuration.isPressed ? 0.72 : 1.0)
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: configuration.isPressed)
+    }
 }
 
 struct RunCalendarView<Row: View>: View {
@@ -202,30 +213,20 @@ struct RunCalendarView<Row: View>: View {
             .runLabSurface()
 
             if !monthListSessions.isEmpty {
-                VStack(alignment: .leading, spacing: RunLabSpacing.sm) {
-                    monthListHeader(
-                        activeMonth: activeMonth,
-                        monthSessions: activeMonthSessions,
-                        matchingSessions: activeMatchingSessions
-                    )
-                    .padding(.horizontal, RunLabSpacing.xs)
-                    .accessibilityAddTraits(.isHeader)
-
-                    VStack(spacing: 0) {
-                        ForEach(Array(monthListSessions.enumerated()), id: \.element.id) { index, session in
-                            if index > 0 {
-                                Rectangle()
-                                    .fill(RunLabTheme.hairlineBorder)
-                                    .frame(height: 1)
-                                    .padding(.leading, typeSize.isAccessibilitySize ? RunLabSpacing.lg : RunLabSpacing.lg + 34 + RunLabSpacing.md)
-                                    .accessibilityHidden(true)
-                            }
-                            let isMatching = highlightFilter?(session) ?? true
-                            row(session, isMatching)
+                VStack(spacing: 0) {
+                    ForEach(Array(monthListSessions.enumerated()), id: \.element.id) { index, session in
+                        if index > 0 {
+                            Rectangle()
+                                .fill(RunLabTheme.hairlineBorder)
+                                .frame(height: 1)
+                                .padding(.leading, typeSize.isAccessibilitySize ? RunLabSpacing.lg : RunLabSpacing.lg + 34 + RunLabSpacing.md)
+                                .accessibilityHidden(true)
                         }
+                        let isMatching = highlightFilter?(session) ?? true
+                        row(session, isMatching)
                     }
-                    .runLabSurface()
                 }
+                .runLabSurface()
             }
         }
         .sheet(item: $dayPicker, onDismiss: {
@@ -298,6 +299,7 @@ struct RunCalendarView<Row: View>: View {
                                 .frame(width: 32, height: 32)
                                 .background {
                                     dayCircleBackground(
+                                        hasSessions: hasSessions,
                                         isFiltering: isFiltering,
                                         hasMatching: hasMatching,
                                         isToday: isToday
@@ -311,8 +313,8 @@ struct RunCalendarView<Row: View>: View {
                                         Image(systemName: session.activitySymbol)
                                             .resizable()
                                             .scaledToFit()
-                                            .frame(width: 11, height: 11)
-                                            .foregroundStyle(sessionMatches ? RunLabTheme.tint : Color.secondary.opacity(0.45))
+                                            .frame(width: 12, height: 12)
+                                            .foregroundStyle(sessionMatches ? RunLabTheme.tint : Color.secondary.opacity(0.42))
                                     }
                                     if daySessions.count > 2 {
                                         let extraMatches = highlightFilter.map { filter in daySessions.dropFirst(2).contains(where: filter) } ?? true
@@ -320,11 +322,11 @@ struct RunCalendarView<Row: View>: View {
                                             .resizable()
                                             .scaledToFit()
                                             .frame(width: 7, height: 7)
-                                            .foregroundStyle(extraMatches ? RunLabTheme.tint : Color.secondary.opacity(0.45))
+                                            .foregroundStyle(extraMatches ? RunLabTheme.tint : Color.secondary.opacity(0.42))
                                     }
                                 } else {
                                     Color.clear
-                                        .frame(width: 11, height: 11)
+                                        .frame(width: 12, height: 12)
                                 }
                             }
                             .frame(height: 12)
@@ -333,7 +335,7 @@ struct RunCalendarView<Row: View>: View {
                         .frame(maxWidth: .infinity, minHeight: RunCalendarLayout.rowHeight)
                         .contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(CalendarDayButtonStyle(reduceMotion: reduceMotion))
                     .disabled(!hasSessions)
                     .accessibilityLabel(dayAccessibilityLabel(date: dayKey, sessions: daySessions, isToday: isToday, hasMatching: hasMatching, isDimmedOnly: isDimmedOnly))
                     .accessibilityHint(dayAccessibilityHint(sessions: daySessions))
@@ -529,13 +531,23 @@ struct RunCalendarView<Row: View>: View {
 
     @ViewBuilder
     private func dayCircleBackground(
+        hasSessions: Bool,
         isFiltering: Bool,
         hasMatching: Bool,
         isToday: Bool
     ) -> some View {
         if isFiltering && hasMatching {
             Circle()
-                .fill(RunLabTheme.tint.opacity(0.18))
+                .fill(RunLabTheme.tint.opacity(0.22))
+                .overlay {
+                    if isToday {
+                        Circle()
+                            .strokeBorder(RunLabTheme.tint, lineWidth: 1.75)
+                    }
+                }
+        } else if !isFiltering && hasSessions {
+            Circle()
+                .fill(RunLabTheme.surfaceInset)
                 .overlay {
                     if isToday {
                         Circle()
@@ -545,36 +557,6 @@ struct RunCalendarView<Row: View>: View {
         } else if isToday {
             Circle()
                 .strokeBorder(RunLabTheme.tint, lineWidth: 1.75)
-        }
-    }
-
-    @ViewBuilder
-    private func monthListHeader(
-        activeMonth: Date,
-        monthSessions: [MatchedRunSession],
-        matchingSessions: [MatchedRunSession]
-    ) -> some View {
-        let monthTitle = activeMonth.formatted(.dateTime.month(.wide).year())
-        let summary = monthSummaryText(monthSessions: monthSessions, matchingSessions: matchingSessions)
-
-        if typeSize.isAccessibilitySize {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(monthTitle)
-                    .font(.caption.weight(.semibold))
-                    .fontDesign(.rounded)
-                    .foregroundStyle(.secondary)
-                Text(summary)
-                    .font(.caption.weight(.medium))
-                    .fontDesign(.rounded)
-                    .monospacedDigit()
-                    .foregroundStyle(.secondary)
-            }
-        } else {
-            Text("\(monthTitle) · \(summary)")
-                .font(.caption.weight(.semibold))
-                .fontDesign(.rounded)
-                .monospacedDigit()
-                .foregroundStyle(.secondary)
         }
     }
 
@@ -596,7 +578,7 @@ struct RunCalendarView<Row: View>: View {
                     }
                     .buttonStyle(.bordered)
                     .buttonBorderShape(.capsule)
-                    .controlSize(.small)
+                    .controlSize(.regular)
                     .frame(minHeight: 44)
                 }
 
@@ -606,7 +588,7 @@ struct RunCalendarView<Row: View>: View {
                     }
                     .buttonStyle(.bordered)
                     .buttonBorderShape(.capsule)
-                    .controlSize(.small)
+                    .controlSize(.regular)
                     .frame(minHeight: 44)
                 }
             }
@@ -697,7 +679,12 @@ struct RunCalendarView<Row: View>: View {
         } label: {
             Image(systemName: amount < 0 ? "chevron.left" : "chevron.right")
                 .font(.subheadline.weight(.semibold))
-                .foregroundStyle(isDisabled ? Color.secondary.opacity(0.3) : Color.secondary)
+                .foregroundStyle(isDisabled ? Color.secondary.opacity(0.30) : Color.primary)
+                .frame(width: 36, height: 36)
+                .background(
+                    RunLabTheme.surfaceInset.opacity(isDisabled ? 0.45 : 1.0),
+                    in: Circle()
+                )
                 .frame(width: 44, height: 44)
                 .contentShape(Rectangle())
         }

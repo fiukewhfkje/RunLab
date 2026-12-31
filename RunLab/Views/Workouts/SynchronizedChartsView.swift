@@ -420,7 +420,7 @@ enum WorkoutTelemetryFormatting {
             var bucketDuration = 0.0
 
             func flush() {
-                guard bucketDuration >= 4.0, bucketSteps > 0 else { return }
+                guard bucketDuration >= 8.0, bucketSteps > 0 else { return }
                 let spm = bucketSteps / bucketDuration * 60.0
                 if spm.isFinite, spm >= 20, spm <= 260 {
                     bucketed.append(((bucketStart + bucketEnd) / 2.0, spm))
@@ -559,121 +559,54 @@ private struct TelemetryTrack {
 
     let samples: [Sample]
     let range: ClosedRange<Double>?
+    let binWidth: Double
+
+    private static let targetBins = 64
 
     init(
         _ trace: [SynchronizedTracePoint],
+        totalDuration: Double? = nil,
         smooth: Bool = false,
         minimumGapSeconds: Double = 10,
         value: (SynchronizedTracePoint) -> Double?
     ) {
-        var edges = Set<Int>()
-        var segments = Array(repeating: 0, count: trace.count)
-        var rawValues = Array<Double?>(repeating: nil, count: trace.count)
-        var segmentIndices: [[Int]] = []
-        var currentIndices: [Int] = []
-        var segment = 0
-        var previous: Int?
-        var low = Double.infinity
-        var high = -Double.infinity
-
+        var rawSegments: [[(second: Double, value: Double)]] = []
+        var current: [(second: Double, value: Double)] = []
+        var previousSecond: Double?
         var crossedPause = false
-        for (index, point) in trace.enumerated() {
+
+        for point in trace {
             if point.qualityFlag == .paused { crossedPause = true }
             guard !point.isGap, let y = value(point), y.isFinite else {
                 continue
             }
-            if let prev = previous {
-                let dt = point.elapsedSeconds - trace[prev].elapsedSeconds
+            if let prev = previousSecond {
+                let dt = point.elapsedSeconds - prev
                 if crossedPause || dt >= minimumGapSeconds {
-                    edges.insert(prev)
-                    if !currentIndices.isEmpty {
-                        segmentIndices.append(currentIndices)
-                        currentIndices = []
+                    if !current.isEmpty {
+                        rawSegments.append(current)
+                        current = []
                     }
-                    segment += 1
-                    edges.insert(index)
                 }
-            } else {
-                segment += 1
-                edges.insert(index)
             }
-            segments[index] = segment
-            rawValues[index] = y
-            currentIndices.append(index)
+            current.append((point.elapsedSeconds, y))
             crossedPause = false
-            previous = index
-            if y < low { low = y }
-            if y > high { high = y }
+            previousSecond = point.elapsedSeconds
         }
-        if let previous { edges.insert(previous) }
-        if !currentIndices.isEmpty {
-            segmentIndices.append(currentIndices)
-        }
-        range = low <= high ? low...high : nil
-
-        // Light 3-point moving-average smoothing strictly inside contiguous non-gap segments
-        var displayValues = rawValues
-        var segmentCounts: [Int: Int] = [:]
-        var minimum: Int?
-        var maximum: Int?
-        var displayLow = Double.infinity
-        var displayHigh = -Double.infinity
-
-        for indices in segmentIndices {
-            let count = indices.count
-            if let first = indices.first {
-                segmentCounts[segments[first]] = count
-            }
-            if smooth && count >= 3 {
-                for pos in 1..<(count - 1) {
-                    let prevIdx = indices[pos - 1]
-                    let currIdx = indices[pos]
-                    let nextIdx = indices[pos + 1]
-                    if let p = rawValues[prevIdx], let c = rawValues[currIdx], let n = rawValues[nextIdx] {
-                        displayValues[currIdx] = (p + c + n) / 3.0
-                    }
-                }
-            }
-            for idx in indices {
-                if let y = displayValues[idx] {
-                    if y < displayLow {
-                        displayLow = y
-                        minimum = idx
-                    }
-                    if y > displayHigh {
-                        displayHigh = y
-                        maximum = idx
-                    }
-                }
-            }
+        if !current.isEmpty {
+            rawSegments.append(current)
         }
 
-        let limit = 360
-        if edges.count < limit, let minimum { edges.insert(minimum) }
-        if edges.count < limit, let maximum { edges.insert(maximum) }
-        let extra = max(0, limit - edges.count)
-        let pool = trace.indices.filter { segments[$0] != 0 && !edges.contains($0) }
-        func evenlySpaced(_ indices: [Int], count: Int) -> [Int] {
-            if indices.count <= count { return indices }
-            return (0..<count).map { indices[$0 * (indices.count - 1) / max(1, count - 1)] }
-        }
-        let chosen = evenlySpaced(edges.sorted(), count: limit) + evenlySpaced(pool, count: extra)
-        samples = chosen.sorted().compactMap { index in
-            let point = trace[index]
-            guard let y = displayValues[index] else { return nil }
-            let seg = segments[index]
-            return Sample(
-                id: index,
-                second: point.elapsedSeconds,
-                value: y,
-                segment: seg,
-                segmentCount: segmentCounts[seg] ?? 1
-            )
-        }
+        let resolvedEnd = max(1.0, totalDuration ?? trace.last?.elapsedSeconds ?? previousSecond ?? 1.0)
+        let built = Self.buildBinnedTrack(rawSegments: rawSegments, totalDuration: resolvedEnd, smooth: smooth)
+        samples = built.samples
+        range = built.range
+        binWidth = built.binWidth
     }
 
     init(
         timedValues: [(second: Double, value: Double)],
+        totalDuration: Double? = nil,
         pauseBands: [ClosedRange<Double>] = [],
         smooth: Bool = false,
         minimumGapSeconds: Double = 20
@@ -682,92 +615,101 @@ private struct TelemetryTrack {
         guard !valid.isEmpty else {
             samples = []
             range = nil
+            binWidth = 1.0
             return
         }
 
-        var segments = Array(repeating: 0, count: valid.count)
-        let rawValues = valid.map(\.value)
-        var segmentIndices: [[Int]] = []
-        var currentIndices: [Int] = []
-        var edges = Set<Int>()
-        var segment = 0
-        var previous: Int?
+        var rawSegments: [[(second: Double, value: Double)]] = []
+        var current: [(second: Double, value: Double)] = []
+        var previousSecond: Double?
+
+        for item in valid {
+            if let prev = previousSecond {
+                let dt = item.second - prev
+                let crossedPause = pauseBands.contains { $0.lowerBound < item.second && $0.upperBound > prev }
+                if crossedPause || dt >= minimumGapSeconds {
+                    if !current.isEmpty {
+                        rawSegments.append(current)
+                        current = []
+                    }
+                }
+            }
+            current.append((item.second, item.value))
+            previousSecond = item.second
+        }
+        if !current.isEmpty {
+            rawSegments.append(current)
+        }
+
+        let resolvedEnd = max(1.0, totalDuration ?? valid.last?.second ?? 1.0)
+        let built = Self.buildBinnedTrack(rawSegments: rawSegments, totalDuration: resolvedEnd, smooth: smooth)
+        samples = built.samples
+        range = built.range
+        binWidth = built.binWidth
+    }
+
+    private static func buildBinnedTrack(
+        rawSegments: [[(second: Double, value: Double)]],
+        totalDuration: Double,
+        smooth: Bool
+    ) -> (samples: [Sample], range: ClosedRange<Double>?, binWidth: Double) {
+        let binWidth = max(1.0, totalDuration / Double(targetBins))
+        guard !rawSegments.isEmpty else {
+            return ([], nil, binWidth)
+        }
+
+        var allSamples: [Sample] = []
         var low = Double.infinity
         var high = -Double.infinity
+        var nextID = 0
 
-        for (index, item) in valid.enumerated() {
-            if let prev = previous {
-                let prevSec = valid[prev].second
-                let dt = item.second - prevSec
-                let crossedPause = pauseBands.contains { $0.lowerBound < item.second && $0.upperBound > prevSec }
-                if crossedPause || dt >= minimumGapSeconds {
-                    edges.insert(prev)
-                    if !currentIndices.isEmpty {
-                        segmentIndices.append(currentIndices)
-                        currentIndices = []
-                    }
-                    segment += 1
-                    edges.insert(index)
+        for (segOffset, segment) in rawSegments.enumerated() {
+            guard !segment.isEmpty else { continue }
+            let segmentNumber = segOffset + 1
+
+            var binned: [(second: Double, value: Double)] = []
+            var currentBin: Int?
+            var bucket: [(second: Double, value: Double)] = []
+
+            func flushBucket() {
+                guard !bucket.isEmpty else { return }
+                let meanSec = bucket.reduce(0.0) { $0 + $1.second } / Double(bucket.count)
+                let chosenVal: Double = smooth
+                    ? (bucket.reduce(0.0) { $0 + $1.value } / Double(bucket.count))
+                    : bucket[bucket.count / 2].value
+                binned.append((meanSec, chosenVal))
+            }
+
+            for point in segment {
+                let bin = Int((max(0, point.second) / binWidth).rounded(.down))
+                if let active = currentBin, bin != active {
+                    flushBucket()
+                    bucket.removeAll(keepingCapacity: true)
                 }
-            } else {
-                segment += 1
-                edges.insert(index)
+                currentBin = bin
+                bucket.append(point)
             }
-            segments[index] = segment
-            currentIndices.append(index)
-            previous = index
-            if item.value < low { low = item.value }
-            if item.value > high { high = item.value }
-        }
-        if let previous { edges.insert(previous) }
-        if !currentIndices.isEmpty { segmentIndices.append(currentIndices) }
-        range = low <= high ? low...high : nil
+            flushBucket()
 
-        var displayValues = rawValues
-        var segmentCounts: [Int: Int] = [:]
-        var minimum: Int?
-        var maximum: Int?
-        var displayLow = Double.infinity
-        var displayHigh = -Double.infinity
-
-        for indices in segmentIndices {
-            let count = indices.count
-            if let first = indices.first { segmentCounts[segments[first]] = count }
-            if smooth && count >= 3 {
-                for pos in 1..<(count - 1) {
-                    let p = rawValues[indices[pos - 1]]
-                    let c = rawValues[indices[pos]]
-                    let n = rawValues[indices[pos + 1]]
-                    displayValues[indices[pos]] = (p + c + n) / 3.0
-                }
-            }
-            for idx in indices {
-                let y = displayValues[idx]
-                if y < displayLow { displayLow = y; minimum = idx }
-                if y > displayHigh { displayHigh = y; maximum = idx }
+            let segCount = binned.count
+            for item in binned {
+                if item.value < low { low = item.value }
+                if item.value > high { high = item.value }
+                allSamples.append(
+                    Sample(
+                        id: nextID,
+                        second: item.second,
+                        value: item.value,
+                        segment: segmentNumber,
+                        segmentCount: segCount
+                    )
+                )
+                nextID += 1
             }
         }
 
-        let limit = 360
-        if edges.count < limit, let minimum { edges.insert(minimum) }
-        if edges.count < limit, let maximum { edges.insert(maximum) }
-        let extra = max(0, limit - edges.count)
-        let pool = valid.indices.filter { segments[$0] != 0 && !edges.contains($0) }
-        func evenlySpaced(_ indices: [Int], count: Int) -> [Int] {
-            if indices.count <= count { return indices }
-            return (0..<count).map { indices[$0 * (indices.count - 1) / max(1, count - 1)] }
-        }
-        let chosen = evenlySpaced(edges.sorted(), count: limit) + evenlySpaced(pool, count: extra)
-        samples = chosen.sorted().map { index in
-            let seg = segments[index]
-            return Sample(
-                id: index,
-                second: valid[index].second,
-                value: displayValues[index],
-                segment: seg,
-                segmentCount: segmentCounts[seg] ?? 1
-            )
-        }
+        let resolvedRange = low <= high ? low...high : nil
+        return (allSamples, resolvedRange, binWidth)
     }
 
     func nearestValue(to targetSecond: Double, maxDistance: Double = 3.0) -> Double? {
@@ -862,7 +804,7 @@ struct SynchronizedChartsView: View {
         }
         pauseBands = computedPauseBands
         totalPausedSeconds = resolvedPauseWindows.reduce(0.0) { $0 + $1.duration }
-        let dotStep = max(4.0, maximum / 72.0)
+        let dotStep = max(4.0, maximum / 64.0)
         var baselineDots: [Double] = []
         for band in computedPauseBands {
             let width = band.upperBound - band.lowerBound
@@ -882,7 +824,7 @@ struct SynchronizedChartsView: View {
         }
         pauseBaselineSeconds = baselineDots
 
-        let traceHeartTrack = TelemetryTrack(trace, smooth: true) { $0.heartRateBPM }
+        let traceHeartTrack = TelemetryTrack(trace, totalDuration: maximum, smooth: true) { $0.heartRateBPM }
         func buildWatchHeartTrack(_ watch: HealthKitWorkoutRecord) -> (track: TelemetryTrack, gapThreshold: Double)? {
             let hrValues = watch.heartRateSamples.compactMap { sample -> (second: Double, value: Double)? in
                 guard sample.bpm.isFinite, sample.bpm > 0 else { return nil }
@@ -910,7 +852,7 @@ struct SynchronizedChartsView: View {
             }
             let medianHRSpacing = hrSpacings.isEmpty ? 15.0 : hrSpacings[hrSpacings.count / 2]
             let gap = min(90.0, max(40.0, medianHRSpacing * 3.0))
-            let track = TelemetryTrack(timedValues: hrValues, pauseBands: computedPauseBands, smooth: true, minimumGapSeconds: gap)
+            let track = TelemetryTrack(timedValues: hrValues, totalDuration: maximum, pauseBands: computedPauseBands, smooth: true, minimumGapSeconds: gap)
             return (track, gap)
         }
 
@@ -934,38 +876,45 @@ struct SynchronizedChartsView: View {
             heartGapThreshold = 15.0
         }
 
-        let traceSpeedTrack = TelemetryTrack(trace, smooth: true) { point in
+        let traceSpeedTrack = TelemetryTrack(trace, totalDuration: maximum, smooth: true) { point in
             point.speedMetersPerSecond.map { RunLabFormatting.speedValue(metersPerSecond: $0, units: units) }
         }
         if traceSpeedTrack.range != nil {
             speed = traceSpeedTrack
-            speedMPSFallback = TelemetryTrack(trace, smooth: false) { $0.speedMetersPerSecond }
+            speedMPSFallback = TelemetryTrack(trace, totalDuration: maximum, smooth: true) { $0.speedMetersPerSecond }
             speedFromWatchFallback = false
             speedGapThreshold = 10
         } else if let session {
             let watchSpeed = WorkoutTelemetryFormatting.watchSpeedSamples(for: session, origin: origin, end: maximum)
-            speed = TelemetryTrack(
-                timedValues: watchSpeed.points.map { ($0.second, RunLabFormatting.speedValue(metersPerSecond: $0.speedMPS, units: units)) },
-                pauseBands: computedPauseBands,
-                smooth: true,
-                minimumGapSeconds: watchSpeed.gapThreshold
-            )
-            speedMPSFallback = TelemetryTrack(
-                timedValues: watchSpeed.points.map { ($0.second, $0.speedMPS) },
-                pauseBands: computedPauseBands,
-                smooth: false,
-                minimumGapSeconds: watchSpeed.gapThreshold
-            )
+            if watchSpeed.points.count >= 2 {
+                speed = TelemetryTrack(
+                    timedValues: watchSpeed.points.map { ($0.second, RunLabFormatting.speedValue(metersPerSecond: $0.speedMPS, units: units)) },
+                    totalDuration: maximum,
+                    pauseBands: computedPauseBands,
+                    smooth: true,
+                    minimumGapSeconds: watchSpeed.gapThreshold
+                )
+                speedMPSFallback = TelemetryTrack(
+                    timedValues: watchSpeed.points.map { ($0.second, $0.speedMPS) },
+                    totalDuration: maximum,
+                    pauseBands: computedPauseBands,
+                    smooth: true,
+                    minimumGapSeconds: watchSpeed.gapThreshold
+                )
+            } else {
+                speed = TelemetryTrack(timedValues: [], totalDuration: maximum)
+                speedMPSFallback = TelemetryTrack(timedValues: [], totalDuration: maximum)
+            }
             speedFromWatchFallback = true
             speedGapThreshold = watchSpeed.gapThreshold
         } else {
             speed = traceSpeedTrack
-            speedMPSFallback = TelemetryTrack(timedValues: [])
+            speedMPSFallback = TelemetryTrack(timedValues: [], totalDuration: maximum)
             speedFromWatchFallback = false
             speedGapThreshold = 10
         }
 
-        let gradeTrack = TelemetryTrack(trace, smooth: false) { $0.inclinePercent }
+        let gradeTrack = TelemetryTrack(trace, totalDuration: maximum, smooth: false) { $0.inclinePercent }
         heart = heartTrack
         grade = gradeTrack
 
@@ -976,15 +925,20 @@ struct SynchronizedChartsView: View {
         }()
         if shouldShowCadence, let session {
             let watchCadence = WorkoutTelemetryFormatting.watchCadenceSamples(for: session, origin: origin, end: maximum)
-            cadence = TelemetryTrack(
-                timedValues: watchCadence.points.map { ($0.second, $0.spm) },
-                pauseBands: computedPauseBands,
-                smooth: watchCadence.points.count >= 12,
-                minimumGapSeconds: watchCadence.gapThreshold
-            )
+            if watchCadence.points.count >= 2 {
+                cadence = TelemetryTrack(
+                    timedValues: watchCadence.points.map { ($0.second, $0.spm) },
+                    totalDuration: maximum,
+                    pauseBands: computedPauseBands,
+                    smooth: true,
+                    minimumGapSeconds: watchCadence.gapThreshold
+                )
+            } else {
+                cadence = TelemetryTrack(timedValues: [], totalDuration: maximum)
+            }
             cadenceGapThreshold = watchCadence.gapThreshold
         } else {
-            cadence = TelemetryTrack(timedValues: [])
+            cadence = TelemetryTrack(timedValues: [], totalDuration: maximum)
             cadenceGapThreshold = 30
         }
 
@@ -1178,8 +1132,11 @@ struct SynchronizedChartsView: View {
 
     private func speedMPS(at second: Double, point: SynchronizedTracePoint?) -> Double? {
         if isPaused(at: second, point: point) { return nil }
-        if !speedFromWatchFallback { return point?.speedMetersPerSecond }
-        return speedMPSFallback.nearestValue(to: second, maxDistance: speedGapThreshold)
+        let tol = max(speedGapThreshold, speedMPSFallback.binWidth * 0.85)
+        if !speedFromWatchFallback {
+            return speedMPSFallback.nearestValue(to: second, maxDistance: tol) ?? point?.speedMetersPerSecond
+        }
+        return speedMPSFallback.nearestValue(to: second, maxDistance: tol)
     }
 
     private var visibleTrackCount: Int {
@@ -1224,13 +1181,13 @@ struct SynchronizedChartsView: View {
                     height: 136,
                     yDomain: heartDomain,
                     yAxisTickCount: 3,
-                    interpolation: .catmullRom,
                     work: showIntervalBands,
                     showTimeAxis: bottomTrackID == "heart",
                     inlineScrubReadout: isSingleTrack && isScrubbing,
                     selectedValue: { sec, point in
                         guard !isPaused(at: sec, point: point) else { return nil }
-                        return heart.nearestValue(to: sec, maxDistance: max(15.0, heartGapThreshold * 0.5)) ?? point?.heartRateBPM
+                        let tol = max(15.0, max(heartGapThreshold * 0.5, heart.binWidth * 0.85))
+                        return heart.nearestValue(to: sec, maxDistance: tol) ?? point?.heartRateBPM
                     }
                 )
             }
@@ -1244,18 +1201,20 @@ struct SynchronizedChartsView: View {
                     height: 136,
                     yDomain: speedDomain,
                     yAxisTickCount: 4,
-                    interpolation: .monotone,
                     work: showIntervalBands,
                     showTimeAxis: bottomTrackID == "speed",
                     inlineScrubReadout: isSingleTrack && isScrubbing,
                     selectedValue: { sec, point in
                         guard !isPaused(at: sec, point: point) else { return nil }
+                        let tol = max(speedGapThreshold, speed.binWidth * 0.85)
                         if speedFromWatchFallback {
-                            return speed.nearestValue(to: sec, maxDistance: speedGapThreshold)
+                            return speed.nearestValue(to: sec, maxDistance: tol)
+                        }
+                        if let dotVal = speed.nearestValue(to: sec, maxDistance: tol) {
+                            return dotVal
                         }
                         guard let point, let mps = point.speedMetersPerSecond else { return nil }
-                        let raw = RunLabFormatting.speedValue(metersPerSecond: mps, units: units)
-                        return speed.nearestValue(to: sec) ?? raw
+                        return RunLabFormatting.speedValue(metersPerSecond: mps, units: units)
                     }
                 )
             }
@@ -1269,13 +1228,13 @@ struct SynchronizedChartsView: View {
                     height: 92,
                     yDomain: cadenceDomain,
                     yAxisTickCount: 3,
-                    interpolation: .monotone,
                     work: false,
                     showTimeAxis: bottomTrackID == "cadence",
                     inlineScrubReadout: isSingleTrack && isScrubbing,
                     selectedValue: { sec, point in
                         guard !isPaused(at: sec, point: point) else { return nil }
-                        return cadence.nearestValue(to: sec, maxDistance: cadenceGapThreshold)
+                        let tol = max(cadenceGapThreshold, cadence.binWidth * 0.85)
+                        return cadence.nearestValue(to: sec, maxDistance: tol)
                     }
                 )
             }
@@ -1289,12 +1248,12 @@ struct SynchronizedChartsView: View {
                     height: 88,
                     yDomain: gradeDomain,
                     yAxisTickCount: 3,
-                    interpolation: .stepEnd,
                     showTimeAxis: bottomTrackID == "grade",
                     inlineScrubReadout: isSingleTrack && isScrubbing,
                     selectedValue: { sec, point in
-                        guard !isPaused(at: sec, point: point), let point else { return nil }
-                        return point.inclinePercent
+                        guard !isPaused(at: sec, point: point) else { return nil }
+                        let tol = max(10.0, grade.binWidth * 0.85)
+                        return grade.nearestValue(to: sec, maxDistance: tol) ?? point?.inclinePercent
                     }
                 )
             }
@@ -1345,15 +1304,22 @@ struct SynchronizedChartsView: View {
         let hrValue: Double? = {
             guard isScrubbing else { return averageHR }
             guard !paused else { return nil }
-            return heart.nearestValue(to: activeSecond, maxDistance: max(15.0, heartGapThreshold * 0.5)) ?? point?.heartRateBPM
+            let tol = max(15.0, max(heartGapThreshold * 0.5, heart.binWidth * 0.85))
+            return heart.nearestValue(to: activeSecond, maxDistance: tol) ?? point?.heartRateBPM
         }()
         let speedValueMPS = isScrubbing ? speedMPS(at: activeSecond, point: point) : averageSpeedMPS
         let cadenceValue: Double? = {
             guard isScrubbing else { return averageCadenceSPM }
             guard !paused else { return nil }
-            return cadence.nearestValue(to: activeSecond, maxDistance: cadenceGapThreshold)
+            let tol = max(cadenceGapThreshold, cadence.binWidth * 0.85)
+            return cadence.nearestValue(to: activeSecond, maxDistance: tol)
         }()
-        let inclineValue = isScrubbing ? (paused ? nil : point?.inclinePercent) : averageIncline
+        let inclineValue: Double? = {
+            guard isScrubbing else { return averageIncline }
+            guard !paused else { return nil }
+            let tol = max(10.0, grade.binWidth * 0.85)
+            return grade.nearestValue(to: activeSecond, maxDistance: tol) ?? point?.inclinePercent
+        }()
         let scrubbedDistance = isScrubbing
             ? WorkoutTelemetryFormatting.interpolateDistance(at: activeSecond, in: cumulativeDistance)
             : nil
@@ -1518,7 +1484,6 @@ struct SynchronizedChartsView: View {
         height: CGFloat,
         yDomain: ClosedRange<Double>,
         yAxisTickCount: Int = 3,
-        interpolation: InterpolationMethod,
         work: Bool = false,
         showTimeAxis: Bool = false,
         inlineScrubReadout: Bool = false,
@@ -1607,7 +1572,6 @@ struct SynchronizedChartsView: View {
                 height: height,
                 yDomain: yDomain,
                 yAxisTickCount: yAxisTickCount,
-                interpolation: interpolation,
                 work: work,
                 showTimeAxis: showTimeAxis,
                 selectedValue: selectedValue
@@ -1624,7 +1588,6 @@ struct SynchronizedChartsView: View {
         height: CGFloat,
         yDomain: ClosedRange<Double>,
         yAxisTickCount: Int,
-        interpolation: InterpolationMethod,
         work: Bool,
         showTimeAxis: Bool,
         selectedValue: @escaping (Double, SynchronizedTracePoint?) -> Double?
@@ -1643,6 +1606,7 @@ struct SynchronizedChartsView: View {
         let activeSecond = scrubbedSecond ?? selected?.elapsedSeconds ?? 0
         let scrubPoint = isScrubbing ? selected : nil
         let scrubY = isScrubbing ? selectedValue(activeSecond, scrubPoint) : nil
+        let dotSize: CGFloat = data.samples.count <= 28 ? 16 : 12
 
         return Chart {
             if work {
@@ -1664,40 +1628,12 @@ struct SynchronizedChartsView: View {
                 .accessibilityHidden(true)
             }
             ForEach(data.samples) { sample in
-                if sample.isSingleton {
-                    PointMark(
-                        x: .value("Time", sample.second),
-                        y: .value("Value", sample.value)
-                    )
-                    .foregroundStyle(color)
-                    .symbolSize(28)
-                } else {
-                    if sample.segmentCount >= 3 {
-                        AreaMark(
-                            x: .value("Time", sample.second),
-                            yStart: .value("Base", yDomain.lowerBound),
-                            yEnd: .value("Value", sample.value),
-                            series: .value("Segment", sample.segment)
-                        )
-                        .interpolationMethod(interpolation)
-                        .foregroundStyle(
-                            LinearGradient(
-                                colors: [color.opacity(0.18), color.opacity(0.0)],
-                                startPoint: .top,
-                                endPoint: .bottom
-                            )
-                        )
-                    }
-
-                    LineMark(
-                        x: .value("Time", sample.second),
-                        y: .value("Value", sample.value),
-                        series: .value("Segment", sample.segment)
-                    )
-                    .interpolationMethod(interpolation)
-                    .foregroundStyle(color)
-                    .lineStyle(StrokeStyle(lineWidth: 2.25, lineCap: .round, lineJoin: .round))
-                }
+                PointMark(
+                    x: .value("Time", sample.second),
+                    y: .value("Value", sample.value)
+                )
+                .foregroundStyle(color)
+                .symbolSize(dotSize)
             }
             if isScrubbing {
                 RuleMark(x: .value("Time", activeSecond))

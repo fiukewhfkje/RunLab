@@ -40,6 +40,7 @@ struct LabTabView: View {
                             }
                         }
                         .pickerStyle(.segmented)
+                        .controlSize(.large)
                         .accessibilityLabel("Progress section")
 
                         sectionContent

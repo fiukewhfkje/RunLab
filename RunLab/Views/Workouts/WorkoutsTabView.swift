@@ -11,16 +11,12 @@ struct WorkoutsTabView: View {
     private enum Filter: Hashable {
         case all
         case activity(WorkoutActivity)
-        case matched
-        case watch
         case review
 
         var title: String {
             switch self {
             case .all: "All"
             case .activity(let activity): activity.name
-            case .matched: "Matched"
-            case .watch: "Watch"
             case .review: "Review"
             }
         }
@@ -28,7 +24,7 @@ struct WorkoutsTabView: View {
         var symbolName: String? {
             switch self {
             case .activity(let activity): activity.symbol
-            case .all, .matched, .watch, .review: nil
+            case .all, .review: nil
             }
         }
 
@@ -36,15 +32,8 @@ struct WorkoutsTabView: View {
             switch self {
             case .all: true
             case .activity(let activity): session.activity == activity
-            case .matched: session.isMatched
-            case .watch: session.healthKitWorkout != nil && session.treadmillSession == nil
             case .review: session.healthKitWorkout?.indoorClassification == .ambiguousNeedsReview
             }
-        }
-
-        var isActivityFilter: Bool {
-            if case .activity = self { return true }
-            return false
         }
     }
 
@@ -70,20 +59,12 @@ struct WorkoutsTabView: View {
         let distinctActivities = Array(Set(sessions.map(\.activity)))
             .sorted { WorkoutDisplaySummary.activitySortOrder($0) < WorkoutDisplaySummary.activitySortOrder($1) }
         let hasMultipleActivities = distinctActivities.count >= 2
-        let matchedCount = sessions.filter(Filter.matched.includes).count
-        let watchCount = sessions.filter(Filter.watch.includes).count
         let ambiguousCount = sessions.filter(Filter.review.includes).count
 
         let activityFilters: [Filter] = hasMultipleActivities ? distinctActivities.map(Filter.activity) : []
-        let sourceFilters: [Filter] = {
-            var items: [Filter] = []
-            if matchedCount > 0 && matchedCount < sessions.count { items.append(.matched) }
-            if watchCount > 0 && watchCount < sessions.count { items.append(.watch) }
-            if ambiguousCount > 0 && ambiguousCount < sessions.count { items.append(.review) }
-            return items
-        }()
-        let nonAllFilters = activityFilters + sourceFilters
-        let shouldShowFilters = sessions.count >= 2 && (nonAllFilters.count >= 2 || (ambiguousCount > 0 && ambiguousCount < sessions.count))
+        let reviewFilters: [Filter] = (ambiguousCount > 0 && ambiguousCount < sessions.count) ? [.review] : []
+        let nonAllFilters = activityFilters + reviewFilters
+        let shouldShowFilters = sessions.count >= 2 && !nonAllFilters.isEmpty
         let visibleFilters: [Filter] = shouldShowFilters ? ([.all] + nonAllFilters) : []
         let activeFilter: Filter = visibleFilters.contains(filter) ? filter : .all
 
@@ -100,7 +81,7 @@ struct WorkoutsTabView: View {
                 if sessions.count >= 2 {
                     topControls(
                         activityFilters: activityFilters,
-                        sourceFilters: sourceFilters,
+                        reviewFilters: reviewFilters,
                         visibleFilters: visibleFilters,
                         ambiguousCount: ambiguousCount,
                         activeFilter: activeFilter
@@ -185,23 +166,24 @@ struct WorkoutsTabView: View {
 
     private func topControls(
         activityFilters: [Filter],
-        sourceFilters: [Filter],
+        reviewFilters: [Filter],
         visibleFilters: [Filter],
         ambiguousCount: Int,
         activeFilter: Filter
     ) -> some View {
-        VStack(spacing: RunLabSpacing.sm) {
+        VStack(spacing: 14) {
             Picker("View", selection: $calendar) {
                 Text("List").tag(false)
                 Text("Calendar").tag(true)
             }
             .pickerStyle(.segmented)
+            .controlSize(.large)
             .padding(.horizontal, RunLabSpacing.lg)
 
             if !visibleFilters.isEmpty {
                 filters(
                     activityFilters: activityFilters,
-                    sourceFilters: sourceFilters,
+                    reviewFilters: reviewFilters,
                     ambiguousCount: ambiguousCount,
                     activeFilter: activeFilter
                 )
@@ -348,26 +330,26 @@ struct WorkoutsTabView: View {
 
     private func filters(
         activityFilters: [Filter],
-        sourceFilters: [Filter],
+        reviewFilters: [Filter],
         ambiguousCount: Int,
         activeFilter: Filter
     ) -> some View {
         ScrollView(.horizontal) {
-            HStack(spacing: RunLabSpacing.sm) {
+            HStack(spacing: 10) {
                 filterChip(.all, activeFilter: activeFilter, ambiguousCount: ambiguousCount)
 
                 ForEach(activityFilters, id: \.self) { option in
                     filterChip(option, activeFilter: activeFilter, ambiguousCount: ambiguousCount)
                 }
 
-                if !activityFilters.isEmpty && !sourceFilters.isEmpty {
+                if !activityFilters.isEmpty && !reviewFilters.isEmpty {
                     Rectangle()
                         .fill(RunLabTheme.hairlineBorder)
                         .frame(width: 1, height: 22)
                         .accessibilityHidden(true)
                 }
 
-                ForEach(sourceFilters, id: \.self) { option in
+                ForEach(reviewFilters, id: \.self) { option in
                     filterChip(option, activeFilter: activeFilter, ambiguousCount: ambiguousCount)
                 }
             }
@@ -381,7 +363,7 @@ struct WorkoutsTabView: View {
     private func filterChip(_ option: Filter, activeFilter: Filter, ambiguousCount: Int) -> some View {
         let isSelected = activeFilter == option
         return Button { filter = option } label: {
-            HStack(spacing: 5) {
+            HStack(spacing: 6) {
                 if let symbolName = option.symbolName {
                     Image(systemName: symbolName)
                         .font(.caption.weight(.semibold))
@@ -402,9 +384,9 @@ struct WorkoutsTabView: View {
                         )
                 }
             }
-            .font(.subheadline.weight(.medium))
-            .padding(.horizontal, RunLabSpacing.md)
-            .padding(.vertical, 7)
+            .font(.subheadline.weight(.semibold))
+            .padding(.horizontal, 14)
+            .padding(.vertical, 9)
             .foregroundStyle(isSelected ? RunLabTheme.onTint : Color.primary)
             .background(
                 isSelected ? RunLabTheme.tint : RunLabTheme.surfacePrimary,

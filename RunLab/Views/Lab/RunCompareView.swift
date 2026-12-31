@@ -1167,6 +1167,7 @@ private struct ComparisonChart: View {
                         ForEach(metrics, id: \.self) { Text($0.rawValue).tag($0) }
                     }
                     .pickerStyle(.segmented)
+                    .controlSize(.large)
                 }
 
                 OverlayChartCard(
