@@ -53,6 +53,23 @@ struct BLEReliabilityRegressionTests {
         #expect(!vm.waitingForTelemetry && vm.isRecording)
     }
 
+    @MainActor @Test func timerStartsAtFirstReadingAndFreezesAfterEnding() async throws {
+        let ble = ReliabilityMockBLE()
+        let vm = TreadmillCaptureViewModel(liveClient: ble, nowProvider: { baseDate })
+        vm.startRecording()
+        for second in [78, 79, 80] {
+            ble.emit(.sampleReceived(.init(timestamp: baseDate.addingTimeInterval(Double(second)),
+                                           elapsedMonotonicSeconds: Double(second), speedMetersPerSecond: 2)))
+            if second == 79 {
+                try await eventually { vm.recordedSampleCount == 2 }
+                #expect(vm.elapsedSeconds == 1)
+                _ = await vm.stopAndFinalize()
+            }
+        }
+        try await eventually { vm.packetCount == 3 }
+        #expect(vm.elapsedSeconds == 1)
+    }
+
     @Test func idleTimeoutFollowsMovementAndNeverRunsDuringRecording() {
         var policy = FTMSConnectionPolicy()
         let start = ContinuousClock.now

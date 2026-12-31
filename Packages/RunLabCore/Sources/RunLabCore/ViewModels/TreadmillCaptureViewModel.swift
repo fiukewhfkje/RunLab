@@ -373,14 +373,10 @@ public final class TreadmillCaptureViewModel {
                 }
                 distanceProvenance = sample.distanceProvenance
             }
-            if let start = recordingStartedAt {
-                let interval = TimeIntervalWindow(start: start, end: min(pauseStartedAt ?? sample.timestamp, sample.timestamp))
+            if isRecording && !isPaused {
+                let interval = TimeIntervalWindow(start: recordedSamples.first?.timestamp ?? sample.timestamp, end: sample.timestamp)
                 let paused = manualPauseIntervals.reduce(0) { $0 + interval.overlapDuration(with: $1) }
                 elapsedSeconds = max(elapsedSeconds, interval.duration - paused)
-            } else {
-                elapsedSeconds = sample.elapsedMonotonicSeconds
-            }
-            if isRecording && !isPaused {
                 recordedSamples.append(sample)
                 recordedSampleCount = recordedSamples.count
             }

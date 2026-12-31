@@ -486,21 +486,9 @@ struct WorkoutDetailView: View {
     @ViewBuilder
     private func warningsBanner(_ run: MatchedRunSession) -> some View {
         let belt = run.treadmillSession
-        let resetCount = belt?.counterResetTimestamps.count ?? 0
-        let interruptionCount = belt?.interruptionIntervals.count ?? 0
         let warnings = (belt?.parserWarnings ?? []) + (run.matchMetadata?.warnings ?? [])
-        let hasIssues = resetCount > 0 || interruptionCount > 0 || !warnings.isEmpty
-
-        if hasIssues {
+        if !warnings.isEmpty {
             VStack(alignment: .leading, spacing: RunLabSpacing.xs) {
-                if resetCount > 0 || interruptionCount > 0 {
-                    Label(
-                        "Resets: \(resetCount) · Interruptions: \(interruptionCount)",
-                        systemImage: "exclamationmark.triangle"
-                    )
-                    .font(.caption.weight(.medium))
-                    .foregroundStyle(RunLabTheme.warning)
-                }
                 ForEach(warnings.indices, id: \.self) { index in
                     Label(warnings[index], systemImage: "exclamationmark.triangle")
                         .font(.caption)
@@ -868,7 +856,7 @@ struct WorkoutDetailView: View {
 
         VStack(alignment: .leading, spacing: RunLabSpacing.sm) {
             heading("Splits")
-            if let note = result.note, result.hasAnyGaps || result.isIncompleteCoverage {
+            if let note = result.note, result.isIncompleteCoverage && !result.hasAnyGaps {
                 Label(note, systemImage: "exclamationmark.triangle")
                     .font(.caption)
                     .foregroundStyle(RunLabTheme.warning)
@@ -938,7 +926,7 @@ struct WorkoutDetailView: View {
         let accessibilityParts: [String] = [
             splitLabel,
             paceText,
-            "active time \(time(split.durationSeconds))",
+            "active time \(RunLabFormatting.formatWorkoutTime(split.durationSeconds))",
             split.averageHeartRateBPM.map { "average heart rate \(bpm($0)) bpm" },
             split.averageInclinePercent.map { "grade \(RunLabFormatting.formatGrade(percent: $0))" },
             split.hasGap ? "signal gap \(time(split.gapDurationSeconds))" : nil
@@ -959,7 +947,7 @@ struct WorkoutDetailView: View {
                         }
                         Spacer()
                     }
-                    Text("\(paceText) · \(time(split.durationSeconds))")
+                    Text("\(paceText) · \(RunLabFormatting.formatWorkoutTime(split.durationSeconds))")
                         .font(.subheadline.weight(.semibold))
                         .fontDesign(.rounded)
                     HStack(spacing: RunLabSpacing.sm) {
@@ -1035,7 +1023,7 @@ struct WorkoutDetailView: View {
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
 
-                    Text(time(split.durationSeconds))
+                    Text(RunLabFormatting.formatWorkoutTime(split.durationSeconds))
                         .font(.subheadline.weight(.medium))
                         .fontDesign(.rounded)
                         .foregroundStyle(.primary)

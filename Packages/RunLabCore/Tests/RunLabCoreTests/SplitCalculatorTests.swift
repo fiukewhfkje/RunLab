@@ -64,6 +64,25 @@ struct SplitCalculatorTests {
         return MatchedRunSession(healthKitWorkout: watch, treadmillSession: belt)
     }
 
+    @Test func appPausesAreNotSignalGapsInStandaloneWalk() throws {
+        let pauses = [10.25, 25.25].map {
+            TimeIntervalWindow(start: baseDate.addingTimeInterval($0), end: baseDate.addingTimeInterval($0 + 6.1))
+        }
+        var belt = try #require(treadmillRun(duration: 40, interruptions: pauses, step: 1).treadmillSession)
+        belt.manualPauseIntervals = pauses
+        belt.totalDistanceMeters = 84
+        let session = MatchedRunSession(healthKitWorkout: nil, treadmillSession: belt)
+        let result = try #require(SplitCalculator.compute(session: session, units: .imperial))
+        let split = try #require(result.splits.first)
+        #expect(result.hasAnyPauses && !result.hasAnyGaps)
+        #expect(result.note == nil)
+        #expect(split.durationSeconds == session.activeDurationSeconds)
+        #expect(split.distanceMeters == 84)
+        belt.manualPauseIntervals = [pauses[0]]
+        let dropped = MatchedRunSession(healthKitWorkout: nil, treadmillSession: belt)
+        #expect(SplitCalculator.compute(session: dropped, units: .imperial)?.hasAnyGaps == true)
+    }
+
     @Test func exactMetricSplitsNoBogusPartial() throws {
         // 5000 m at 2.5 m/s over 2000s -> exactly 5 full 1km splits, no partial
         let session = treadmillRun(

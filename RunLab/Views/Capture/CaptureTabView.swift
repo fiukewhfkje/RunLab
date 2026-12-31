@@ -438,7 +438,7 @@ struct CaptureTabView: View {
             VStack(spacing: RunLabSpacing.sm) {
                 liveStatusPill
 
-                Text(RunLabFormatting.formatDuration(seconds: captureVM.elapsedSeconds))
+                Text(RunLabFormatting.formatWorkoutTime(captureVM.elapsedSeconds))
                     .font(.system(size: elapsedHeroSize, weight: .bold, design: .rounded))
                     .monospacedDigit()
                     .contentTransition(.numericText())
@@ -450,7 +450,7 @@ struct CaptureTabView: View {
             .padding(.vertical, RunLabSpacing.sm)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("Elapsed Time, \(liveStatusLabel)")
-            .accessibilityValue(RunLabFormatting.formatDuration(seconds: captureVM.elapsedSeconds))
+            .accessibilityValue(RunLabFormatting.formatWorkoutTime(captureVM.elapsedSeconds))
 
             if typeSize >= .xxLarge {
                 VStack(spacing: RunLabSpacing.md) {

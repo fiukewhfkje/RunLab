@@ -193,20 +193,11 @@ public enum SplitCalculator: Sendable {
 
         let data = RunData(session)
         let origin = session.healthKitWorkout?.startDate ?? session.startDate
-        let limit = max(origin, session.healthKitWorkout?.endDate ?? session.endDate)
-        let pauseWindows = SourceDeduplicator.mergedWindows(
-            (session.healthKitWorkout?.pauseIntervals ?? []).compactMap { window in
-                let s = max(origin, window.start)
-                let e = min(limit, window.end)
-                return e > s ? TimeIntervalWindow(start: s, end: e) : nil
-            }
-        )
-
         guard let source = selectSource(session: session, data: data) else {
             return nil
         }
 
-        let totalRecorded = source.spans.reduce(0.0) { $0 + $1.meters }
+        var totalRecorded = source.spans.reduce(0.0) { $0 + $1.meters }
         guard totalRecorded.isFinite, totalRecorded >= minimumPartialDistanceMeters else {
             return nil
         }
@@ -220,7 +211,7 @@ public enum SplitCalculator: Sendable {
 
             current.addGapIfNeeded(
                 before: span.start,
-                pauseWindows: pauseWindows,
+                pauseWindows: data.pauses,
                 gapToleranceSeconds: source.gapToleranceSeconds
             )
 
@@ -256,6 +247,15 @@ public enum SplitCalculator: Sendable {
                     break
                 }
             }
+        }
+
+        if finished.isEmpty, session.healthKitWorkout == nil, session.treadmillSession?.captureMode == .ftmsLive,
+           let measured = source.expectedTotalDistanceMeters, measured >= minimumPartialDistanceMeters,
+           measured < targetMeters, current.gapSeconds == 0, data.unobservedSeconds < 0.001,
+           abs(current.durationSeconds - session.activeDurationSeconds) < 0.001 {
+            current.distanceMeters = measured
+            current.durationSeconds = session.activeDurationSeconds
+            totalRecorded = measured
         }
 
         if current.distanceMeters >= minimumPartialDistanceMeters {

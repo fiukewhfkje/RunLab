@@ -15,6 +15,7 @@ struct RunSpan: Sendable {
 
 struct RunData: Sendable {
     let session: MatchedRunSession
+    let pauses: [TimeIntervalWindow]
     let windows: [TimeIntervalWindow]
     let spans: [RunSpan]
     let hearts: [HeartRateSample]
@@ -42,7 +43,9 @@ struct RunData: Sendable {
                 ranges[ranges.count - 1].end = max(last.end, b)
             } else { ranges.append(.init(start: a, end: b)) }
         }
-        for gap in (watch?.pauseIntervals ?? []) + (belt?.interruptionIntervals.map(shifted) ?? []) where gap.duration > 0 {
+        let manual = SourceDeduplicator.mergedWindows(belt?.manualPauseIntervals ?? [])
+        pauses = SourceDeduplicator.mergedWindows((watch?.pauseIntervals ?? []) + manual.map(shifted))
+        for gap in pauses + (belt?.interruptionIntervals.map(shifted) ?? []) where gap.duration > 0 {
             ranges = ranges.flatMap { range -> [TimeIntervalWindow] in
                 guard range.intersects(gap) else { return [range] }
                 return [.init(start: range.start, end: gap.start), .init(start: gap.end, end: range.end)].filter { $0.duration > 0 }
@@ -57,7 +60,9 @@ struct RunData: Sendable {
         var steps: [RunSpan] = []
         for (a, b) in zip(samples, samples.dropFirst()) {
             let dt = b.timestamp.timeIntervalSince(a.timestamp)
-            guard dt > 0, dt <= 5, a.qualityFlag != .gap || resumptions.contains(a.timestamp), ![.stale, .insufficientData].contains(a.qualityFlag),
+            let between = TimeIntervalWindow(start: a.timestamp, end: b.timestamp)
+            guard dt > 0, dt <= 5 || dt - manual.reduce(0, { $0 + $1.overlapDuration(with: between) }) <= 5,
+                  a.qualityFlag != .gap || resumptions.contains(a.timestamp), ![.stale, .insufficientData].contains(a.qualityFlag),
                   let speed = a.speedMetersPerSecond, speed.isFinite, speed >= 0 else { continue }
             let left = a.timestamp.addingTimeInterval(shift), right = b.timestamp.addingTimeInterval(shift)
             for range in ranges where range.start < right && range.end > left {
