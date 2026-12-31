@@ -50,12 +50,16 @@ struct TrendsAndComparisonSectionView: View {
                 color: RunLabTheme.vo2
             )
         }
-        let outdoor: [TrendPoint] = appStore.activeOutdoorVO2Samples.reversed().map {
+        let outdoorCandidates = appStore.activeSessions.filter { session in
+            !session.isIndoorFootWorkout
+                && (session.activity == .running || session.activity == .walking || session.activity == .hiking)
+        }
+        let outdoor: [TrendPoint] = appStore.activeOutdoorVO2Samples.reversed().map { sample in
             TrendPoint(
-                id: $0.id,
-                sessionID: nil,
-                date: $0.date,
-                value: $0.vo2MaxMLKgMin,
+                id: sample.id,
+                sessionID: Self.matchingOutdoorSessionID(for: sample.date, in: outdoorCandidates),
+                date: sample.date,
+                value: sample.vo2MaxMLKgMin,
                 source: "Apple Health",
                 color: RunLabTheme.provenanceWatch
             )
@@ -114,6 +118,23 @@ struct TrendsAndComparisonSectionView: View {
                 showClimb = false
             }
         }
+    }
+
+    private static func matchingOutdoorSessionID(
+        for sampleDate: Date,
+        in candidates: [MatchedRunSession]
+    ) -> UUID? {
+        let eligible = candidates.filter { session in
+            let earliest = session.startDate.addingTimeInterval(-300)
+            let latest = session.endDate.addingTimeInterval(1800)
+            return sampleDate >= earliest && sampleDate <= latest
+        }
+        return eligible.min { lhs, rhs in
+            let lhsRun = lhs.activity == .running
+            let rhsRun = rhs.activity == .running
+            if lhsRun != rhsRun { return lhsRun }
+            return abs(sampleDate.timeIntervalSince(lhs.endDate)) < abs(sampleDate.timeIntervalSince(rhs.endDate))
+        }?.id
     }
 
     private func section(_ title: String, @ViewBuilder content: () -> some View) -> some View {
@@ -282,7 +303,9 @@ private struct VolumeTrendCardContent: View {
                                 .foregroundStyle(.secondary)
                         }
                     }
-                    Spacer(minLength: 0)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(Rectangle())
+                    .onTapGesture { selectedBarID = nil }
                     if let sessionID = bar.singleSessionID {
                         NavigationLink(value: sessionID) {
                             HStack(spacing: 3) {
@@ -295,17 +318,6 @@ private struct VolumeTrendCardContent: View {
                             .contentShape(Rectangle())
                         }
                     }
-                    Button {
-                        selectedBarID = nil
-                    } label: {
-                        Image(systemName: "xmark.circle.fill")
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
-                            .frame(minWidth: 44, minHeight: 44)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Clear selection")
                 }
             }
         }
@@ -317,7 +329,6 @@ private struct VolumeTrendCardContent: View {
             }
         }
         .pickerStyle(.segmented)
-        .controlSize(.large)
         .onChange(of: scale) { selectedBarID = nil }
         .onChange(of: climb) { selectedBarID = nil }
 
@@ -341,6 +352,11 @@ private struct VolumeTrendCardContent: View {
         HStack(spacing: RunLabSpacing.md) {
             legendSwatch(label: "Indoor", color: RunLabTheme.vo2)
             legendSwatch(label: "Outdoor", color: activeColor)
+            Spacer(minLength: 0)
+        }
+        .contentShape(Rectangle())
+        .onTapGesture {
+            if selectedBarID != nil { selectedBarID = nil }
         }
     }
 
@@ -799,7 +815,9 @@ private struct VO2TrendCardContent: View {
                     let dateText = point.date.formatted(.dateTime.month(.abbreviated).day().year())
                     LabReadout("\(point.source) · \(dateText)", value: String(format: "%.1f", point.value))
                         .foregroundStyle(point.color)
-                    Spacer(minLength: 0)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .contentShape(Rectangle())
+                        .onTapGesture { selectedPointID = nil }
                     if let sessionID = point.sessionID {
                         NavigationLink(value: sessionID) {
                             HStack(spacing: 3) {
@@ -812,17 +830,6 @@ private struct VO2TrendCardContent: View {
                             .contentShape(Rectangle())
                         }
                     }
-                    Button {
-                        selectedPointID = nil
-                    } label: {
-                        Image(systemName: "xmark.circle.fill")
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
-                            .frame(minWidth: 44, minHeight: 44)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Clear selection")
                 }
             }
         }
@@ -836,11 +843,17 @@ private struct VO2TrendCardContent: View {
 
         if !outdoor.isEmpty {
             HStack(spacing: RunLabSpacing.sm) {
-                if !indoor.isEmpty {
-                    legendDot(label: "RunLab", color: RunLabTheme.vo2)
+                HStack(spacing: RunLabSpacing.sm) {
+                    if !indoor.isEmpty {
+                        legendDot(label: "RunLab", color: RunLabTheme.vo2)
+                    }
+                    legendDot(label: "Apple Health", color: RunLabTheme.provenanceWatch)
+                    Spacer(minLength: 0)
                 }
-                legendDot(label: "Apple Health", color: RunLabTheme.provenanceWatch)
-                Spacer(minLength: 0)
+                .contentShape(Rectangle())
+                .onTapGesture {
+                    if selectedPointID != nil { selectedPointID = nil }
+                }
                 Button {
                     RunLabTheme.openAppleHealth()
                 } label: {
@@ -1117,12 +1130,33 @@ private struct VO2HistoryChart: View {
     }
 
     private func selectNearestDot(at x: CGFloat, proxy: ChartProxy, toggleSame: Bool) {
-        guard let date = proxy.value(atX: x, as: Date.self) else { return }
-        selectNearestDot(for: date, toggleSame: toggleSame)
+        guard let date = proxy.value(atX: x, as: Date.self),
+              let nearest = nearestPoint(to: date) else {
+            selectedPointID = nil
+            return
+        }
+        if let dotX = proxy.position(forX: nearest.date), abs(dotX - x) > 28 {
+            selectedPointID = nil
+            return
+        }
+        if toggleSame && selectedPointID == nearest.id {
+            selectedPointID = nil
+        } else if selectedPointID != nearest.id {
+            selectedPointID = nearest.id
+        }
     }
 
     private func selectNearestDot(for date: Date, toggleSame: Bool) {
-        guard !points.isEmpty else { return }
+        guard let nearest = nearestPoint(to: date) else { return }
+        if toggleSame && selectedPointID == nearest.id {
+            selectedPointID = nil
+        } else if selectedPointID != nearest.id {
+            selectedPointID = nearest.id
+        }
+    }
+
+    private func nearestPoint(to date: Date) -> TrendPoint? {
+        guard !points.isEmpty else { return nil }
         var low = 0
         var high = points.count - 1
         while low < high {
@@ -1133,17 +1167,10 @@ private struct VO2HistoryChart: View {
                 high = mid
             }
         }
-        let nearest: TrendPoint
         if low > 0 && abs(points[low - 1].date.timeIntervalSince(date)) <= abs(points[low].date.timeIntervalSince(date)) {
-            nearest = points[low - 1]
-        } else {
-            nearest = points[low]
+            return points[low - 1]
         }
-        if toggleSame && selectedPointID == nearest.id {
-            selectedPointID = nil
-        } else if selectedPointID != nearest.id {
-            selectedPointID = nearest.id
-        }
+        return points[low]
     }
 }
 

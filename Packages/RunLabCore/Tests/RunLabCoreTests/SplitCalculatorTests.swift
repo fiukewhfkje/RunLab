@@ -453,32 +453,64 @@ struct SplitCalculatorTests {
         #expect(abs(result.splits[0].endOffsetSeconds - result.splits[1].startOffsetSeconds) < 0.001)
     }
 
-    @Test func watchRealGapAboveToleranceIsPreservedAndExcludedFromDuration() throws {
+    @Test func watchUnpausedStopCountsInSplitDurationLikeAppleFitness() throws {
         let source = SampleSourceMetadata(sourceName: "Apple Watch", bundleIdentifier: "com.apple.health.watch", isWatch: true)
-        // [0, 200] = 600m, real 10s gap [200, 210], [210, 410] = 600m
+        // [0, 200] = 600m, unpaused 15s red-light stop [200, 215], [215, 415] = 600m
         let distSamples = [
             QuantityIntervalSample(start: baseDate, end: baseDate.addingTimeInterval(200), value: 600, source: source),
-            QuantityIntervalSample(start: baseDate.addingTimeInterval(210), end: baseDate.addingTimeInterval(410), value: 600, source: source)
+            QuantityIntervalSample(start: baseDate.addingTimeInterval(215), end: baseDate.addingTimeInterval(415), value: 600, source: source)
+        ]
+        let hearts = [
+            HeartRateSample(timestamp: baseDate.addingTimeInterval(100), bpm: 160, source: source),
+            HeartRateSample(timestamp: baseDate.addingTimeInterval(208), bpm: 140, source: source),
+            HeartRateSample(timestamp: baseDate.addingTimeInterval(300), bpm: 165, source: source)
         ]
         let watch = HealthKitWorkoutRecord(
             startDate: baseDate,
-            endDate: baseDate.addingTimeInterval(410),
+            endDate: baseDate.addingTimeInterval(415),
             source: source,
             watchTotalDistanceMeters: 1200,
-            watchDistanceSamples: distSamples
+            watchDistanceSamples: distSamples,
+            heartRateSamples: hearts
         )
         let result = try #require(SplitCalculator.compute(session: MatchedRunSession(healthKitWorkout: watch), units: .metric))
-        #expect(result.hasAnyGaps)
-        #expect(result.isIncompleteCoverage)
-        #expect(result.note != nil)
+        #expect(!result.hasAnyGaps)
+        #expect(!result.hasAnyPauses)
+        #expect(!result.isIncompleteCoverage)
+        #expect(result.note == nil)
         #expect(abs(result.recordedDistanceMeters - 1200.0) < 0.01)
 
         let first = result.splits[0]
-        #expect(first.hasGap)
-        #expect(abs(first.gapDurationSeconds - 10.0) < 0.001)
-        #expect(abs(first.durationSeconds - (1000.0 / 3.0)) < 0.01)
-        #expect(abs(first.endOffsetSeconds - (1000.0 / 3.0 + 10.0)) < 0.01)
-        #expect(abs(first.averageSpeedMetersPerSecond! - 3.0) < 0.001)
+        let expectedDuration = (1000.0 / 3.0) + 15.0
+        #expect(!first.hasGap)
+        #expect(first.gapDurationSeconds == 0)
+        #expect(abs(first.durationSeconds - expectedDuration) < 0.01)
+        #expect(abs(first.endOffsetSeconds - expectedDuration) < 0.01)
+        #expect(abs(first.averageSpeedMetersPerSecond! - (1000.0 / expectedDuration)) < 0.001)
+        // Unpaused stop HR (140 bpm) stays included in active split HR
+        #expect(abs(first.averageHeartRateBPM! - ((160.0 + 140.0 + 165.0) / 3.0)) < 0.01)
+    }
+
+    @Test func watchUnpausedStopAtSplitBoundaryCreditsNextSplit() throws {
+        let source = SampleSourceMetadata(sourceName: "Apple Watch", bundleIdentifier: "com.apple.health.watch", isWatch: true)
+        // [0, 300] = 1000m (exact 1km), unpaused 20s stop [300, 320], [320, 620] = 1000m
+        let distSamples = [
+            QuantityIntervalSample(start: baseDate, end: baseDate.addingTimeInterval(300), value: 1000, source: source),
+            QuantityIntervalSample(start: baseDate.addingTimeInterval(320), end: baseDate.addingTimeInterval(620), value: 1000, source: source)
+        ]
+        let watch = HealthKitWorkoutRecord(
+            startDate: baseDate,
+            endDate: baseDate.addingTimeInterval(620),
+            source: source,
+            watchTotalDistanceMeters: 2000,
+            watchDistanceSamples: distSamples
+        )
+        let result = try #require(SplitCalculator.compute(session: MatchedRunSession(healthKitWorkout: watch), units: .metric))
+        #expect(result.splits.count == 2)
+        #expect(!result.hasAnyGaps)
+        #expect(abs(result.splits[0].durationSeconds - 300.0) < 0.01)
+        #expect(abs(result.splits[1].startOffsetSeconds - 300.0) < 0.01)
+        #expect(abs(result.splits[1].durationSeconds - 320.0) < 0.01)
     }
 
     @Test func watchPauseWithTwoSecondEdgeExcludesPauseAndKeepsUnpausedDuration() throws {

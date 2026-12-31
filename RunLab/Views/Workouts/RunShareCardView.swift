@@ -45,8 +45,24 @@ private enum RunShareCardPalette {
 private struct MiniTraceGeometry {
     struct Point {
         let elapsed: Double
-        let value: Double
+        let low: Double
+        let high: Double
+        var value: Double { (low + high) / 2.0 }
+
+        init(elapsed: Double, value: Double) {
+            self.elapsed = elapsed
+            self.low = value
+            self.high = value
+        }
+
+        init(elapsed: Double, low: Double, high: Double) {
+            self.elapsed = elapsed
+            self.low = low
+            self.high = high
+        }
     }
+
+    static let targetBins = 56
 
     let maxElapsed: Double
     let heartSegments: [[Point]]
@@ -85,7 +101,7 @@ private struct MiniTraceGeometry {
 
         let preferWatchHeart = session.treadmillSession == nil
             && !(session.healthKitWorkout?.heartRateSamples.isEmpty ?? true)
-        let hrResult = preferWatchHeart ? (segments: [[Point]](), range: Optional<ClosedRange<Double>>.none) : Self.buildSegments(trace: trace, maxElapsed: maxSecond) { $0.heartRateBPM }
+        let hrResult = preferWatchHeart ? (segments: [[Point]](), range: Optional<ClosedRange<Double>>.none) : Self.buildSegments(trace: trace, maxElapsed: maxSecond, pauseRanges: pauseRanges) { $0.heartRateBPM }
         if hrResult.range != nil {
             self.heartSegments = hrResult.segments
             self.heartRange = hrResult.range
@@ -119,14 +135,14 @@ private struct MiniTraceGeometry {
             self.heartRange = hrResult.range
         }
 
-        let spdResult = Self.buildSegments(trace: trace, maxElapsed: maxSecond) { point in
+        let spdResult = Self.buildSegments(trace: trace, maxElapsed: maxSecond, pauseRanges: pauseRanges) { point in
             point.speedMetersPerSecond.map { RunLabFormatting.speedValue(metersPerSecond: $0, units: units) }
         }
         if spdResult.range != nil {
             self.speedSegments = spdResult.segments
             self.speedRange = spdResult.range
         } else {
-            let watchSpeed = WorkoutTelemetryFormatting.watchSpeedSamples(for: session, origin: origin, end: maxSecond)
+            let watchSpeed = WorkoutTelemetryFormatting.watchSpeedSamples(for: session, origin: origin, end: maxSecond, bucketed: false)
             let pts = watchSpeed.points.map {
                 Point(elapsed: $0.second, value: RunLabFormatting.speedValue(metersPerSecond: $0.speedMPS, units: units))
             }
@@ -161,57 +177,84 @@ private struct MiniTraceGeometry {
             current.append(point)
         }
         if !current.isEmpty { segments.append(current) }
-        return Self.binSegments(segments, maxElapsed: maxElapsed)
+        return Self.binSegments(segments, maxElapsed: maxElapsed, pauseRanges: pauseRanges)
     }
 
     private static func binSegments(
         _ rawSegments: [[Point]],
         maxElapsed: Double,
-        targetBins: Int = 64
+        pauseRanges: [ClosedRange<Double>]
     ) -> (segments: [[Point]], range: ClosedRange<Double>?) {
-        let binWidth = max(1.0, maxElapsed / Double(max(1, targetBins)))
+        let binWidth = max(1.0, maxElapsed / Double(targetBins))
         var binnedSegments: [[Point]] = []
-        var low = Double.infinity
-        var high = -Double.infinity
+        var trackLow = Double.infinity
+        var trackHigh = -Double.infinity
+
+        struct BinItem {
+            let bin: Int
+            let elapsed: Double
+            var low: Double
+            var high: Double
+        }
 
         for segment in rawSegments where !segment.isEmpty {
-            var out: [Point] = []
+            var bins: [BinItem] = []
             var currentBin: Int?
-            var elapsedSum = 0.0
-            var valueSum = 0.0
-            var count = 0
+            var bucket: [Point] = []
 
-            func flush() {
-                guard count > 0 else { return }
-                let pt = Point(elapsed: elapsedSum / Double(count), value: valueSum / Double(count))
-                low = min(low, pt.value)
-                high = max(high, pt.value)
-                out.append(pt)
+            func flush(_ bin: Int) {
+                guard !bucket.isEmpty else { return }
+                let meanElapsed = bucket.reduce(0.0) { $0 + $1.elapsed } / Double(bucket.count)
+                let gridCenter = min(maxElapsed, max(0, (Double(bin) + 0.5) * binWidth))
+                let sec = pauseRanges.contains { $0.contains(gridCenter) } ? meanElapsed : gridCenter
+                let sortedVals = bucket.map(\.value).sorted()
+                let trim = sortedVals.count >= 6 ? 1 : 0
+                bins.append(BinItem(bin: bin, elapsed: sec, low: sortedVals[trim], high: sortedVals[sortedVals.count - 1 - trim]))
             }
 
             for point in segment {
-                let bin = Int((max(0, point.elapsed) / binWidth).rounded(.down))
+                let bin = min(targetBins - 1, max(0, Int((max(0, point.elapsed) / binWidth).rounded(.down))))
                 if let active = currentBin, bin != active {
-                    flush()
-                    elapsedSum = 0
-                    valueSum = 0
-                    count = 0
+                    flush(active)
+                    bucket.removeAll(keepingCapacity: true)
                 }
                 currentBin = bin
-                elapsedSum += point.elapsed
-                valueSum += point.value
-                count += 1
+                bucket.append(point)
             }
-            flush()
-            if !out.isEmpty { binnedSegments.append(out) }
+            if let active = currentBin {
+                flush(active)
+            }
+
+            if bins.count >= 2 {
+                for i in 1..<bins.count {
+                    guard bins[i].bin == bins[i - 1].bin + 1 else { continue }
+                    if bins[i - 1].high < bins[i].low {
+                        let mid = (bins[i - 1].high + bins[i].low) / 2.0
+                        bins[i - 1].high = mid
+                        bins[i].low = mid
+                    } else if bins[i - 1].low > bins[i].high {
+                        let mid = (bins[i - 1].low + bins[i].high) / 2.0
+                        bins[i - 1].low = mid
+                        bins[i].high = mid
+                    }
+                }
+            }
+
+            let pts = bins.map { item -> Point in
+                trackLow = min(trackLow, item.low)
+                trackHigh = max(trackHigh, item.high)
+                return Point(elapsed: item.elapsed, low: item.low, high: item.high)
+            }
+            if !pts.isEmpty { binnedSegments.append(pts) }
         }
-        let range = low <= high ? low...high : nil
+        let range = trackLow <= trackHigh ? trackLow...trackHigh : nil
         return (binnedSegments, range)
     }
 
     private static func buildSegments(
         trace: [SynchronizedTracePoint],
         maxElapsed: Double,
+        pauseRanges: [ClosedRange<Double>],
         value: (SynchronizedTracePoint) -> Double?
     ) -> (segments: [[Point]], range: ClosedRange<Double>?) {
         var rawSegments: [[Point]] = []
@@ -231,7 +274,7 @@ private struct MiniTraceGeometry {
             rawSegments.append(current)
         }
 
-        return Self.binSegments(rawSegments, maxElapsed: maxElapsed)
+        return Self.binSegments(rawSegments, maxElapsed: maxElapsed, pauseRanges: pauseRanges)
     }
 
     static func normalizedY(value: Double, range: ClosedRange<Double>, minimumSpan: Double, height: CGFloat) -> CGFloat {
@@ -660,21 +703,22 @@ struct RunShareCardPoster: View {
                     }
                 }
 
-                let dotStep = max(4.0, maxX / 64.0)
+                let dotStep = max(1.0, maxX / Double(MiniTraceGeometry.targetBins))
                 let baselineY = size.height - 4
                 for gap in traceGeometry.gapBands {
-                    let width = gap.upperBound - gap.lowerBound
-                    let inset = min(dotStep * 0.4, width * 0.25)
-                    let innerStart = gap.lowerBound + inset
-                    let innerEnd = gap.upperBound - inset
-                    let innerSpan = innerEnd - innerStart
-                    let dotSeconds: [Double]
-                    if innerSpan < dotStep * 0.6 {
+                    var dotSeconds: [Double] = []
+                    let startBin = max(0, Int((gap.lowerBound / dotStep).rounded(.down)))
+                    let endBin = min(MiniTraceGeometry.targetBins - 1, Int((gap.upperBound / dotStep).rounded(.down)))
+                    if startBin <= endBin {
+                        for bin in startBin...endBin {
+                            let center = (Double(bin) + 0.5) * dotStep
+                            if gap.contains(center) {
+                                dotSeconds.append(center)
+                            }
+                        }
+                    }
+                    if dotSeconds.isEmpty {
                         dotSeconds = [(gap.lowerBound + gap.upperBound) / 2.0]
-                    } else {
-                        let count = max(2, Int((innerSpan / dotStep).rounded(.down)) + 1)
-                        let step = innerSpan / Double(count - 1)
-                        dotSeconds = (0..<count).map { innerStart + Double($0) * step }
                     }
                     for sec in dotSeconds {
                         let cx = xCoord(sec)
@@ -709,15 +753,18 @@ struct RunShareCardPoster: View {
         xCoord: (Double) -> CGFloat
     ) {
         let totalCount = segments.reduce(0) { $0 + $1.count }
-        let diameter: CGFloat = totalCount <= 28 ? 3.8 : 3.2
-        let radius = diameter / 2.0
+        let width: CGFloat = totalCount <= 24 ? 3.6 : 3.0
+        let radius = width / 2.0
 
         for segment in segments {
             for point in segment {
                 let x = min(size.width - radius, max(radius, xCoord(point.elapsed)))
-                let y = MiniTraceGeometry.normalizedY(value: point.value, range: range, minimumSpan: minimumSpan, height: size.height)
-                let dot = CGRect(x: x - radius, y: y - radius, width: diameter, height: diameter)
-                context.fill(Path(ellipseIn: dot), with: .color(color))
+                let yHigh = MiniTraceGeometry.normalizedY(value: point.high, range: range, minimumSpan: minimumSpan, height: size.height)
+                let yLow = MiniTraceGeometry.normalizedY(value: point.low, range: range, minimumSpan: minimumSpan, height: size.height)
+                let topY = min(yHigh, yLow)
+                let bottomY = max(yHigh, yLow)
+                let rect = CGRect(x: x - radius, y: topY - radius, width: width, height: (bottomY - topY) + width)
+                context.fill(Path(roundedRect: rect, cornerRadius: radius), with: .color(color))
             }
         }
     }

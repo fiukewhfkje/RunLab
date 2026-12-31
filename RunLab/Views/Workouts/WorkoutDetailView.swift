@@ -935,7 +935,6 @@ struct WorkoutDetailView: View {
             "active time \(time(split.durationSeconds))",
             split.averageHeartRateBPM.map { "average heart rate \(bpm($0)) bpm" },
             split.averageInclinePercent.map { "grade \(RunLabFormatting.formatGrade(percent: $0))" },
-            split.hasPause ? "paused \(time(split.pausedDurationSeconds))" : nil,
             split.hasGap ? "signal gap \(time(split.gapDurationSeconds))" : nil
         ].compactMap { $0 }
 
@@ -1060,19 +1059,11 @@ struct WorkoutDetailView: View {
 
     @ViewBuilder
     private func splitFlagLine(_ split: WorkoutSplit) -> some View {
-        if split.hasPause || split.hasGap {
-            HStack(spacing: RunLabSpacing.sm) {
-                if split.hasPause {
-                    Text("Paused \(time(split.pausedDurationSeconds))")
-                        .foregroundStyle(.secondary)
-                }
-                if split.hasGap {
-                    Text("Gap \(time(split.gapDurationSeconds))")
-                        .foregroundStyle(RunLabTheme.warning)
-                }
-            }
-            .font(.caption2.weight(.medium))
-            .fontDesign(.rounded)
+        if split.hasGap {
+            Text("Gap \(time(split.gapDurationSeconds))")
+                .foregroundStyle(RunLabTheme.warning)
+                .font(.caption2.weight(.medium))
+                .fontDesign(.rounded)
         }
     }
 

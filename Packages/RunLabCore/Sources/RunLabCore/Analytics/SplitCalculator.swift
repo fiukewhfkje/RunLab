@@ -93,7 +93,6 @@ public enum SplitCalculator: Sendable {
     private static let distanceEpsilonMeters: Double = 1e-6
     private static let inclineCoverageThreshold: Double = 0.90
     private static let incompleteCoverageRatio: Double = 0.90
-    private static let watchGapToleranceSeconds: TimeInterval = 5.5
 
     private struct DistanceSpan: Sendable {
         let start: Date
@@ -124,19 +123,24 @@ public enum SplitCalculator: Sendable {
             guard let prevEnd = lastSpanEnd, newStart > prevEnd else { return }
             let gapWindow = TimeIntervalWindow(start: prevEnd, end: newStart)
             let pauseOverlap = pauseWindows.reduce(0.0) { $0 + $1.overlapDuration(with: gapWindow) }
-            if pauseOverlap > 0.001 {
+            if self.start != nil && pauseOverlap > 0.001 {
                 pausedSeconds += pauseOverlap
             }
             let unpausedWindows = SourceDeduplicator.subtractWindows(from: [gapWindow], removing: pauseWindows)
             let unpaused = unpausedWindows.reduce(0.0) { $0 + $1.duration }
             if unpaused > gapToleranceSeconds {
-                gapSeconds += unpaused
+                if self.start != nil {
+                    gapSeconds += unpaused
+                }
             } else {
                 for slice in unpausedWindows {
+                    if self.start == nil { self.start = slice.start }
+                    self.end = slice.end
                     durationSeconds += slice.duration
                     appendActiveSlice(slice)
                 }
             }
+            lastSpanEnd = newStart
         }
 
         mutating func append(start: Date, end: Date, meters: Double, grade: Double?) {
@@ -242,7 +246,7 @@ public enum SplitCalculator: Sendable {
 
                     current.append(start: cursor, end: sliceEnd, meters: emittedMeters, grade: span.grade)
                     finished.append((acc: current, isPartial: false))
-                    current = SplitAccumulator()
+                    current = SplitAccumulator(lastSpanEnd: sliceEnd)
 
                     cursor = sliceEnd
                     remainingMeters -= emittedMeters
@@ -394,7 +398,7 @@ public enum SplitCalculator: Sendable {
                 spans: watchDistSpans,
                 provenance: .watchMeasured,
                 expectedTotalDistanceMeters: expectedWatch,
-                gapToleranceSeconds: watchGapToleranceSeconds
+                gapToleranceSeconds: .infinity
             )
         }
 
@@ -410,7 +414,7 @@ public enum SplitCalculator: Sendable {
                     spans: speedSpans,
                     provenance: .watchMeasured,
                     expectedTotalDistanceMeters: expectedWatch,
-                    gapToleranceSeconds: watchGapToleranceSeconds
+                    gapToleranceSeconds: .infinity
                 )
             }
         }
