@@ -1,17 +1,27 @@
 # RunLab
 
-A private, local-only native iOS application (`Swift 6` / `iOS 17+`) for indoor treadmill runners comparing Apple Watch SE workouts against Bluetooth FTMS treadmill telemetry or manual console entries. RunLab closes documented exclusions in Apple Fitness (no indoor VO₂ max) and Strava (no indoor race-time predictions) without coaching bloat, accounts, servers, or cloud sync.
+RunLab is a native iPhone app for runners who want to understand their treadmill workouts. It combines Apple Watch workouts with Bluetooth treadmill readings or manual console entries to estimate flat-equivalent pace, explore indoor VO₂ max, and compare runs.
 
-**Status — v0.2 Prototype (Software-Verified, Physical Device Verification Pending).** The core package, iOS app shell, analytics engines, exporters, 14-run synthetic Demo Mode, and reproducible Trinity College Dublin validation suite are complete and verified by **95 Swift tests across 18 suites** (zero simulator required). Live BowFlex T6 Bluetooth capture, real Apple Watch SE HealthKit imports, and the personal repeatability pilot remain pending physical device testing.
+**Prototype for iOS 17+** · SwiftUI, Swift Charts, HealthKit and Core Bluetooth. Workout data stays on your device unless you choose to share it. Indoor fitness estimates are experimental. See [methods and limitations](docs/Methods.md).
+
+### Inside RunLab
+
+<p>
+  <img src="docs/screenshots/history.png" width="30%" alt="Workout history with activity filters">
+  <img src="docs/screenshots/walk.png" width="30%" alt="Indoor walk with treadmill and heart rate data">
+  <img src="docs/screenshots/cycle.png" width="30%" alt="Cycling workout summary">
+</p>
+
+These screenshots use synthetic workouts. The [science walkthrough](docs/ScienceWalkthrough.md) explains the models, and the [core package](Packages/RunLabCore) contains the calculations and tests.
 
 ## Quick Start
 
-### 1. Run the app on iPhone (or inspect Demo Mode)
+### 1. Run the app on iPhone
 1. Open [RunLab.xcodeproj](RunLab.xcodeproj) in Xcode.
 2. Select the **RunLab** project → **RunLab** target → **Signing & Capabilities**.
 3. Enable automatic signing, choose your **Signing Team**, and set a unique bundle ID (keeping `RunLab/RunLab.entitlements` and the HealthKit capability intact).
 4. Select your paired iPhone as the destination and press **⌘R**.
-5. Launch into **Explore 14-Run Demo Mode** (or toggle **Settings → Enable Demo Mode**) to inspect realistic rolling hills, progression, interval, dropout, missing-incline, and agreement-pilot workouts without touching Apple Health or real local storage.
+5. Choose which Health data to share. To keep indoor VO₂ max estimates out of Apple Health, leave Cardio Fitness write access off.
 
 If you change target settings, edit [project.yml](project.yml) and regenerate with XcodeGen.
 
@@ -19,7 +29,7 @@ If you change target settings, edit [project.yml](project.yml) and regenerate wi
 ```bash
 cd Packages/RunLabCore && swift test
 ```
-Runs **95 tests across 18 suites**, covering FTMS binary parsing & 500-payload fuzzing, Watch/phone deduplication, non-auto-shifted matching, 3-hour end-to-end stress, 30-operation concurrent storage stress, privacy sanitization, CSV/BME/BLE log export, and **13 Python-to-Swift numerical parity checks** (`< 1e-6` tolerance).
+The suite covers FTMS binary parsing & 500-payload fuzzing, Watch/phone deduplication, non-auto-shifted matching, 3-hour end-to-end stress, 30-operation concurrent storage stress, privacy sanitization, CSV/BME/BLE log export, and **13 Python-to-Swift numerical parity checks** (`< 1e-6` tolerance).
 
 ### 3. Reproduce the biomedical validation & figures
 ```bash
@@ -31,13 +41,13 @@ python3 research/generate_figures.py
 ## Architecture Overview
 
 - **`Packages/RunLabCore`** — Cross-platform Swift 6 package (iOS 17+ / macOS 14+) holding domain models, provenance types, FTMS parser/assembler/replay client, HealthKit coordinator/deduplicator/matcher, pure analytics engines, atomic backup-excluded `LocalSessionStore`, exporters (`CSVExporter`, `BMEReportExporter`, `BLERawLogExporter`), 14-run `DemoDatasetGenerator`, and `@Observable` ViewModels (`RunLabAppStore`, `TreadmillCaptureViewModel`).
-- **`RunLab`** — Native SwiftUI + Swift Charts iOS target implementing the 4-tab shell (**Overview**, **Workouts**, **Capture**, **Lab**), Settings & Methodology sheets, Onboarding, Segment Inspector, Share Summary Card, BLE Probe, and `HealthKitService` and read-only `FTMSTreadmillManager` hardware adapters.
+- **RunLab** uses four tabs for Overview, Workouts, Treadmill and Lab. The app supports workout comparisons, segment inspection and interactive charts.
 
 See [docs/Architecture.md](docs/Architecture.md) for the full component map.
 
 ## Key Features & Safeguards
 
-- **Strict Provenance Tracking:** Every displayed metric carries an explicit label: **Measured** (Watch / Treadmill), **Manual Input**, **Derived**, or **Experimental Estimate** — missing data triggers a clear explanation instead of a fabricated fallback (never silently assuming 0% incline).
+- **Data sources.** RunLab distinguishes sensor readings, manual entries and model estimates in its data model.
 - **Apple Health.** Workouts imports the available history across activities. RunLab uses existing read permissions for workout data and writes eligible indoor run estimates to Cardio Fitness only with permission and sync enabled. Demo workouts stay local.
 - **Read-Only Bluetooth FTMS (`0x1826` / `0x2ACC` / `0x2ACD`):** Subscribe-only live treadmill telemetry with split-packet assembly, counter-reset handling, stale-data warnings, and raw JSONL diagnostics. Zero writes to the Fitness Machine Control Point (`0x2AD9`).
 - **Isolated Demo Mode (`.syntheticDemo`):** 18 deterministic synthetic workouts live purely in memory and are quarantined if ever introduced into the real `LocalSessionStore`.
