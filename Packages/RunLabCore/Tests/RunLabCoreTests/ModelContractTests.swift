@@ -22,6 +22,7 @@ struct ModelContractTests {
     func formattingAccuracy() {
         #expect(RunLabFormatting.formatDistance(meters: 5000, units: .metric) == "5.00 km")
         #expect(RunLabFormatting.formatDistance(meters: 1609.344, units: .imperial) == "1.00 mi")
+        #expect(RunLabFormatting.formatWorkoutTime(12629.9) == "3:30:29")
         #expect(RunLabFormatting.formatDuration(seconds: 1548) == "25:48")
         #expect(RunLabFormatting.formatSignedDurationDelta(seconds: -102) == "−1:42")
         #expect(RunLabFormatting.formatPace(metersPerSecond: 1609.344 / 480.0, units: .imperial) == "8:00/mi")

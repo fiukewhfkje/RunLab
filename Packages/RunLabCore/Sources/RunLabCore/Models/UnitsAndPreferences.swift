@@ -167,6 +167,10 @@ public enum RunLabFormatting {
         return String(format: "%d:%02d%@", mins, secs, units.paceUnitShort)
     }
 
+    public static func formatWorkoutTime(_ seconds: TimeInterval) -> String {
+        formatDuration(seconds: seconds.rounded(.down))
+    }
+
     public static func formatDuration(seconds: TimeInterval) -> String {
         guard seconds.isFinite, seconds >= 0 else { return "—" }
         let total = Int(seconds.rounded())

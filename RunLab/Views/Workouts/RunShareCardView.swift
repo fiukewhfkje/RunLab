@@ -395,8 +395,10 @@ struct RunShareCardPoster: View {
                 HStack(spacing: 4) {
                     Image(systemName: session.activitySymbol)
                         .font(.system(size: 10, weight: .semibold))
-                    Text(session.activityTitle)
-                        .font(.system(size: 11, weight: .semibold))
+                    if session.hasDistinctDisplayTitle {
+                        Text(session.activityTitle)
+                            .font(.system(size: 11, weight: .semibold))
+                    }
                 }
                 .foregroundStyle(RunShareCardPalette.textSecondary)
                 .padding(.horizontal, 8)
@@ -405,7 +407,7 @@ struct RunShareCardPoster: View {
             }
 
             VStack(alignment: .leading, spacing: 3) {
-                Text(session.title)
+                Text(session.displayTitle)
                     .font(.system(size: 20, weight: .semibold))
                     .foregroundStyle(RunShareCardPalette.textPrimary)
                     .lineLimit(2)
@@ -432,7 +434,7 @@ struct RunShareCardPoster: View {
 
                     provenancePill(primary.provenance)
                 } else {
-                    Text(RunLabFormatting.formatDuration(seconds: session.activeDurationSeconds))
+                    Text(RunLabFormatting.formatWorkoutTime(session.activeDurationSeconds))
                         .font(.system(size: 44, weight: .bold, design: .rounded))
                         .foregroundStyle(RunShareCardPalette.textPrimary)
                         .lineLimit(1)
@@ -445,7 +447,7 @@ struct RunShareCardPoster: View {
                     if primaryDistance != nil {
                         heroSecondaryStat(
                             label: "Time",
-                            value: RunLabFormatting.formatDuration(seconds: session.activeDurationSeconds)
+                            value: RunLabFormatting.formatWorkoutTime(session.activeDurationSeconds)
                         )
                     }
                     if let avgSpeed = effectiveAverageSpeed {
@@ -828,7 +830,7 @@ struct RunShareCardSheet: View {
                     .padding(RunLabSpacing.lg)
                     .frame(maxWidth: .infinity)
                     .accessibilityElement(children: .ignore)
-                    .accessibilityLabel("Summary card preview for \(session.title)")
+                    .accessibilityLabel("Summary card preview for \(session.displayTitle)")
             }
             .background(RunLabTheme.canvasBackground.ignoresSafeArea())
             .safeAreaInset(edge: .bottom) {
@@ -841,7 +843,7 @@ struct RunShareCardSheet: View {
                                 ShareLink(
                                     item: renderedURL,
                                     preview: SharePreview(
-                                        session.title,
+                                        session.displayTitle,
                                         image: Image(uiImage: renderedUIImage)
                                     )
                                 ) {

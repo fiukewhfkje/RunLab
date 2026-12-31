@@ -66,7 +66,7 @@ Every analyzer returns typed results wrapped with `MeasurementProvenance`, `Qual
 
 ## Activity boundaries
 
-Workouts and its calendar include all available activities. Overview shows the latest and recent workouts across all activities. Overview and Lab share a running filter that starts at All on each launch. All includes runs awaiting classification. Indoor and Outdoor require a known setting. The filter scopes distance, counts, time, PRs and the displayed VO₂ sources. RunLab estimates, Health writes, treadmill climb and race predictions remain indoor only. Outdoor Cardio Fitness comes from Health. Compare accepts indoor and outdoor runs. Walking breaks remain part of their recorded run. Older records without an activity type retain their original running behavior.
+Workouts and its calendar include all available activities. Overview shows the latest and recent workouts across all activities. Overview and Lab share a running filter that starts at All on each launch. The Overview distance card uses all-time distance and run count in every filter so switching changes only the selected runs. All includes runs awaiting classification. Indoor and Outdoor require a known setting. The filter scopes distance, counts, time, PRs and the displayed VO₂ sources. RunLab estimates, Health writes, treadmill climb and race predictions remain indoor only. Outdoor Cardio Fitness comes from Health. Compare accepts indoor and outdoor runs. Walking breaks remain part of their recorded run. Older records without an activity type retain their original running behavior.
 
 Watch activity takes precedence over a treadmill selection. A live belt recording and an indoor walk can link automatically if each has exactly one overlapping candidate, both last at least a minute, overlap covers at least 95% of the longer interval, both endpoints differ by at most 30 seconds and shared active time remains. This conservative matching rule avoids guessing between competing workouts. Other pairs remain available for manual review.
 
@@ -74,7 +74,7 @@ Startup and sync rebuild all three summaries from local sessions without resetti
 
 Workout symbols follow the recorded sport. Distance sports show pace on foot, splits per 100 m or yd in the pool and per 500 m rowing, and speed for rides and similar activities. Other workouts lead with time, heart rate or active energy.
 
-Graphs use available samples. A distance total alone supports average speed but cannot establish a speed trace. Extra sports use existing permissions. No new sport-specific model feeds the running estimates.
+Heart rate charts expand bundled HealthKit samples at their original timestamps. Older low-coverage sessions get a refresh on sync. For non-running activities, HealthKit workout average and maximum heart rates take precedence over summaries recalculated from the visible samples. Elliptical uses a single activity label regardless of location metadata. A distance total alone supports average speed but cannot establish a speed trace. Extra sports use existing permissions. No new sport-specific model feeds the running estimates.
 
 The [history](screenshots/history.png), [walk](screenshots/walk.png), [cycling](screenshots/cycle.png) and [strength](screenshots/strength.png) screenshots show synthetic data on iPhone 15.
 

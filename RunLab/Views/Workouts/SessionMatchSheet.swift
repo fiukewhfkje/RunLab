@@ -39,7 +39,7 @@ struct SessionMatchSheet: View {
             guard let watch = watches.first(where: { $0.healthKitWorkout?.id == candidate.workout.id }),
                   let belt = belts.first(where: { $0.treadmillSession?.id == candidate.treadmillSession.id }) else { return nil }
             let other = sessionID == watch.id ? belt : watch
-            return Pair(watch: watch.id, treadmill: belt.id, id: other.id, title: other.title,
+            return Pair(watch: watch.id, treadmill: belt.id, id: other.id, title: other.displayTitle,
                         date: other.startDate, candidate: candidate)
         }
     }
@@ -180,14 +180,14 @@ struct SessionMatchSheet: View {
                 .frame(width: 28)
 
             VStack(alignment: .leading, spacing: 2) {
-                Text(run.title)
+                Text(run.displayTitle)
                     .font(.headline)
                     .foregroundStyle(.primary)
                 Text(run.startDate, format: .dateTime.month(.abbreviated).day().hour().minute())
                     .font(.caption)
                     .foregroundStyle(.secondary)
                 HStack(spacing: RunLabSpacing.sm) {
-                    Text(time(run.activeDurationSeconds))
+                    Text(RunLabFormatting.formatWorkoutTime(run.activeDurationSeconds))
                     if let distance = run.primaryDistanceMeters {
                         Text("·")
                             .foregroundStyle(.tertiary)

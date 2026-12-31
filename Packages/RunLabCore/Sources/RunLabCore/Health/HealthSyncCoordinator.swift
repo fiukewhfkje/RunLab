@@ -144,7 +144,7 @@ public enum HealthSyncCoordinator: Sendable {
         if now.timeIntervalSince(workout.endDate) <= delayedSampleLookbackSeconds {
             return true
         }
-        if let activity = workout.activity, activity != .running,
+        if workout.didReadHeartRateSeries == true, let activity = workout.activity, activity != .running,
            (0..<86400).contains(now.timeIntervalSince(workout.lastSyncedAt)) {
             return false
         }
@@ -225,6 +225,7 @@ public enum HealthSyncCoordinator: Sendable {
                     incomingWorkout.totalKilocalories = incomingWorkout.totalKilocalories ?? cached.totalKilocalories
                 }
                 updated.healthKitWorkout = incomingWorkout
+                updated.title = updated.displayTitle
                 updated.updatedAt = now
                 sessions[existingIndex] = updated
 
@@ -250,11 +251,15 @@ public enum HealthSyncCoordinator: Sendable {
                     )
                 }
             } else {
-                let defaultTitle = switch incomingWorkout.indoorClassification {
-                case .confirmedIndoor: "Indoor \(activity.name)"
-                case .confirmedOutdoor: "Outdoor \(activity.name)"
-                case .ambiguousNeedsReview: "\(activity.name) (Needs Indoor Review)"
-                case .unknown: activity.name
+                let defaultTitle: String = if activity == .other("Elliptical") {
+                    activity.name
+                } else {
+                    switch incomingWorkout.indoorClassification {
+                    case .confirmedIndoor: "Indoor \(activity.name)"
+                    case .confirmedOutdoor: "Outdoor \(activity.name)"
+                    case .ambiguousNeedsReview: "\(activity.name) (Needs Indoor Review)"
+                    case .unknown: activity.name
+                    }
                 }
                 let newSession = MatchedRunSession(
                     title: defaultTitle,
@@ -322,7 +327,7 @@ public enum HealthSyncCoordinator: Sendable {
                             kind: .workoutDeletedTreadmillPreserved,
                             sessionID: session.id,
                             workoutID: workoutID,
-                            message: "Apple Health workout was deleted; preserved treadmill session \"\(session.title)\" and cleared the match link."
+                            message: "Apple Health workout was deleted; preserved treadmill session \"\(session.displayTitle)\" and cleared the match link."
                         )
                     )
                 } else {
@@ -332,7 +337,7 @@ public enum HealthSyncCoordinator: Sendable {
                             kind: .workoutDeletedSessionRemoved,
                             sessionID: session.id,
                             workoutID: workoutID,
-                            message: "Removed Watch-only session \"\(session.title)\" because its Apple Health workout was deleted."
+                            message: "Removed Watch-only session \"\(session.displayTitle)\" because its Apple Health workout was deleted."
                         )
                     )
                 }
@@ -341,14 +346,21 @@ public enum HealthSyncCoordinator: Sendable {
             sessions = retainedSessions
         }
 
-        // 3. Collect ambiguous workouts and delayed-sample refresh candidates across all real sessions.
         var ambiguousWorkoutIDs: [UUID] = []
         var workoutIDsNeedingSampleRefresh: [UUID] = []
         var seenRefreshIDs: Set<UUID> = []
 
-        for session in sessions where !session.isDemo {
-            guard let workout = session.healthKitWorkout else { continue }
-            if session.activity.supportsTreadmill && workout.indoorClassification == .ambiguousNeedsReview {
+        for index in sessions.indices where !sessions[index].isDemo {
+            let normalizedTitle = sessions[index].displayTitle
+            if sessions[index].title != normalizedTitle {
+                sessions[index].title = normalizedTitle
+                sessions[index].updatedAt = now
+                if !updatedSessionIDs.contains(sessions[index].id) {
+                    updatedSessionIDs.append(sessions[index].id)
+                }
+            }
+            guard let workout = sessions[index].healthKitWorkout else { continue }
+            if sessions[index].activity.supportsTreadmill && workout.indoorClassification == .ambiguousNeedsReview {
                 ambiguousWorkoutIDs.append(workout.id)
             }
             if needsSampleRefresh(workout, now: now), seenRefreshIDs.insert(workout.id).inserted {

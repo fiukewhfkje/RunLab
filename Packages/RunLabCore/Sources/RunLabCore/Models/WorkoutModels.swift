@@ -214,6 +214,9 @@ public struct HealthKitWorkoutRecord: Codable, Sendable, Equatable, Identifiable
     public var totalKilocalories: Double?
     public var cardioRecoveryBPM: Double?
     public var watchDistanceSamples: [QuantityIntervalSample]
+    public var didReadHeartRateSeries: Bool?
+    public var workoutAverageHeartRateBPM: Double?
+    public var workoutPeakHeartRateBPM: Double?
     public var heartRateSamples: [HeartRateSample]
     public var stepCountSamples: [QuantityIntervalSample]
     public var watchStrideLengthSamples: [QuantityIntervalSample]
@@ -598,6 +601,26 @@ public extension MatchedRunSession {
             }
         }
         return activity.symbol
+    }
+
+    private static let legacyEllipticalTitles: Set<String> = [
+        "indoor elliptical",
+        "outdoor elliptical",
+        "elliptical (needs indoor review)",
+    ]
+
+    var displayTitle: String {
+        let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        if activity == .other("Elliptical"),
+           trimmed.isEmpty || Self.legacyEllipticalTitles.contains(trimmed.lowercased()) {
+            return activity.name
+        }
+        return title
+    }
+
+    var hasDistinctDisplayTitle: Bool {
+        displayTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+            .caseInsensitiveCompare(activityTitle.trimmingCharacters(in: .whitespacesAndNewlines)) != .orderedSame
     }
 
     var activityTitle: String {

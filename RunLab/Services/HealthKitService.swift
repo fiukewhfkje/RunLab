@@ -299,8 +299,8 @@ public actor HealthKitService: HealthKitServiceProtocol {
         let speedUnit = HKUnit.meter().unitDivided(by: .second())
         let gctUnit = HKUnit.secondUnit(with: .milli)
 
-        let rawHR = (try? await fetchHeartRateSamples(predicate: associatedPredicate, unit: hrUnit)) ?? []
-        let dedupedHR = SourceDeduplicator.deduplicateHeartRateSamples(rawHR)
+        let rawHR = try? await fetchHeartRateSamples(predicate: associatedPredicate, unit: hrUnit)
+        let dedupedHR = SourceDeduplicator.deduplicateHeartRateSamples(rawHR ?? [])
 
         func intervals(_ type: HKQuantityTypeIdentifier, unit: HKUnit) async -> [QuantityIntervalSample] {
             var samples = (try? await fetchIntervalSamples(
@@ -377,6 +377,15 @@ public actor HealthKitService: HealthKitServiceProtocol {
             watchGroundContactTimeSamples: contact,
             lastSyncedAt: syncedAt
         )
+        record.didReadHeartRateSeries = rawHR != nil
+        if activity != .running, let stats = workout.statistics(for: HKQuantityType(.heartRate)) {
+            func bpm(_ quantity: HKQuantity?) -> Double? {
+                guard let value = quantity?.doubleValue(for: hrUnit), value.isFinite, value > 0 else { return nil }
+                return value
+            }
+            record.workoutAverageHeartRateBPM = bpm(stats.averageQuantity())
+            record.workoutPeakHeartRateBPM = bpm(stats.maximumQuantity())
+        }
         record.activity = activity
         return record
     }
@@ -391,13 +400,28 @@ public actor HealthKitService: HealthKitServiceProtocol {
             limit: HKObjectQueryNoLimit,
             sortDescriptors: [NSSortDescriptor(key: HKSampleSortIdentifierStartDate, ascending: true)]
         )
-        return samples.map { sample in
+        var readings = samples.filter { $0.count == 1 }.map { sample in
             HeartRateSample(
                 timestamp: sample.startDate,
                 bpm: sample.quantity.doubleValue(for: unit),
                 source: Self.sourceMetadata(from: sample.sourceRevision, device: sample.device)
             )
         }
+        let seriesIDs = Set(samples.filter { $0.count > 1 }.map(\.uuid))
+        guard !seriesIDs.isEmpty else { return readings }
+        let query = HKQuantitySeriesSampleQueryDescriptor(
+            predicate: .quantitySample(type: HKQuantityType(.heartRate), predicate: HKQuery.predicateForObjects(with: seriesIDs)),
+            options: [.includeSample]
+        )
+        for try await entry in query.results(for: healthStore) {
+            guard let sample = entry.sample else { continue }
+            readings.append(HeartRateSample(
+                timestamp: entry.dateInterval.start,
+                bpm: entry.quantity.doubleValue(for: unit),
+                source: Self.sourceMetadata(from: sample.sourceRevision, device: sample.device)
+            ))
+        }
+        return readings
     }
 
     private func fetchIntervalSamples(

@@ -254,7 +254,9 @@ public enum WorkoutAnalyzer: Sendable {
         func indoorOnly<T>(_ version: String) -> MetricAvailability<T> {
             .unavailable(reason: "Requires an indoor run.", guidance: nil, methodVersion: version)
         }
-        return .init(sessionID: session.id, averageHeartRateBPM: hr.runMean, peakHeartRateBPM: hr.max(),
+        let summary = session.isRun ? nil : session.healthKitWorkout
+        return .init(sessionID: session.id, averageHeartRateBPM: summary?.workoutAverageHeartRateBPM ?? hr.runMean,
+            peakHeartRateBPM: summary?.workoutPeakHeartRateBPM ?? hr.max(),
             averageSpeedMetersPerSecond: duration > 0 ? data.distance.map { $0 / duration } : nil,
             averageInclinePercent: data.grade, heartRateCoverageRatio: data.coverage,
             synchronizedTrace: includeTrace ? synchronizedTrace(session: session) : [],

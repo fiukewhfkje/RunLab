@@ -4,6 +4,23 @@ import Testing
 
 @Suite("Health sync and Cardio Fitness")
 struct HealthSyncCoordinatorTests {
+    @Test func olderSparseWorkoutRefreshesAndUsesWorkoutStatistics() {
+        let now = Date()
+        let start = now.addingTimeInterval(-10 * 86400)
+        var watch = HealthKitWorkoutRecord(startDate: start, endDate: start.addingTimeInterval(12630),
+            heartRateSamples: [.init(timestamp: start, bpm: 150)], lastSyncedAt: now)
+        watch.activity = .other("Elliptical")
+        #expect(HealthSyncCoordinator.needsSampleRefresh(watch, now: now))
+        watch.didReadHeartRateSeries = true
+        watch.workoutAverageHeartRateBPM = 141
+        watch.workoutPeakHeartRateBPM = 169
+        #expect(!HealthSyncCoordinator.needsSampleRefresh(watch, now: now))
+        let analysis = WorkoutAnalyzer.analyze(session: .init(healthKitWorkout: watch))
+        #expect(analysis.averageHeartRateBPM == 141)
+        #expect(analysis.peakHeartRateBPM == 169)
+        #expect(analysis.synchronizedTrace[60].isGap)
+    }
+
     @Test func mixedHistorySurvivesReplayAndForcedRefreshWithDeletion() async throws {
         let now = Date()
         func workout(_ activity: WorkoutActivity, _ classification: IndoorClassification) -> HealthKitWorkoutRecord {
@@ -130,6 +147,100 @@ struct HealthSyncCoordinatorTests {
         workout.activity = .cycling
         #expect(MatchedRunSession(healthKitWorkout: workout).activitySymbol == "figure.indoor.cycle")
         #expect(WorkoutActivity.other("New Sport").symbol == "sportscourt")
+    }
+
+    @Test func ellipticalNamingNormalizesLegacyAndFutureTitlesWithoutChangingCustomOrOtherActivities() {
+        let now = Date()
+        func workout(_ activity: WorkoutActivity, _ classification: IndoorClassification) -> HealthKitWorkoutRecord {
+            var record = HealthKitWorkoutRecord(
+                startDate: now.addingTimeInterval(-1200),
+                endDate: now,
+                indoorClassification: classification
+            )
+            record.activity = activity
+            return record
+        }
+
+        let future = HealthSyncCoordinator.reconcile(
+            existingSessions: [],
+            delta: HealthSyncDelta(addedOrUpdatedWorkouts: [
+                workout(.other("Elliptical"), .confirmedIndoor),
+                workout(.other("Elliptical"), .confirmedOutdoor),
+                workout(.other("Elliptical"), .ambiguousNeedsReview),
+                workout(.other("Elliptical"), .unknown),
+                workout(.running, .confirmedIndoor),
+                workout(.cycling, .confirmedIndoor),
+                workout(.other("Rowing"), .confirmedIndoor),
+            ]),
+            now: now
+        )
+        #expect(future.sessions.map(\.title) == [
+            "Elliptical", "Elliptical", "Elliptical", "Elliptical",
+            "Indoor Run", "Indoor Cycle", "Indoor Rowing",
+        ])
+        #expect(future.sessions.prefix(4).allSatisfy { !$0.hasDistinctDisplayTitle && $0.activityTitle == "Elliptical" })
+        #expect(future.notices.filter { $0.kind == .workoutAdded }.prefix(4).allSatisfy {
+            $0.message == "Imported Elliptical from Apple Health."
+        })
+        #expect(future.ambiguousWorkoutIDs.isEmpty)
+
+        let legacyIndoor = MatchedRunSession(
+            title: "Indoor Elliptical",
+            healthKitWorkout: workout(.other("Elliptical"), .confirmedIndoor)
+        )
+        let legacyOutdoor = MatchedRunSession(
+            title: "Outdoor Elliptical",
+            healthKitWorkout: workout(.other("Elliptical"), .confirmedOutdoor)
+        )
+        let legacyReview = MatchedRunSession(
+            title: "  Elliptical (Needs Indoor Review)  ",
+            healthKitWorkout: workout(.other("Elliptical"), .unknown)
+        )
+        let legacyBlank = MatchedRunSession(
+            title: "   ",
+            healthKitWorkout: workout(.other("Elliptical"), .unknown)
+        )
+        let customShort = MatchedRunSession(
+            title: "Hotel Elliptical",
+            healthKitWorkout: workout(.other("Elliptical"), .confirmedIndoor)
+        )
+        let customPrefixed = MatchedRunSession(
+            title: "Indoor Elliptical Intervals",
+            healthKitWorkout: workout(.other("Elliptical"), .confirmedIndoor)
+        )
+        let unrelatedRun = MatchedRunSession(
+            title: "Indoor Run",
+            healthKitWorkout: workout(.running, .confirmedIndoor)
+        )
+        let deletedLegacy = MatchedRunSession(
+            title: "Indoor Elliptical",
+            healthKitWorkout: workout(.other("Elliptical"), .confirmedIndoor)
+        )
+
+        #expect(legacyIndoor.displayTitle == "Elliptical")
+        #expect(legacyOutdoor.displayTitle == "Elliptical")
+        #expect(legacyReview.displayTitle == "Elliptical")
+        #expect(legacyBlank.displayTitle == "Elliptical")
+        #expect(!legacyIndoor.hasDistinctDisplayTitle)
+        #expect(customShort.displayTitle == "Hotel Elliptical")
+        #expect(customShort.hasDistinctDisplayTitle)
+        #expect(customPrefixed.displayTitle == "Indoor Elliptical Intervals")
+        #expect(customPrefixed.hasDistinctDisplayTitle)
+        #expect(unrelatedRun.displayTitle == "Indoor Run")
+
+        let migrated = HealthSyncCoordinator.reconcile(
+            existingSessions: [legacyIndoor, legacyOutdoor, legacyReview, legacyBlank, customShort, customPrefixed, unrelatedRun, deletedLegacy],
+            delta: HealthSyncDelta(deletedWorkoutIDs: [deletedLegacy.healthKitWorkout!.id]),
+            now: now
+        )
+        #expect(migrated.sessions.map(\.title) == [
+            "Elliptical", "Elliptical", "Elliptical", "Elliptical",
+            "Hotel Elliptical", "Indoor Elliptical Intervals", "Indoor Run",
+        ])
+        #expect(Set(migrated.updatedSessionIDs) == Set([legacyIndoor.id, legacyOutdoor.id, legacyReview.id, legacyBlank.id]))
+        #expect(migrated.notices.contains {
+            $0.kind == .workoutDeletedSessionRemoved && $0.message.contains("\"Elliptical\"")
+        })
     }
 
     @Test func wholeRunEstimateRequiresTenValidReadings() {

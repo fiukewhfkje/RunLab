@@ -221,7 +221,7 @@ struct WorkoutsTabView: View {
                 }
                 Button("Cancel", role: .cancel) {}
             } message: { session in
-                Text("Removes \(session.title) locally. Apple Health is unchanged.")
+                Text("Removes \(session.displayTitle) locally. Apple Health is unchanged.")
             }
             .alert("Error", isPresented: .init(
                 get: { failure != nil }, set: { if !$0 { failure = nil } }
@@ -361,7 +361,7 @@ struct WorkoutsTabView: View {
         let canMatch = !session.isMatched && appStore.hasMatchCandidates(for: session.id)
         let showsDistanceAsHero = showsDistancePrimary(for: session)
         let heroText = heroValueText(for: session, showsDistance: showsDistanceAsHero)
-        let showsActivitySubtitle = self.showsActivitySubtitle(for: session)
+        let showsActivitySubtitle = session.hasDistinctDisplayTitle
 
         return VStack(alignment: .leading, spacing: RunLabSpacing.sm) {
             NavigationLink(value: session.id) {
@@ -379,7 +379,7 @@ struct WorkoutsTabView: View {
                                         .font(.subheadline.weight(.semibold))
                                         .foregroundStyle(.secondary)
                                         .accessibilityHidden(true)
-                                    Text(session.title)
+                                    Text(session.displayTitle)
                                         .font(.subheadline.weight(.semibold))
                                         .foregroundStyle(.primary)
                                         .fixedSize(horizontal: false, vertical: true)
@@ -394,7 +394,7 @@ struct WorkoutsTabView: View {
                             }
                         } else {
                             HStack(alignment: .firstTextBaseline, spacing: RunLabSpacing.xs) {
-                                Text(session.title)
+                                Text(session.displayTitle)
                                     .font(.subheadline.weight(.semibold))
                                     .foregroundStyle(.primary)
                                     .lineLimit(2)
@@ -465,11 +465,6 @@ struct WorkoutsTabView: View {
             .accessibilityHidden(true)
     }
 
-    private func showsActivitySubtitle(for session: MatchedRunSession) -> Bool {
-        session.title.trimmingCharacters(in: .whitespacesAndNewlines)
-            .caseInsensitiveCompare(session.activityTitle.trimmingCharacters(in: .whitespacesAndNewlines)) != .orderedSame
-    }
-
     @ViewBuilder
     private func reviewPrompt(for session: MatchedRunSession) -> some View {
         let prompt = "Indoor \(WorkoutDisplaySummary.singularNoun(for: session.activity))?"
@@ -523,7 +518,7 @@ struct WorkoutsTabView: View {
 
     private func heroValueText(for session: MatchedRunSession, showsDistance: Bool) -> String {
         guard showsDistance, let distance = session.displayDistance else {
-            return RunLabFormatting.formatDuration(seconds: session.activeDurationSeconds)
+            return RunLabFormatting.formatWorkoutTime(session.activeDurationSeconds)
         }
         return WorkoutTelemetryFormatting.formatDistance(meters: distance.value, activity: session.activity, units: appStore.preferences.units)
     }
@@ -592,7 +587,7 @@ struct WorkoutsTabView: View {
         var items: [MetricItem] = []
 
         if distanceIsHero {
-            let durationText = RunLabFormatting.formatDuration(seconds: session.activeDurationSeconds)
+            let durationText = RunLabFormatting.formatWorkoutTime(session.activeDurationSeconds)
             items.append(MetricItem(
                 id: "duration",
                 text: durationText,
@@ -707,8 +702,8 @@ struct WorkoutsTabView: View {
         analysis: WorkoutAnalysisSnapshot?,
         distanceIsHero: Bool
     ) -> String {
-        var parts: [String] = [session.title]
-        if showsActivitySubtitle(for: session) {
+        var parts: [String] = [session.displayTitle]
+        if session.hasDistinctDisplayTitle {
             parts.append(session.activityTitle)
         }
         parts.append(session.startDate.formatted(date: .abbreviated, time: .omitted))

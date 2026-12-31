@@ -251,7 +251,7 @@ struct RunCompareView: View {
         if let distance = session.primaryDistanceMeters, distance.value.isFinite, distance.value > 0 {
             return "\(RunLabFormatting.formatDistance(meters: distance.value, units: units)) · \(date)"
         }
-        return "\(session.title) · \(date)"
+        return "\(session.displayTitle) · \(date)"
     }
 
     private func comparisonRowsCard(_ rows: [RunMetricDelta]) -> some View {

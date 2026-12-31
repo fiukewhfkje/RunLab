@@ -262,7 +262,7 @@ struct WorkoutDetailView: View {
     ) -> [HeroStat] {
         var items: [HeroStat] = []
         if includeTime {
-            items.append(HeroStat(id: "time", label: "Time", value: time(run.activeDurationSeconds), tint: .primary))
+            items.append(HeroStat(id: "time", label: "Time", value: RunLabFormatting.formatWorkoutTime(run.activeDurationSeconds), tint: .primary))
         }
         if run.activity.usesDistance, let avgSpeed {
             let mode = WorkoutTelemetryFormatting.speedDisplayMode(for: run.activity)
@@ -332,8 +332,8 @@ struct WorkoutDetailView: View {
         }
 
         return VStack(alignment: .leading, spacing: RunLabSpacing.md) {
-            if run.title != run.activityTitle {
-                Text(run.title)
+            if run.hasDistinctDisplayTitle {
+                Text(run.displayTitle)
                     .font(.headline)
                     .lineLimit(2)
             }
@@ -359,7 +359,7 @@ struct WorkoutDetailView: View {
                     .foregroundStyle(.primary)
                     .padding(.vertical, 2)
             } else {
-                Text(time(run.activeDurationSeconds))
+                Text(RunLabFormatting.formatWorkoutTime(run.activeDurationSeconds))
                     .font(.largeTitle.bold())
                     .fontDesign(.rounded)
                     .foregroundStyle(.primary)
@@ -718,11 +718,16 @@ struct WorkoutDetailView: View {
         let pauses = WorkoutTelemetryFormatting.mergedPauseIntervals(for: run)
         let pausedSeconds = pauses.reduce(0.0) { $0 + $1.duration }
         if pausedSeconds >= 5 {
+            if let watch = run.healthKitWorkout {
+                rows.append(MetricRow(id: "elapsed_time", title: "Elapsed Time",
+                                      value: RunLabFormatting.formatWorkoutTime(watch.window.duration),
+                                      unit: nil, subtitle: nil, accent: nil))
+            }
             rows.append(
                 MetricRow(
                     id: "paused_time",
                     title: "Paused",
-                    value: time(pausedSeconds),
+                    value: RunLabFormatting.formatWorkoutTime(pausedSeconds),
                     unit: nil,
                     subtitle: pauses.count > 1 ? "\(pauses.count) pauses" : nil,
                     accent: nil

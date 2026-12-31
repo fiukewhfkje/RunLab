@@ -222,7 +222,7 @@ struct OverviewTabView: View {
                             .foregroundStyle(RunLabTheme.tint)
                             .accessibilityHidden(true)
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(session.title)
+                            Text(session.displayTitle)
                                 .font(.title3.weight(.semibold))
                                 .foregroundStyle(.primary)
                                 .multilineTextAlignment(.leading)
@@ -249,7 +249,7 @@ struct OverviewTabView: View {
                             .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
                             .minimumScaleFactor(0.75)
                     } else {
-                        Text(RunLabFormatting.formatDuration(seconds: session.activeDurationSeconds))
+                        Text(RunLabFormatting.formatWorkoutTime(session.activeDurationSeconds))
                             .font(.system(size: heroDistanceSize, weight: .bold, design: .rounded))
                             .monospacedDigit()
                             .foregroundStyle(.primary)
@@ -406,20 +406,20 @@ struct OverviewTabView: View {
                 if dynamicTypeSize.isAccessibilitySize {
                     VStack(spacing: RunLabSpacing.md) {
                         vo2MaxBentoCard(indoor: indoor, outdoor: outdoor)
-                        volumeBentoCard(fullWidth: false)
+                        volumeBentoCard
                     }
                 } else {
                     Grid(horizontalSpacing: RunLabSpacing.md, verticalSpacing: RunLabSpacing.md) {
                         GridRow {
                             vo2MaxBentoCard(indoor: indoor, outdoor: outdoor)
                                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                            volumeBentoCard(fullWidth: false)
+                            volumeBentoCard
                                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                         }
                     }
                 }
             } else {
-                volumeBentoCard(fullWidth: true)
+                volumeBentoCard
             }
         }
     }
@@ -505,96 +505,12 @@ struct OverviewTabView: View {
         }
     }
 
-    private func volumeBentoCard(fullWidth: Bool) -> some View {
+    private var volumeBentoCard: some View {
         let stats = appStore.runningStats
-        let now = Date()
-        var runs7d = 0
-        var runs30d = 0
-        var climb30d = 0.0
-        for session in appStore.selectedRuns {
-            let age = now.timeIntervalSince(session.startDate)
-            guard age >= 0 else { continue }
-            if age < 7 * 86400 { runs7d += 1 }
-            if age < 30 * 86400 {
-                runs30d += 1
-                climb30d += appStore.analysisBySessionID[session.id]?.flatEquivalent.value?.equivalentElevationGainMeters ?? 0
-            }
-        }
-
-        func formatRunCount(_ count: Int) -> String {
-            count == 1 ? "1 run" : "\(count) runs"
-        }
-
-        let title: String
-        let value: String
-        let primarySubtitle: String
-        let secondarySubtitle: String?
-
-        if stats.last7DaysDistanceMeters > 0 {
-            let runText = formatRunCount(runs7d)
-            title = "7-Day Distance"
-            value = RunLabFormatting.formatDistance(meters: stats.last7DaysDistanceMeters, units: units)
-            if stats.last30DaysDistanceMeters > stats.last7DaysDistanceMeters + 1 {
-                let monthDistance = RunLabFormatting.formatDistance(meters: stats.last30DaysDistanceMeters, units: units)
-                if fullWidth && !dynamicTypeSize.isAccessibilitySize {
-                    primarySubtitle = "\(runText) · 30d \(monthDistance)"
-                    secondarySubtitle = nil
-                } else {
-                    primarySubtitle = runText
-                    secondarySubtitle = "30d · \(monthDistance)"
-                }
-            } else {
-                primarySubtitle = runText
-                secondarySubtitle = nil
-            }
-        } else if stats.last30DaysDistanceMeters > 0 {
-            let runText = formatRunCount(runs30d)
-            title = "30-Day Distance"
-            value = RunLabFormatting.formatDistance(meters: stats.last30DaysDistanceMeters, units: units)
-            if stats.totalDistanceMeters > stats.last30DaysDistanceMeters + 1 {
-                let totalDistance = RunLabFormatting.formatDistance(meters: stats.totalDistanceMeters, units: units)
-                if fullWidth && !dynamicTypeSize.isAccessibilitySize {
-                    primarySubtitle = "\(runText) · Total \(totalDistance)"
-                    secondarySubtitle = nil
-                } else {
-                    primarySubtitle = runText
-                    secondarySubtitle = "Total · \(totalDistance)"
-                }
-            } else if appStore.runScope == .indoor && climb30d > 0 {
-                let climbText = "+\(RunLabFormatting.formatElevation(meters: climb30d, units: units))"
-                if fullWidth && !dynamicTypeSize.isAccessibilitySize {
-                    primarySubtitle = "\(runText) · \(climbText)"
-                    secondarySubtitle = nil
-                } else {
-                    primarySubtitle = runText
-                    secondarySubtitle = climbText
-                }
-            } else {
-                primarySubtitle = runText
-                secondarySubtitle = nil
-            }
-        } else {
-            let runText = formatRunCount(stats.totalRuns)
-            title = "Total Distance"
-            value = RunLabFormatting.formatDistance(meters: stats.totalDistanceMeters, units: units)
-            if appStore.runScope == .indoor && stats.totalEquivalentElevationGainMeters > 0 {
-                let climb = "+\(RunLabFormatting.formatElevation(meters: stats.totalEquivalentElevationGainMeters, units: units))"
-                if fullWidth && !dynamicTypeSize.isAccessibilitySize {
-                    primarySubtitle = "\(runText) · \(climb)"
-                    secondarySubtitle = nil
-                } else {
-                    primarySubtitle = runText
-                    secondarySubtitle = climb
-                }
-            } else {
-                primarySubtitle = runText
-                secondarySubtitle = nil
-            }
-        }
-
-        let accessibilitySummary = [title, value, primarySubtitle, secondarySubtitle]
-            .compactMap { $0 }
-            .joined(separator: ", ")
+        let title = "Total Distance"
+        let value = RunLabFormatting.formatDistance(meters: stats.totalDistanceMeters, units: units)
+        let primarySubtitle = stats.totalRuns == 1 ? "1 run" : "\(stats.totalRuns) runs"
+        let accessibilitySummary = "\(title), \(value), \(primarySubtitle)"
 
         return bentoCardButton(
             icon: "chart.bar.fill",
@@ -618,16 +534,6 @@ struct OverviewTabView: View {
                 .foregroundStyle(.secondary)
                 .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
                 .minimumScaleFactor(0.85)
-
-            if let secondarySubtitle {
-                Text(secondarySubtitle)
-                    .font(.caption)
-                    .fontDesign(.rounded)
-                    .monospacedDigit()
-                    .foregroundStyle(.secondary)
-                    .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
-                    .minimumScaleFactor(0.85)
-            }
         }
     }
 
@@ -802,7 +708,7 @@ struct OverviewTabView: View {
     private func recentWorkoutRow(_ session: MatchedRunSession) -> some View {
         let analysis = appStore.analysisBySessionID[session.id]
         let distance = session.displayDistance.map { WorkoutTelemetryFormatting.formatDistance(meters: $0.value, activity: session.activity, units: units) }
-        let duration = RunLabFormatting.formatDuration(seconds: session.activeDurationSeconds)
+        let duration = RunLabFormatting.formatWorkoutTime(session.activeDurationSeconds)
         let summary = workoutMetrics(for: session, analysis: analysis, includeTime: false)
             .map(\.value)
             .joined(separator: " · ")
@@ -814,7 +720,7 @@ struct OverviewTabView: View {
                     .accessibilityHidden(true)
                 adaptiveRow {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(session.title)
+                        Text(session.displayTitle)
                             .font(.subheadline.weight(.semibold))
                             .foregroundStyle(.primary)
                         Text(session.startDate.formatted(date: .abbreviated, time: .omitted))
@@ -1032,7 +938,7 @@ struct OverviewTabView: View {
         analysis: WorkoutAnalysisSnapshot?
     ) -> String {
         var parts: [String] = [
-            session.title,
+            session.displayTitle,
             session.startDate.formatted(date: .abbreviated, time: .shortened)
         ]
         if let distance = session.displayDistance {
@@ -1040,7 +946,7 @@ struct OverviewTabView: View {
                 "\(WorkoutTelemetryFormatting.formatDistance(meters: distance.value, activity: session.activity, units: units)), source \(distance.provenance.displayName)"
             )
         }
-        parts.append("Duration \(RunLabFormatting.formatDuration(seconds: session.activeDurationSeconds))")
+        parts.append("Duration \(RunLabFormatting.formatWorkoutTime(session.activeDurationSeconds))")
         for item in workoutMetrics(for: session, analysis: analysis, includeTime: false) {
             let label = item.label == "Avg HR" ? "Average heart rate" : item.label
             parts.append("\(label) \(item.value)")
