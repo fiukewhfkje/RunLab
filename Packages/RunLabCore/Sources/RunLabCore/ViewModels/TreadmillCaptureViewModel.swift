@@ -136,6 +136,15 @@ public final class TreadmillCaptureViewModel {
         }
     }
 
+    public func resumeConnection() {
+        guard !isReplayMode, hasActiveLivePeripheral else { return }
+        liveClient.resumeConnection()
+    }
+
+    public var waitingForTelemetry: Bool {
+        isRecording && !isReplayMode && !isPaused && (recordedSampleCount == 0 || isSignalStale)
+    }
+
     public func startRecording() {
         guard !isRecording else { return }
         let now = nowProvider()
@@ -146,7 +155,8 @@ public final class TreadmillCaptureViewModel {
         manualPauseIntervals = []
         staleIntervals = []
         pauseStartedAt = nil
-        staleStartedAt = isSignalStale ? now : nil
+        isSignalStale = false
+        staleStartedAt = nil
         recordingStartedAt = now
         elapsedSeconds = 0
         recordedSampleCount = 0
@@ -388,6 +398,9 @@ public final class TreadmillCaptureViewModel {
                 parserWarnings.append(warning)
             }
         case .signalStale(let since):
+            latestSpeedMetersPerSecond = nil
+            latestInclinePercent = nil
+            guard isRecording else { return }
             isSignalStale = true
             if isRecording && staleStartedAt == nil {
                 staleStartedAt = clampedStaleStart(since)

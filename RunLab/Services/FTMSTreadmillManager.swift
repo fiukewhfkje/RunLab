@@ -229,15 +229,30 @@ final class FTMSTreadmillManager: NSObject, TreadmillBLEClientProtocol,
         emit(.stateChanged(.disconnected(reason: reason)))
     }
 
+    func resumeConnection() {
+        guard let device = selected, central.state == .poweredOn else { return }
+        switch device.state {
+        case .disconnected:
+            reconnect(device)
+        case .connected:
+            guard isNotifying,
+                  let ftms = device.services?.first(where: { $0.uuid == service }),
+                  let data = ftms.characteristics?.first(where: { $0.uuid == telemetry }) else { return }
+            if !data.isNotifying || isStale || assembler.lastDate == nil {
+                device.setNotifyValue(true, for: data)
+            }
+        default: break
+        }
+    }
+
     func beginSession() {
         flushTask?.cancel()
         flushTask = nil
         assembler = .init()
         staleTask?.cancel()
         staleTask = nil
-        if selected != nil && isNotifying && !isStale {
-            watchSignal(since: Date())
-        }
+        isStale = false
+        resumeConnection()
     }
 
     func finalizeSessionRecord(machineLabel: String?) async -> TreadmillSessionRecord? {
@@ -252,7 +267,17 @@ final class FTMSTreadmillManager: NSObject, TreadmillBLEClientProtocol,
     }
 
     func centralManager(_ central: CBCentralManager, didFailToConnect peripheral: CBPeripheral, error: Error?) {
-        if peripheral === selected { finish("Couldn’t connect to \(label). Wake the treadmill and try again.") }
+        guard peripheral === selected else { return }
+        if connectTimeoutTask != nil || central.state != .poweredOn {
+            return finish("Couldn’t connect to \(label). Wake the treadmill and try again.")
+        }
+        reconnectTask?.cancel()
+        reconnectTask = Task { [weak self, weak peripheral] in
+            do { try await Task.sleep(for: .seconds(3)) } catch { return }
+            guard let self, let peripheral, peripheral === self.selected,
+                  peripheral.state == .disconnected, self.central.state == .poweredOn else { return }
+            self.reconnect(peripheral)
+        }
     }
 
     func centralManager(_ central: CBCentralManager, didDisconnectPeripheral peripheral: CBPeripheral, error: Error?) {
@@ -271,13 +296,12 @@ final class FTMSTreadmillManager: NSObject, TreadmillBLEClientProtocol,
             emit(.signalStale(since: staleSince))
         }
         guard central.state == .poweredOn else { return finish("Connection lost. Try scanning again.") }
-        if reconnectTask == nil {
-            reconnectTask = Task { [weak self] in
-                do { try await Task.sleep(for: .seconds(20)) } catch { return }
-                guard !Task.isCancelled else { return }
-                self?.finish("Connection lost. Try scanning again.")
-            }
-        }
+        reconnect(peripheral)
+    }
+
+    private func reconnect(_ peripheral: CBPeripheral) {
+        reconnectTask?.cancel()
+        reconnectTask = nil
         emit(.stateChanged(.reconnecting(deviceName: label)))
         central.connect(peripheral)
     }
@@ -316,7 +340,7 @@ final class FTMSTreadmillManager: NSObject, TreadmillBLEClientProtocol,
         reconnectTask?.cancel()
         reconnectTask = nil
         emit(.stateChanged(.connected(deviceName: label)))
-        if !isStale && staleTask == nil { watchSignal(since: Date()) }
+
     }
 
     private func watchSignal(since date: Date) {
@@ -327,6 +351,7 @@ final class FTMSTreadmillManager: NSObject, TreadmillBLEClientProtocol,
             self.staleTask = nil
             self.isStale = true
             self.emit(.signalStale(since: date))
+            self.resumeConnection()
         }
     }
 

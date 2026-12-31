@@ -7,6 +7,8 @@ private final class ReliabilityMockBLE: TreadmillBLEClientProtocol, @unchecked S
     var scanCount = 0
     var connectCount = 0
     var beginSessionCount = 0
+    var resumes = 0
+    @MainActor func resumeConnection() { resumes += 1 }
 
     func events() -> AsyncStream<BLEClientEvent> { channel.stream }
     func emit(_ event: BLEClientEvent) { channel.continuation.yield(event) }
@@ -27,6 +29,33 @@ struct BLEReliabilityRegressionTests {
             await Task.yield()
         }
         try #require(ready())
+    }
+
+    @MainActor @Test func quietTreadmillStartsAndRecoversWithoutResettingCapture() async throws {
+        let ble = ReliabilityMockBLE()
+        let vm = TreadmillCaptureViewModel(liveClient: ble)
+        vm.resumeConnection()
+        #expect(ble.resumes == 0)
+        ble.emit(.stateChanged(.connected(deviceName: "T6")))
+        ble.emit(.signalStale(since: Date()))
+        ble.emit(.sampleReceived(.init(timestamp: Date(), elapsedMonotonicSeconds: 0, speedMetersPerSecond: 0)))
+        ble.emit(.signalStale(since: Date()))
+        try await eventually { vm.packetCount == 1 && vm.latestSpeedMetersPerSecond == nil }
+        #expect(vm.isConnected && !vm.isSignalStale)
+        vm.startRecording()
+        #expect(vm.waitingForTelemetry)
+        vm.resumeConnection()
+        #expect(ble.resumes == 1 && ble.beginSessionCount == 1)
+        ble.emit(.sampleReceived(.init(timestamp: Date(), elapsedMonotonicSeconds: 1, speedMetersPerSecond: 2)))
+        try await eventually { vm.recordedSampleCount == 1 }
+        #expect(!vm.waitingForTelemetry)
+        ble.emit(.signalStale(since: Date()))
+        try await eventually { vm.waitingForTelemetry }
+        #expect(vm.latestSpeedMetersPerSecond == nil)
+        ble.emit(.signalResumed(at: Date()))
+        ble.emit(.sampleReceived(.init(timestamp: Date(), elapsedMonotonicSeconds: 7, speedMetersPerSecond: 3)))
+        try await eventually { vm.recordedSampleCount == 2 }
+        #expect(!vm.waitingForTelemetry && vm.isRecording)
     }
 
     @Test func shortDisconnectBreaksSpeedIntegrationAndRecordsGap() throws {

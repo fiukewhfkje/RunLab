@@ -417,12 +417,6 @@ struct CaptureTabView: View {
                     .buttonStyle(RunLabSecondaryButtonStyle())
                 }
             }
-
-            if showsSignalWarning {
-                Label("Signal paused. Showing last readings.", systemImage: "exclamationmark.triangle")
-                    .font(.footnote)
-                    .foregroundStyle(RunLabTheme.warning)
-            }
         }
         .padding(.horizontal, RunLabSpacing.lg)
         .padding(.vertical, RunLabSpacing.md)
@@ -622,7 +616,6 @@ struct CaptureTabView: View {
                             .frame(maxWidth: .infinity)
                     }
                     .buttonStyle(RunLabPrimaryButtonStyle())
-                    .disabled(captureVM.isSignalStale)
                 }
             }
             .padding(.horizontal, RunLabSpacing.lg)
@@ -664,13 +657,15 @@ struct CaptureTabView: View {
     }
 
     private var showsSignalWarning: Bool {
-        captureVM.isSignalStale || isLiveConnectionLost
+        captureVM.waitingForTelemetry || isLiveConnectionLost
     }
 
     private var liveStatusLabel: String {
-        if showsSignalWarning {
-            return "STALE"
+        if isLiveConnectionLost {
+            if case .reconnecting = state { return "RECONNECTING" }
+            return "OFFLINE"
         }
+        if captureVM.waitingForTelemetry { return "WAITING" }
         if captureVM.isReplayMode {
             return "REPLAY"
         }
@@ -721,9 +716,8 @@ struct CaptureTabView: View {
     }
 
     private var statusDotColor: Color {
-        if showsSignalWarning {
-            return RunLabTheme.warning
-        }
+        if isLiveConnectionLost { return RunLabTheme.warning }
+        if captureVM.waitingForTelemetry { return .secondary }
         if captureVM.isRecording && !captureVM.isPaused {
             return RunLabTheme.critical
         }

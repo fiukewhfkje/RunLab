@@ -330,6 +330,7 @@
 				CODE_SIGN_IDENTITY = "iPhone Developer";
 				CURRENT_PROJECT_VERSION = 2;
 				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = "RunLab-Info.plist";
 				INFOPLIST_KEY_CFBundleDisplayName = RunLab;
 				INFOPLIST_KEY_NSBluetoothAlwaysUsageDescription = "RunLab connects read-only to FTMS Bluetooth treadmills to record speed, incline, and distance during your treadmill workout. RunLab never sends commands to control your treadmill.";
 				INFOPLIST_KEY_NSHealthShareUsageDescription = "RunLab reads your workouts, heart rate, cardio recovery, active and resting energy, distance, steps, running metrics, date of birth, and cardio fitness to analyze workouts on this iPhone.";
@@ -475,6 +476,7 @@
 				CODE_SIGN_IDENTITY = "iPhone Developer";
 				CURRENT_PROJECT_VERSION = 2;
 				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = "RunLab-Info.plist";
 				INFOPLIST_KEY_CFBundleDisplayName = RunLab;
 				INFOPLIST_KEY_NSBluetoothAlwaysUsageDescription = "RunLab connects read-only to FTMS Bluetooth treadmills to record speed, incline, and distance during your treadmill workout. RunLab never sends commands to control your treadmill.";
 				INFOPLIST_KEY_NSHealthShareUsageDescription = "RunLab reads your workouts, heart rate, cardio recovery, active and resting energy, distance, steps, running metrics, date of birth, and cardio fitness to analyze workouts on this iPhone.";

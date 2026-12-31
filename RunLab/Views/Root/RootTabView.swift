@@ -49,6 +49,7 @@ struct RootTabView: View {
         .preferredColorScheme(appStore.preferences.appearance.preferredColorScheme)
         .onChange(of: scenePhase) { _, newPhase in
             guard newPhase == .active, launchStage == .ready else { return }
+            captureVM.resumeConnection()
             Task { await appStore.syncIfStale() }
         }
         .task(id: scenePhase == .background) {
