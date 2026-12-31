@@ -11,7 +11,6 @@ struct WorkoutDetailView: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     @State private var manual = false
     @State private var focusInclineOnManual = false
-    @State private var matching = false
     @State private var beltID: UUID?
     @State private var exporting = false
     @State private var document: RunCSV?
@@ -125,9 +124,6 @@ struct WorkoutDetailView: View {
                 focusIncline: focusInclineOnManual
             )
         }
-        .sheet(isPresented: $matching) {
-            SessionMatchSheet(appStore: appStore, sessionID: run?.id ?? sessionID)
-        }
         .sheet(isPresented: $showShareCard) {
             if let run, let analysis = appStore.analysis(for: run.id) {
                 RunShareCardSheet(
@@ -192,10 +188,6 @@ struct WorkoutDetailView: View {
 
     @ViewBuilder
     private func actions(_ run: MatchedRunSession) -> some View {
-        if run.isIndoorFootWorkout && !run.isMatched && appStore.hasMatchCandidates(for: run.id) {
-            Button(run.healthKitWorkout == nil ? "Match with Watch" : "Match with Treadmill",
-                   systemImage: "link") { matching = true }
-        }
         if run.isIndoorFootWorkout && run.treadmillSession == nil {
             Button("Add Incline", systemImage: "arrow.up.right") {
                 focusInclineOnManual = true
@@ -211,10 +203,9 @@ struct WorkoutDetailView: View {
 
     private func content(_ run: MatchedRunSession) -> some View {
         let analysis = appStore.analysis(for: run.id)
-        let canMatch = run.isIndoorFootWorkout && !run.isMatched && appStore.hasMatchCandidates(for: run.id)
         return ScrollView {
             VStack(alignment: .leading, spacing: RunLabSpacing.lg) {
-                heroSummary(run, analysis: analysis, canMatch: canMatch)
+                heroSummary(run, analysis: analysis)
 
                 warningsBanner(run)
 
@@ -332,7 +323,7 @@ struct WorkoutDetailView: View {
         return elevation
     }
 
-    private func heroSummary(_ run: MatchedRunSession, analysis: WorkoutAnalysisSnapshot?, canMatch: Bool) -> some View {
+    private func heroSummary(_ run: MatchedRunSession, analysis: WorkoutAnalysisSnapshot?) -> some View {
         let primaryDistance = run.displayDistance
         let avgSpeed: Double? = {
             if let s = analysis?.averageSpeedMetersPerSecond, s > 0.1, s.isFinite {
@@ -388,19 +379,6 @@ struct WorkoutDetailView: View {
             if !stats.isEmpty {
                 Divider()
                 heroStatStrip(stats)
-            }
-
-            if canMatch {
-                Button {
-                    matching = true
-                } label: {
-                    Label(
-                        run.healthKitWorkout == nil ? "Match with Watch" : "Match with Treadmill",
-                        systemImage: "link"
-                    )
-                    .frame(maxWidth: .infinity)
-                }
-                .buttonStyle(RunLabSecondaryButtonStyle())
             }
 
             Divider()

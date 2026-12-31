@@ -199,7 +199,7 @@ public final class RunLabAppStore {
             statusNotice = AppStatusNotice(
                 tone: .warning,
                 message: "Apple Health is unavailable on this device.",
-                detail: "You can still record Bluetooth FTMS treadmill sessions or log manual run totals."
+                detail: "You can still log manual run totals."
             )
             return
         }

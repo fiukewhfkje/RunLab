@@ -142,20 +142,17 @@ struct RunLabEmptyStateView: View {
     let title: String
     let systemImage: String
     let description: String
-    let onConnectTreadmill: (() -> Void)?
     let onLogManualRun: (() -> Void)?
 
     init(
         title: String = "No Runs Yet",
         systemImage: String = "figure.run",
-        description: String = "Record an indoor run on Apple Watch, connect a treadmill, or log one manually.",
-        onConnectTreadmill: (() -> Void)? = nil,
+        description: String = "Record an indoor run on Apple Watch or log one manually.",
         onLogManualRun: (() -> Void)? = nil
     ) {
         self.title = title
         self.systemImage = systemImage
         self.description = description
-        self.onConnectTreadmill = onConnectTreadmill
         self.onLogManualRun = onLogManualRun
     }
 
@@ -166,14 +163,6 @@ struct RunLabEmptyStateView: View {
             Text(description)
         } actions: {
             VStack(spacing: RunLabSpacing.sm) {
-                if let onConnectTreadmill {
-                    Button(action: onConnectTreadmill) {
-                        Label("Connect Treadmill", systemImage: "dot.radiowaves.left.and.right")
-                            .frame(maxWidth: .infinity)
-                    }
-                    .buttonStyle(RunLabPrimaryButtonStyle())
-                }
-
                 if let onLogManualRun {
                     Button(action: onLogManualRun) {
                         Label("Log a Run", systemImage: "pencil.line")

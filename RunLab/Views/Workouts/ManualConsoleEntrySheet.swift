@@ -341,7 +341,7 @@ struct ManualConsoleEntrySheet: View {
             return
         }
         if existing?.treadmillSession.map({ $0.manualEntry == nil }) == true {
-            failure = "This workout already has a Bluetooth treadmill recording."
+            failure = "This workout already has a saved treadmill recording."
             return
         }
         saving = true

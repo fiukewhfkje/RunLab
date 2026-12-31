@@ -478,11 +478,13 @@ public struct TreadmillSessionRecord: Codable, Sendable, Equatable, Identifiable
         self.parserWarnings = parserWarnings
     }
 
+    private static let trailingSignalLossMergeWindow: TimeInterval = 0.4
+
     mutating func trimTrailingSignalLoss() {
         guard captureMode == .ftmsLive,
               let tail = interruptionIntervals.last, tail.end == endDate,
               let last = samples.last?.timestamp, last >= startDate, last < endDate,
-              tail.start <= last.addingTimeInterval(FTMSSessionAssembler.mergeWindow) else { return }
+              tail.start <= last.addingTimeInterval(Self.trailingSignalLossMergeWindow) else { return }
         let supportedEnd = max(last, manualPauseIntervals?.map(\.end).max() ?? last)
         guard supportedEnd < endDate else { return }
         endDate = supportedEnd

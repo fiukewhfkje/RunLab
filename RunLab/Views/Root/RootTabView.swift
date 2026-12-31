@@ -3,7 +3,6 @@ import SwiftUI
 
 struct RootTabView: View {
     @Bindable var appStore: RunLabAppStore
-    @Bindable var captureVM: TreadmillCaptureViewModel
 
     let healthService: HealthKitService
     let localStore: LocalSessionStore
@@ -14,7 +13,7 @@ struct RootTabView: View {
     }
 
     private enum RootTab: Hashable {
-        case overview, workouts, capture, lab
+        case overview, workouts, lab
     }
 
     @Environment(\.scenePhase) private var scenePhase
@@ -24,7 +23,6 @@ struct RootTabView: View {
     @State private var selectedTab: RootTab = .overview
     @State private var labSection: LabSection = .trends
     @State private var labDeepLink: LabDeepLink?
-    @State private var selectedWorkoutID: UUID?
     @State private var workoutsResetToken = UUID()
     @State private var showingSettings: Bool = false
     @State private var previewAfterSettings = false
@@ -92,11 +90,9 @@ struct RootTabView: View {
         TabView(selection: $selectedTab) {
             OverviewTabView(
                 appStore: appStore,
-                onOpenCapture: { selectedTab = .capture },
                 onOpenManualEntry: { showingManualEntry = true },
                 onOpenWorkouts: {
                     workoutsResetToken = UUID()
-                    selectedWorkoutID = nil
                     selectedTab = .workouts
                 },
                 onOpenLab: { section, anchor in
@@ -111,23 +107,11 @@ struct RootTabView: View {
 
             WorkoutsTabView(
                 appStore: appStore,
-                selectedSessionID: $selectedWorkoutID,
                 resetToken: workoutsResetToken,
-                onOpenCapture: { selectedTab = .capture },
                 onOpenSettings: { showingSettings = true }
             )
             .tabItem { Label("Workouts", systemImage: "list.bullet") }
             .tag(RootTab.workouts)
-
-            CaptureTabView(
-                appStore: appStore,
-                captureVM: captureVM,
-                onSavedSession: selectSession,
-                onOpenManualEntry: { showingManualEntry = true },
-                onOpenSettings: { showingSettings = true }
-            )
-            .tabItem { Label("Treadmill", systemImage: "dot.radiowaves.left.and.right") }
-            .tag(RootTab.capture)
 
             LabTabView(
                 appStore: appStore,
@@ -170,10 +154,5 @@ struct RootTabView: View {
         .sheet(isPresented: $showingManualEntry) {
             ManualConsoleEntrySheet(appStore: appStore, existingSessionID: nil)
         }
-    }
-
-    private func selectSession(_ id: UUID) {
-        selectedWorkoutID = id
-        selectedTab = .workouts
     }
 }

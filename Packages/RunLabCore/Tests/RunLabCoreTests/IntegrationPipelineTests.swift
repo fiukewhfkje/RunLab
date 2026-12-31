@@ -4,40 +4,33 @@ import Testing
 
 @Suite("End-to-End Pipeline Integration")
 struct IntegrationPipelineTests {
-    @Test("FTMS replay -> SessionMatcher -> WorkoutAnalyzer -> LocalSessionStore -> CSV round-trip")
+    @Test("Treadmill record -> SessionMatcher -> WorkoutAnalyzer -> LocalSessionStore -> CSV round-trip")
     func fullRealSessionPipeline() async throws {
-        let replay = FTMSReplayClient(scenario: .rollingHills, playbackInterval: 0)
-        actor Collector {
-            var discovered: [DiscoveredTreadmill] = []
-            var samples: [TreadmillSample] = []
-            func record(_ event: BLEClientEvent) {
-                switch event {
-                case .discovered(let devices): discovered = devices
-                case .sampleReceived(let sample): samples.append(sample)
-                default: break
-                }
-            }
+        let start = Date(timeIntervalSince1970: 1_767_000_000)
+        let samples = (0...60).map { t -> TreadmillSample in
+            let seconds = Double(t)
+            return TreadmillSample(
+                timestamp: start.addingTimeInterval(seconds),
+                elapsedMonotonicSeconds: seconds,
+                speedMetersPerSecond: 2.5,
+                inclinePercent: 3.0 + 3.0 * sin(seconds * .pi / 15.0),
+                cumulativeDistanceMeters: seconds * 2.5,
+                elapsedTreadmillSeconds: seconds,
+                qualityFlag: .good,
+                distanceProvenance: .treadmillMeasured
+            )
         }
-        let collector = Collector()
-        let stream = replay.events()
-        let consumer = Task {
-            for await event in stream {
-                await collector.record(event)
-            }
-        }
-
-        await replay.startScanning()
-        try await Task.sleep(for: .milliseconds(30))
-        let device = try #require(await collector.discovered.first)
-        await replay.connect(to: device.id)
-        try await Task.sleep(for: .milliseconds(80))
-        await replay.disconnect()
-        consumer.cancel()
-
-        let receivedSamples = await collector.samples
-        let treadmillSession = await replay.sessionRecord()
+        let treadmillSession = TreadmillSessionRecord(
+            startDate: start,
+            endDate: start.addingTimeInterval(60),
+            captureMode: .syntheticDemo,
+            machineLabel: "Demo · Rolling hills",
+            featureFlags: TreadmillFeatureFlags(rawMachineFeatures: 0x100c),
+            samples: samples,
+            totalDistanceMeters: 150,
+            totalDistanceProvenance: .treadmillMeasured
+        )
         #expect(!treadmillSession.samples.isEmpty)
-        #expect(!receivedSamples.isEmpty)
         #expect(treadmillSession.hasInclineTelemetry)
 
         let duration = treadmillSession.window.duration

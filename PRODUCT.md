@@ -8,36 +8,39 @@ ios
 
 ## Stack
 
-Swift 6, SwiftUI, Swift Charts, HealthKit (read-only), CoreBluetooth (FTMS read-only), and a local cross-platform Swift Package (`RunLabCore`, iOS 17+ / macOS 14+) for deterministic native unit testing without requiring an iOS Simulator. Project generated via XcodeGen (`project.yml`).
+Swift 6, SwiftUI, Swift Charts, HealthKit (read access + optional Cardio Fitness write), and a local cross-platform Swift Package (`RunLabCore`, iOS 17+ / macOS 14+) for deterministic native unit testing without requiring an iOS Simulator. Project generated via XcodeGen (`project.yml`).
+
+> Live Bluetooth FTMS acquisition (CoreBluetooth) and manual Watch-to-treadmill matching UI have been removed from the live app and archived at git tag `pre-bluetooth-removal`.
 
 ## Users
 
-Primary user: a high-school junior interested in biomedical engineering who runs indoors on a Bluetooth-capable treadmill (BowFlex T6 / FTMS-class) while recording workouts with an Apple Watch SE and iPhone 15, plus 10–15 private TestFlight testers (friends/family).
+Primary user: a student interested in biomedical engineering who runs indoors on a treadmill while recording workouts with an Apple Watch and iPhone, plus a small group of private TestFlight testers (friends/family).
 
 ## Product Purpose
 
-RunLab is a private, local-only native iOS application that closes documented gaps in Apple Fitness and Strava for indoor treadmill runners: estimating indoor cardiovascular fitness (VO₂ max), flat-equivalent finishing times on hilly treadmill runs, indoor race-time predictions, automatic running records with indoor and outdoor filters, synchronized multi-channel workout charts, automatic interval detection, and Watch-vs-treadmill measurement agreement analysis.
+RunLab is a private, local-only native iOS application for post-run analysis of Apple Watch workouts with a focus on indoor treadmill running: importing workouts across activities from Apple Health, logging manual console details (distance, duration, grade/incline, notes), preserving legacy saved treadmill sessions, and presenting transparent, provenance-labeled analytics including experimental indoor VO₂ max estimates, flat-equivalent pace when incline data exists, decoupled indoor race-time predictions, running records, synchronized workout charts, and run comparisons.
 
 ## Positioning
 
-Apple Fitness excludes indoor treadmill workouts from Cardio Fitness (VO₂ max), and Strava excludes indoor treadmill workouts from Performance Predictions. RunLab combines read-only Apple HealthKit data with direct Bluetooth FTMS treadmill telemetry (or manual console entries) on-device to deliver transparent, provenance-labeled indoor running analytics backed by open laboratory validation (Trinity College Dublin dataset, CC BY 4.0).
+Apple Health and Fitness focus on outdoor runs for Cardio Fitness (VO₂ max) and provide limited post-run treadmill analytics. RunLab takes an **Apple Health-first** approach—reading existing Apple Watch workouts and optionally accepting manual console entries—to surface provenance-labeled summaries and experimental indoor models grounded in reproducible offline research (`research/`, Trinity College Dublin dataset, CC BY 4.0) without pretending consumer estimates match laboratory gas exchange.
 
 ## Operating Context
 
-- Workouts are recorded with Apple's built-in Apple Watch Workout app (Indoor Run) while the iPhone optionally captures live read-only FTMS treadmill telemetry in the foreground, or the runner logs console totals afterward.
+- Workouts are recorded with Apple's built-in Apple Watch Workout app and imported automatically via Apple Health (foreground sync and background delivery).
+- Runners can optionally log standalone treadmill workouts or add/edit console distance, duration, grade/incline, and notes afterward via manual console entry.
+- Previously saved local treadmill sessions (from before `pre-bluetooth-removal`) remain readable and preserved with their original telemetry and provenance.
 - Everything runs locally on the iPhone with zero accounts, servers, CloudKit sync, or third-party analytics.
-- Users open the app after a run to learn what Apple and Strava could not tell them—without coaching prompts, workout ratings, or training plans.
-- Demo Mode (strictly isolated synthetic workouts) lets the user explore every feature and demonstrate the app for friends or college admissions without polluting real data or Apple Health.
+- Users open the app after a run to learn what their recorded data supports—without coaching prompts, workout ratings, or training plans.
 
 ## Capabilities and Constraints
 
-- **Read-only Apple HealthKit:** never writes experimental estimates or synthetic data to HealthKit.
-- **Read-only Bluetooth FTMS (`0x1826` / `0x2ACC` / `0x2ACD`):** subscribe-only; never issues belt speed or incline commands (`0x2AD9`).
-- **No coaching bloat:** personalized training speeds, target HR zones, workout effort/RPE scores, and training load are explicitly out of scope.
-- **Scientific honesty:** strictly separate Measured (Watch / Treadmill), Manual Input, Derived, and Experimental Estimate values; never fabricate missing data (e.g., never substitute 0% incline when incline is missing); explicitly withhold estimates with clear explanations when eligibility criteria are unmet.
+- **Apple Health-first with optional VO₂ max write:** reads workouts, heart rate, cardio recovery, energy, distance, steps, running metrics, date of birth, and Cardio Fitness. Writes eligible indoor run VO₂ max estimates to Apple Health Cardio Fitness **only** when the user turns on **Sync Indoor VO₂ to Health** and grants Cardio Fitness write permission.
+- **3-tab navigation:** **Overview**, **Workouts**, and **Progress** (plus **Settings** toolbar sheet). No live Bluetooth capture tab and no manual Watch-to-treadmill matching UI.
+- **Legacy saved session support & manual console:** locally stored treadmill sessions saved before `pre-bluetooth-removal` continue to decode and display accurately. Manual console entries remain available and explicitly labeled as manual inputs.
+- **No coaching bloat:** personalized training speeds, target HR zones, workout effort/RPE scores, streaks, and training load are explicitly out of scope.
+- **Scientific honesty:** strictly separate Measured (Watch / legacy treadmill), Manual Input, Derived, and Experimental Estimate values; never fabricate missing data (e.g., never substitute `0%` incline when incline is missing); explicitly withhold estimates with clear explanations when eligibility criteria are unmet; do not claim experimental indoor VO₂ max or threshold models are clinically validated or equivalent to laboratory testing.
 - **Decoupled race prediction:** race time predictions must not depend on estimated VO₂ max so VO₂ max estimation error does not contaminate race predictions.
-- **Units & appearance (inferred default confirmed in thread):** miles/mph default (switchable to metric km/km/h); dark appearance initially (switchable to System/Light); minimum OS iOS 17.0.
-- **Autonomous overnight assumptions:** tab organization (Overview, Workouts, Capture, Lab + Settings toolbar), visual tint selection, and default synthetic demo scenarios were chosen autonomously per user authorization ("just use your and the subagents' best judgement without me").
+- **Units & appearance:** miles/mph default (switchable to metric km/km/h); dark appearance default (switchable to Light/Auto); minimum OS iOS 17.0.
 
 ## Brand Commitments
 
@@ -46,9 +49,10 @@ Apple Fitness excludes indoor treadmill workouts from Cardio Fitness (VO₂ max)
 
 ## Evidence on Hand
 
-- Trinity College Dublin Human Performance Laboratory Graded Incremental Test Data (`doi:10.5281/zenodo.10841412`, CC BY 4.0) evaluated via reproducible Python validation script for VO₂ max and experimental lactate threshold models.
-- Existing project documentation in `docs/Feasibility.md`, `docs/Architecture.md`, `docs/Methods.md`, and `AGENTS.md`.
-- Physical BowFlex treadmill FTMS behavior and real Apple Watch SE HealthKit imports are unverified until physical device testing by the user.
+- Trinity College Dublin Human Performance Laboratory Graded Incremental Test Data (`doi:10.5281/zenodo.10841412`, CC BY 4.0) evaluated via reproducible offline Python scripts under `research/` for VO₂ max and experimental lactate threshold benchmarking.
+- Offline benchmark metrics characterize model behavior on laboratory graded tests; they do **not** validate individual accuracy on uncalibrated consumer wrist heart-rate sensors or home treadmills.
+- Existing project documentation in `docs/Architecture.md`, `docs/Methods.md`, `docs/Feasibility.md`, and `AGENTS.md`.
+- Archived pre-removal Bluetooth FTMS acquisition and manual matching code remains available at git tag `pre-bluetooth-removal`.
 
 ## Product Principles
 
@@ -60,5 +64,5 @@ Apple Fitness excludes indoor treadmill workouts from Cardio Fitness (VO₂ max)
 
 ## Accessibility & Inclusion
 
-- Dynamic Type across all screens with tabular monospaced digits for live and historical telemetry.
+- Dynamic Type across all screens with tabular monospaced digits for telemetry and summaries.
 - Minimum 44×44 pt touch targets, VoiceOver labels carrying provenance and units, Reduce Motion respect, and color-independent provenance/quality indicators (text/icons alongside color).

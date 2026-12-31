@@ -139,13 +139,11 @@ final class WorkoutDelivery: NSObject, UIApplicationDelegate {
 @MainActor
 struct RunLabApp: App {
     @UIApplicationDelegateAdaptor(WorkoutDelivery.self) private var delivery
-    @State private var captureVM = TreadmillCaptureViewModel(liveClient: FTMSTreadmillManager())
 
     var body: some Scene {
         WindowGroup {
             RootTabView(
                 appStore: delivery.appStore,
-                captureVM: captureVM,
                 healthService: delivery.healthService,
                 localStore: delivery.localStore,
                 delivery: delivery

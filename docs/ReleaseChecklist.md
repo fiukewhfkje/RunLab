@@ -1,18 +1,24 @@
-# RunLab TestFlight checklist
+# RunLab TestFlight Checklist
 
-## Build checks
+## Build Checks
 
-Use a personal Debug build for Preview Onboarding and BLE Diagnostics, including treadmill replay. Release omits these controls for everyone, including the developer. Preview choices are simulated. Only the system Health Access sheet can change real permissions.
+Use a personal Debug build for **Preview Onboarding**. Release builds omit developer preview controls for everyone, including the developer. Preview choices are simulated; only the system Health access sheet changes real permissions.
+
+Live Bluetooth FTMS acquisition and manual matching UI have been removed (archived at git tag `pre-bluetooth-removal`).
 
 1. Run `swift test --package-path Packages/RunLabCore --jobs 2`.
-2. Select the intended Apple Developer team locally and archive the Release scheme for iOS.
-3. Run `python3 scripts/check-release.py "/path/to/RunLab.xcarchive/Products/Applications/RunLab.app"`. It checks the signature, HealthKit and background delivery entitlements, privacy strings and known developer labels. The Debug build should fail the label check.
-4. Validate the archive in Xcode Organizer. Confirm the bundle identifier, unique build number, distribution team, privacy disclosures and tester group before uploading. A locally signed Release build alone does not verify distribution.
+2. Select the intended Apple Developer team locally and archive the **Release** scheme for iOS.
+3. Run `python3 scripts/check-release.py "/path/to/RunLab.xcarchive/Products/Applications/RunLab.app"`. It checks the signature, HealthKit and background delivery entitlements, privacy strings, and known developer labels. The Debug build should fail the developer-label check.
+4. Validate the archive in Xcode Organizer. Confirm the bundle identifier, unique build number, distribution team, App Privacy disclosures, and tester group before uploading.
 
-## Physical device checks before inviting testers
+## Physical Device Checks Before Inviting Testers
 
-- Use a clean test device for onboarding. Try limited Health access, then expanded access. Check that the same workout appears once after refreshing.
-- Save a Watch workout with a pause while RunLab is in the background. Check delivery after the phone unlocks, then try Sync Now. Compare active time and the pause against Fitness.
-- Check a known treadmill distance and grade. Inspect a mile and a kilometer split across a pause. Verify missing segments stay marked and a total alone produces no splits.
-- With a disposable test workout, verify local deletion survives sync and relaunch. Restore Hidden Workouts imports accessible Health records. It cannot recover deleted local treadmill traces or manual notes.
-- On a test account, check denied Cardio Fitness write access, restore access, retry the export and check for a single sample in Health. Verify developer controls are absent in Release, including at large text sizes.
+- Confirm the **3-tab shell** (**Overview**, **Workouts**, **Progress**) launches with no Bluetooth prompt, no Capture/Treadmill tab, and no manual Watch/treadmill matching UI.
+- On a clean test device, walk through onboarding with limited Health access, then expand access and refresh. Verify each workout appears once.
+- Save a Watch workout containing a pause while RunLab is in the background. Confirm delivery after unlock and via **Settings → Sync Now**, and compare active time and pause placement against Apple Fitness.
+- Verify manual console entry (standalone workout logging and editing incline/notes on a Watch run) persists across relaunch with manual provenance intact.
+- On an upgraded store containing pre-`pre-bluetooth-removal` treadmill sessions, confirm legacy sessions decode and display with their original traces and provenance.
+- Inspect a mile/km split across a pause and confirm missing segments stay marked and a distance total alone produces no splits.
+- With a disposable test workout, verify local deletion survives sync and relaunch. Confirm **Restore Hidden Workouts** reimports accessible Health records only (not deleted local treadmill traces, manual entries, or notes).
+- On a test account, verify **Sync Indoor VO₂ to Health** while off, denied, and after enabling Cardio Fitness write access + **Retry VO₂ Export**; confirm a single Health sample is written for an eligible indoor run.
+- Confirm Debug-only controls (`Preview Onboarding`) are absent in Release, including at large Dynamic Type sizes.

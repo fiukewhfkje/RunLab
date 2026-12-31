@@ -3,9 +3,7 @@ import SwiftUI
 
 struct WorkoutsTabView: View {
     @Bindable var appStore: RunLabAppStore
-    @Binding var selectedSessionID: UUID?
     var resetToken: UUID = UUID()
-    let onOpenCapture: () -> Void
     let onOpenSettings: () -> Void
 
     private enum Filter: Hashable {
@@ -37,15 +35,10 @@ struct WorkoutsTabView: View {
         }
     }
 
-    private struct MatchTarget: Identifiable {
-        let id: UUID
-    }
-
     @State private var path: [UUID] = []
     @State private var calendar = false
     @State private var filter: Filter = .all
     @State private var adding = false
-    @State private var matchTarget: MatchTarget?
     @State private var deletion: MatchedRunSession?
     @State private var outdoorConfirmSession: MatchedRunSession?
     @State private var failure: String?
@@ -118,16 +111,6 @@ struct WorkoutsTabView: View {
             }
             .sheet(isPresented: $adding) {
                 ManualConsoleEntrySheet(appStore: appStore, existingSessionID: nil)
-            }
-            .sheet(item: $matchTarget) { target in
-                SessionMatchSheet(appStore: appStore, sessionID: target.id)
-            }
-            .onAppear {
-                consumeDeepLink()
-            }
-            .onChange(of: selectedSessionID) { _, newValue in
-                guard newValue != nil else { return }
-                consumeDeepLink()
             }
             .onChange(of: resetToken) { _, _ in
                 if !path.isEmpty { path = [] }
@@ -204,8 +187,7 @@ struct WorkoutsTabView: View {
                 RunLabEmptyStateView(
                     title: "No Workouts",
                     systemImage: "figure.mixed.cardio",
-                    description: "Record a workout on Apple Watch, connect a treadmill, or log a run or walk manually.",
-                    onConnectTreadmill: onOpenCapture,
+                    description: "Record a workout on Apple Watch or log a run or walk manually.",
                     onLogManualRun: { adding = true }
                 )
                 .listRowBackground(Color.clear)
@@ -275,12 +257,6 @@ struct WorkoutsTabView: View {
         .refreshable {
             await appStore.syncHealthKit(forceFullRefresh: false)
         }
-    }
-
-    private func consumeDeepLink() {
-        guard let id = selectedSessionID else { return }
-        path = [id]
-        selectedSessionID = nil
     }
 
     private func groupedByMonth(_ sessions: [MatchedRunSession]) -> [(month: Date, sessions: [MatchedRunSession])] {
@@ -406,7 +382,6 @@ struct WorkoutsTabView: View {
     }
 
     private func row(_ session: MatchedRunSession) -> some View {
-        let canMatch = !session.isMatched && appStore.hasMatchCandidates(for: session.id)
         let isPending = pending.contains(session.id)
 
         return rowContent(
@@ -420,17 +395,10 @@ struct WorkoutsTabView: View {
         .listRowBackground(RunLabTheme.surfacePrimary)
         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
             Button("Delete", systemImage: "trash", role: .destructive) { deletion = session }
-            if canMatch {
-                Button("Match", systemImage: "link") {
-                    matchTarget = MatchTarget(id: session.id)
-                }
-                .tint(RunLabTheme.speed)
-            }
         }
     }
 
     private func calendarRow(_ session: MatchedRunSession, isMatching: Bool, nonMatchingFilterLabel: String?) -> some View {
-        let canMatch = !session.isMatched && appStore.hasMatchCandidates(for: session.id)
         let isPending = pending.contains(session.id)
 
         return rowContent(
@@ -445,11 +413,6 @@ struct WorkoutsTabView: View {
         .opacity(isPending ? 0.6 : (isMatching ? 1.0 : 0.50))
         .disabled(isPending)
         .contextMenu {
-            if canMatch {
-                Button("Match", systemImage: "link") {
-                    matchTarget = MatchTarget(id: session.id)
-                }
-            }
             Button("Delete", systemImage: "trash", role: .destructive) {
                 deletion = session
             }
@@ -667,7 +630,7 @@ struct WorkoutsTabView: View {
             let isManual = session.treadmillSession?.manualEntry != nil
             HStack(spacing: 2) {
                 Image(systemName: "applewatch")
-                Image(systemName: isManual ? "pencil.line" : "dot.radiowaves.left.and.right")
+                Image(systemName: isManual ? "pencil.line" : session.activitySymbol)
             }
             .font(.caption)
             .imageScale(.small)
@@ -686,7 +649,7 @@ struct WorkoutsTabView: View {
                 .foregroundStyle(.secondary)
                 .accessibilityHidden(true)
         } else if session.treadmillSession != nil {
-            Image(systemName: "dot.radiowaves.left.and.right")
+            Image(systemName: session.activitySymbol)
                 .font(.caption)
                 .imageScale(.small)
                 .foregroundStyle(.secondary)

@@ -3,7 +3,6 @@ import SwiftUI
 
 struct OverviewTabView: View {
     @Bindable var appStore: RunLabAppStore
-    let onOpenCapture: () -> Void
     let onOpenManualEntry: () -> Void
     let onOpenWorkouts: () -> Void
     let onOpenLab: (LabSection, LabTrendAnchor?) -> Void
@@ -87,23 +86,10 @@ struct OverviewTabView: View {
     @ToolbarContentBuilder
     private var toolbarContent: some ToolbarContent {
         ToolbarItemGroup(placement: .topBarTrailing) {
-            Menu {
-                Button {
-                    onOpenCapture()
-                } label: {
-                    Label("Connect Treadmill", systemImage: "dot.radiowaves.left.and.right")
-                }
-
-                Button {
-                    onOpenManualEntry()
-                } label: {
-                    Label("Log Workout", systemImage: "pencil.line")
-                }
-            } label: {
+            Button(action: onOpenManualEntry) {
                 Image(systemName: "plus")
             }
-            .accessibilityLabel("Add workout")
-            .accessibilityHint("Connect a treadmill or log a workout.")
+            .accessibilityLabel("Log workout")
 
             Button(action: onOpenSettings) {
                 Image(systemName: "gearshape")
@@ -148,12 +134,6 @@ struct OverviewTabView: View {
                     }
                     .buttonStyle(RunLabSecondaryButtonStyle())
 
-                    Button(action: onOpenCapture) {
-                        Label("Connect Treadmill", systemImage: "dot.radiowaves.left.and.right")
-                            .frame(maxWidth: .infinity)
-                    }
-                    .buttonStyle(RunLabSecondaryButtonStyle())
-
                     Button(action: onOpenManualEntry) {
                         Label("Log Workout", systemImage: "pencil.line")
                             .frame(minHeight: 44)
@@ -167,15 +147,9 @@ struct OverviewTabView: View {
             ContentUnavailableView {
                 Label("No Workouts Yet", systemImage: "sportscourt")
             } description: {
-                Text("Connect a treadmill or log a workout.")
+                Text("Record a workout on Apple Watch or log one manually.")
             } actions: {
                 VStack(spacing: RunLabSpacing.sm) {
-                    Button(action: onOpenCapture) {
-                        Label("Connect Treadmill", systemImage: "dot.radiowaves.left.and.right")
-                            .frame(maxWidth: .infinity)
-                    }
-                    .buttonStyle(RunLabPrimaryButtonStyle())
-
                     Button(action: onOpenManualEntry) {
                         Label("Log Workout", systemImage: "pencil.line")
                             .frame(maxWidth: .infinity)

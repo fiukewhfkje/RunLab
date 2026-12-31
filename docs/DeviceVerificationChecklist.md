@@ -1,42 +1,50 @@
-# Ashton’s 15-minute RunLab device check
+# RunLab iPhone & Apple Watch Verification Checklist
 
-Have your unlocked iPhone 15, paired Apple Watch SE, Mac and BowFlex T6 ready. Start with the belt stopped. The clock assumes Xcode is installed and signing, device pairing and Health sync don’t need extra setup.
+Use an unlocked iPhone and paired Apple Watch to verify the **Apple Health-first** 3-tab app (**Overview**, **Workouts**, **Progress**). The old Bluetooth FTMS probe and manual Watch-to-treadmill matching checks are archived at git tag `pre-bluetooth-removal`.
 
-## 0:00–3:00 · Install on the phone
+## 1. Install & Launch
 
-- [ ] Open [RunLab.xcodeproj](../RunLab.xcodeproj) in Xcode. Select the blue **RunLab** project → **RunLab** app target → **Signing & Capabilities**.
-- [ ] Enable automatic signing, select your **Personal Team**, and use a unique bundle ID such as `com.yourname.RunLab.private1`. Keep **HealthKit** and [RunLab.entitlements](../RunLab/RunLab.entitlements) intact with `com.apple.developer.healthkit` set to true.
-- [ ] Choose **RunLab** and your **iPhone 15** as the destination. Press **⌘R**. Complete any device trust or Developer Mode prompts. Confirm the app launches on the phone.
-- [ ] If provisioning rejects HealthKit, record the exact error. Use a team that supports the capability before testing Health. Keep the entitlement in place. See [signing notes](Feasibility.md).
+- [ ] Open [RunLab.xcodeproj](../RunLab.xcodeproj) in Xcode, select the **RunLab** target → **Signing & Capabilities**.
+- [ ] Enable automatic signing with your team and a unique bundle ID. Keep **HealthKit**, background delivery, and [RunLab.entitlements](../RunLab/RunLab.entitlements) intact.
+- [ ] Run on your paired iPhone (**⌘R**). Confirm the app launches cleanly into onboarding (or the 3-tab shell if already onboarded).
+- [ ] Confirm **no Bluetooth permission prompt** appears and no **Treadmill / Capture** tab or **Match with Watch / Match with Treadmill** action is present.
 
-## 3:00–6:00 · Try the 14 synthetic runs
+## 2. Apple Health Onboarding & Optional VO₂ Write
 
-- [ ] **0–45 s** — Choose **Explore 14-Run Demo Mode** or switch on **Settings → Enable Demo Mode**. Open **Workouts → Rolling Hills 5K**. Drag across a chart. Check that HR, speed and incline follow the same time cursor.
-- [ ] **45–80 s** — Tap **Inspect Custom Segment → Middle 50%**. Move a boundary. Check that duration, distance and signal coverage update.
-- [ ] **80–105 s** — Open **… → Share Summary Card → Share PNG Summary**. Check the demo label and cancel the share sheet.
-- [ ] **105–145 s** — In **Lab**, tap the opposing arrows for **Compare Runs**. Pick two different runs, check the HR overlay, then swap A and B. A nonzero signed difference should reverse.
-- [ ] **145–180 s** — Open **Lab → Bench** for Dublin validation. In **Optical Wrist-HR Noise Robustness**, switch **Gaussian Only** to **+ ±10 bpm Outlier**. Look for higher M1 error at zero Gaussian noise.
+- [ ] On a fresh install, tap **Connect Apple Health** and verify the system Health sheet lists expected read types plus **Cardio Fitness** as the only write type.
+- [ ] Test **limited Health access** first, then expand access in Apple Health and tap **Settings → Sync Now**. Confirm each workout appears once (no Watch/iPhone duplicates).
+- [ ] Verify **Settings → Apple Health → Sync Indoor VO₂ to Health**:
+  - When **off**, RunLab does not write indoor VO₂ max estimates to Apple Health.
+  - When **on** with Cardio Fitness write permission **denied**, Settings shows permission guidance and **Retry VO₂ Export** (no crash or silent lie).
+  - After enabling Cardio Fitness write permission in Apple Health and tapping **Retry VO₂ Export**, confirm qualifying indoor estimates save once (no duplicate samples on repeat sync). Leave write access off if you want to keep estimates out of Apple Health.
 
-## 6:00–7:00 · Switch to real, read-only Health data
+## 3. Background Delivery, Pauses & Sync
 
-- [ ] Turn **Settings → Enable Demo Mode** off. Check that the synthetic banner and demo workouts disappear.
-- [ ] Under **Apple Health**, tap **Request Read Access**. Verify **zero write toggles** in the iOS permission sheet. If a write request appears, cancel and record it. Allow reads for workouts, HR, walking/running distance and steps. Review other requested reads individually.
-- [ ] If already authorized, review RunLab’s access in Health and tap **Sync Now**. Missing workouts may mean delayed sync or limited read access.
+- [ ] Record or save a short Watch workout containing a pause while RunLab is in the background.
+- [ ] Unlock the phone, open RunLab, and verify the workout appears (or arrives via **Settings → Sync Now**). Check **Settings → Last Sync** updates.
+- [ ] Compare elapsed time, active time, and pause placement against Apple Fitness.
 
-## 7:00–8:00 · 60-second BowFlex T6 BLE probe
+## 4. Workouts, Manual Console & Legacy Sessions
 
-- [ ] **0–20 s** — Confirm the frame says **T6**. Close competing fitness apps. In **Capture**, allow Bluetooth, tap **Scan**, then **Connect** to the T6. Check that the scan also lists devices without FTMS advertisements. Likely treadmill names should sort first. A name alone cannot confirm support for treadmill data.
-- [ ] **20–40 s** — Open **Capture → BLE Probe**. Leave replay off. Check for Fitness Machine Service `0x1826`. Note what `0x2ACC` advertises for distance, incline and elapsed time. A missing feature read is unknown.
-- [ ] **40–60 s** — Check **Live Raw Frame Log** for fresh `0x2ACD` notifications. If idle frames are absent, recheck during the active test with a helper. Compare actual speed, grade and distance fields with the console. Capabilities alone don’t prove delivery.
-- [ ] For unexpected values, missing fields or parser warnings, tap **Export Raw BLE Log** before clearing or disconnecting. Save privately and note the console state and units. If the control is absent, record the build and warning text. If no usable telemetry arrives, use **Manual Log** and mark BLE unverified.
+- [ ] In **Workouts**, confirm the activity filter and calendar view work when multiple workout types exist.
+- [ ] Open a run and drag across the chart; confirm HR and available speed/grade curves share one time cursor and preserve gaps without fabricating missing incline as `0%`.
+- [ ] Check mile/km splits across a pause. Confirm a distance total alone produces no fabricated split series.
+- [ ] Tap **Log Workout** (manual console entry) and save a treadmill entry with console distance, duration, grade, and notes. Verify it is labeled **Manual** and persists after relaunch.
+- [ ] Open an imported Watch run, add/edit incline or console notes via **Add Incline** / **Edit Run**, and confirm manual edits stay distinguished from Watch data.
+- [ ] If testing on an upgrade device with pre-`pre-bluetooth-removal` saved treadmill sessions, confirm legacy sessions still open with their original timestamps, telemetry, provenance labels, and any previously saved match metadata.
 
-## 8:00–15:00 · Record 3–5 minutes and match
+## 5. Overview, Progress & Comparisons
 
-- [ ] Mount the phone with RunLab in the foreground and screen awake. Start **Indoor Run** in Watch Workout and **Capture → Start Recording** as close together as possible. Use the console for belt controls. Have a helper observe the phone while you move.
-- [ ] At a familiar easy pace, check that frames advance and distance increases. Finish with the belt stopped. End and save the Watch workout and tap **Stop & Save** in RunLab. Note console time, distance and units.
-- [ ] Tap **Sync Now** after the Watch syncs. In **Workouts**, open the capture → **… → Match with Watch** (or the Watch run → **Match with Treadmill**). Select the same run, check overlap, pauses and start/end differences, then **Confirm Match**. Leave the offset at zero unless you know the clocks differed.
-- [ ] Check the matched workout’s distances. Verify `100 × (Watch − treadmill) / treadmill`. For example, 0.48 versus 0.50 km gives **−4%**. If coverage differs, record the gap and leave agreement unavailable. **Lab → Agree** needs two distinct matched runs for the summary.
+- [ ] In **Overview**, check the all-time distance summary, recent workouts, running filter (**All** / **Indoor** / **Outdoor**), and decoupled indoor race predictions (when eligible).
+- [ ] In **Progress**, switch between **Trends** and **PRs**. Confirm VO₂ max displays one chronological history combining Apple Health and eligible RunLab indoor estimates, and that one-minute recovery appears only when enough runs in the filter have readings.
+- [ ] Tap **Compare Runs** (from **Progress** or a run's menu), pick two runs, inspect overlays, and swap A/B. A nonzero signed difference should reverse sign.
 
-**Record the outcome** — Build ___ · Health read only ___ · T6 features ___ · live fields ___ · Watch ___ km · treadmill ___ km · disagreement ___% · issue/log location ___
+## 6. Local Deletion, Restore & Exports
 
-A successful short test verifies the recording path. It won’t establish device accuracy or qualify every physiology estimate. Continue with the [six-run study](ScienceWalkthrough.md#5-your-first-real-world-bme-experiment).
+- [ ] On a disposable test workout, delete it inside RunLab. Verify it stays gone after **Sync Now** and relaunch, and remains untouched in Apple Health.
+- [ ] Tap **Settings → Storage → Restore Hidden Workouts** and confirm accessible Apple Health workouts reimport. Confirm the UI makes clear that deleted local treadmill traces, manual entries, and notes cannot be restored from Apple Health.
+- [ ] Export a workout **CSV** and open **Share Card**; cancel sharing and confirm no crash or stray sensitive metadata appears.
+
+**Record the outcome** — Build ___ · Health read/write sheet verified ___ · No BT prompt/UI ___ · Pause/sync match Fitness ___ · Manual console & legacy session check ___ · Optional VO₂ write (off/denied/retry) ___ · Delete & restore verified ___ · Notes ___
+
+A passing device check confirms app behavior and data flow. It does not validate the physiological accuracy of experimental indoor estimates against laboratory testing.

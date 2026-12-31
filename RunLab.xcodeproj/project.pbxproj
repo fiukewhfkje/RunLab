@@ -16,17 +16,13 @@
 		412E0B705279A3C68CA87234 /* RacePredictionDetailSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6CC9EAF0D8FF778E2C7AB8E9 /* RacePredictionDetailSheet.swift */; };
 		4C98A0AEC9F3739EB3CE6BA2 /* TrendsAndComparisonSectionView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 73668D0627A4DCEB086CB4CF /* TrendsAndComparisonSectionView.swift */; };
 		52D4C7BC1AA2F5326AAC8F60 /* OverviewTabView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4C97FED7200AC24665D7966A /* OverviewTabView.swift */; };
-		546D5360FE90BFCC40BE3376 /* SessionMatchSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = BDF189C6E3C88E049A529341 /* SessionMatchSheet.swift */; };
 		5726C50934C7F431113FEB2E /* SettingsSheetView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 06B352FCB89AE3A17C5C9F41 /* SettingsSheetView.swift */; };
-		62013FBCD4E3B96E2960A8F5 /* BLEProbeSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1B1271EC98BE968C7B462496 /* BLEProbeSheet.swift */; };
-		916D0E7085E5A07876B12619 /* CaptureTabView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B52E9DB66494031F849B95E3 /* CaptureTabView.swift */; };
 		98FCA0235362F24D07AB4137 /* PersonalRecordsSectionView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 136660080E7295ACD4E2C06D /* PersonalRecordsSectionView.swift */; };
 		9A38255E31E73FF60CC692EF /* StateBannerViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3CB074B2DA202CC1B3A6BBD1 /* StateBannerViews.swift */; };
 		9EC3B313B2C5B50F930D29C1 /* SegmentInspectorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D69E6A288AB65030C4D50671 /* SegmentInspectorView.swift */; };
 		A77A381E8D3132F4FF3996C1 /* FlatEquivalentDeltaBanner.swift in Sources */ = {isa = PBXBuildFile; fileRef = 70498717CD6F74C0C39E2CAC /* FlatEquivalentDeltaBanner.swift */; };
 		B39E3FA369542C245E30592A /* RunCompareView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 378DB3D685E4A4B06C96F1CD /* RunCompareView.swift */; };
 		B9B01902D0D327C76AF8A72F /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 9FD10221535483379459401B /* Assets.xcassets */; };
-		BCA3DC1942C04EABB6519FA1 /* FTMSTreadmillManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 288A290A5E3C3B08B355D92A /* FTMSTreadmillManager.swift */; };
 		BE1B7F48F2726B423CF5E03D /* RunLabCore in Frameworks */ = {isa = PBXBuildFile; productRef = 3E5E0230C1135048CAEB6EF0 /* RunLabCore */; };
 		E125B681FF4F96586C6C3ACE /* WorkoutsTabView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 57F0529041A558FB3ABD77A1 /* WorkoutsTabView.swift */; };
 		E6E4D431FD1C5FD9E21E81BD /* SynchronizedChartsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8523830002C45A8313CE9CB5 /* SynchronizedChartsView.swift */; };
@@ -39,9 +35,7 @@
 /* Begin PBXFileReference section */
 		06B352FCB89AE3A17C5C9F41 /* SettingsSheetView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsSheetView.swift; sourceTree = "<group>"; };
 		136660080E7295ACD4E2C06D /* PersonalRecordsSectionView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PersonalRecordsSectionView.swift; sourceTree = "<group>"; };
-		1B1271EC98BE968C7B462496 /* BLEProbeSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BLEProbeSheet.swift; sourceTree = "<group>"; };
 		24A4FFDF47A4EF53FE5156F0 /* RunCalendarView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RunCalendarView.swift; sourceTree = "<group>"; };
-		288A290A5E3C3B08B355D92A /* FTMSTreadmillManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FTMSTreadmillManager.swift; sourceTree = "<group>"; };
 		2A475E6F8EA4C4B25F854BA8 /* RunLab.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = RunLab.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		378DB3D685E4A4B06C96F1CD /* RunCompareView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RunCompareView.swift; sourceTree = "<group>"; };
 		3B8B632DD7F0D957737B4FA6 /* LabTabView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LabTabView.swift; sourceTree = "<group>"; };
@@ -61,8 +55,6 @@
 		AB62B1B2BBE1CD732994330B /* OnboardingSheetView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OnboardingSheetView.swift; sourceTree = "<group>"; };
 		AFF9C70F720AD72B00C89E04 /* WorkoutDetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkoutDetailView.swift; sourceTree = "<group>"; };
 		B3FA4171E79759489AAA6884 /* RunShareCardView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RunShareCardView.swift; sourceTree = "<group>"; };
-		B52E9DB66494031F849B95E3 /* CaptureTabView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CaptureTabView.swift; sourceTree = "<group>"; };
-		BDF189C6E3C88E049A529341 /* SessionMatchSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SessionMatchSheet.swift; sourceTree = "<group>"; };
 		C4D0E7E71FA8737DB86B7129 /* RunLabCore */ = {isa = PBXFileReference; lastKnownFileType = folder; name = RunLabCore; path = Packages/RunLabCore; sourceTree = SOURCE_ROOT; };
 		CF5E7CC3010895EEB6092B73 /* RunLabApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RunLabApp.swift; sourceTree = "<group>"; };
 		D69E6A288AB65030C4D50671 /* SegmentInspectorView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SegmentInspectorView.swift; sourceTree = "<group>"; };
@@ -80,19 +72,9 @@
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
-		0C8BEDF15755DC56680886FF /* Capture */ = {
-			isa = PBXGroup;
-			children = (
-				1B1271EC98BE968C7B462496 /* BLEProbeSheet.swift */,
-				B52E9DB66494031F849B95E3 /* CaptureTabView.swift */,
-			);
-			path = Capture;
-			sourceTree = "<group>";
-		};
 		1B7064282A517E781F044AB0 /* Views */ = {
 			isa = PBXGroup;
 			children = (
-				0C8BEDF15755DC56680886FF /* Capture */,
 				D55CD2CC97850F385919946C /* Lab */,
 				58E4B67A0C70D7305ACFBE31 /* Overview */,
 				916B35A8B9A656CDCCBC7F5E /* Root */,
@@ -162,7 +144,6 @@
 		9775CD18985DA313F8287892 /* Services */ = {
 			isa = PBXGroup;
 			children = (
-				288A290A5E3C3B08B355D92A /* FTMSTreadmillManager.swift */,
 				706652DF5E62830384297F72 /* HealthKitService.swift */,
 			);
 			path = Services;
@@ -195,7 +176,6 @@
 				24A4FFDF47A4EF53FE5156F0 /* RunCalendarView.swift */,
 				B3FA4171E79759489AAA6884 /* RunShareCardView.swift */,
 				D69E6A288AB65030C4D50671 /* SegmentInspectorView.swift */,
-				BDF189C6E3C88E049A529341 /* SessionMatchSheet.swift */,
 				8523830002C45A8313CE9CB5 /* SynchronizedChartsView.swift */,
 				AFF9C70F720AD72B00C89E04 /* WorkoutDetailView.swift */,
 				57F0529041A558FB3ABD77A1 /* WorkoutsTabView.swift */,
@@ -291,9 +271,6 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				62013FBCD4E3B96E2960A8F5 /* BLEProbeSheet.swift in Sources */,
-				916D0E7085E5A07876B12619 /* CaptureTabView.swift in Sources */,
-				BCA3DC1942C04EABB6519FA1 /* FTMSTreadmillManager.swift in Sources */,
 				A77A381E8D3132F4FF3996C1 /* FlatEquivalentDeltaBanner.swift in Sources */,
 				2477035C2CCC542BF91F98C3 /* HealthKitService.swift in Sources */,
 				2C3D21BBB29538E6DA6B70CF /* LabTabView.swift in Sources */,
@@ -309,7 +286,6 @@
 				2592AD69CFD5499792A2BDED /* RunLabTheme.swift in Sources */,
 				FF5B79BA9BDF197468E40318 /* RunShareCardView.swift in Sources */,
 				9EC3B313B2C5B50F930D29C1 /* SegmentInspectorView.swift in Sources */,
-				546D5360FE90BFCC40BE3376 /* SessionMatchSheet.swift in Sources */,
 				5726C50934C7F431113FEB2E /* SettingsSheetView.swift in Sources */,
 				9A38255E31E73FF60CC692EF /* StateBannerViews.swift in Sources */,
 				E6E4D431FD1C5FD9E21E81BD /* SynchronizedChartsView.swift in Sources */,
@@ -330,9 +306,7 @@
 				CODE_SIGN_IDENTITY = "iPhone Developer";
 				CURRENT_PROJECT_VERSION = 2;
 				GENERATE_INFOPLIST_FILE = YES;
-				INFOPLIST_FILE = "RunLab-Info.plist";
 				INFOPLIST_KEY_CFBundleDisplayName = RunLab;
-				INFOPLIST_KEY_NSBluetoothAlwaysUsageDescription = "RunLab connects read-only to FTMS Bluetooth treadmills to record speed, incline, and distance during your treadmill workout. RunLab never sends commands to control your treadmill.";
 				INFOPLIST_KEY_NSHealthShareUsageDescription = "RunLab reads your workouts, heart rate, cardio recovery, active and resting energy, distance, steps, running metrics, date of birth, and cardio fitness to analyze workouts on this iPhone.";
 				INFOPLIST_KEY_NSHealthUpdateUsageDescription = "RunLab saves your indoor running VO2 max estimates to Apple Health Cardio Fitness when enabled.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
@@ -476,9 +450,7 @@
 				CODE_SIGN_IDENTITY = "iPhone Developer";
 				CURRENT_PROJECT_VERSION = 2;
 				GENERATE_INFOPLIST_FILE = YES;
-				INFOPLIST_FILE = "RunLab-Info.plist";
 				INFOPLIST_KEY_CFBundleDisplayName = RunLab;
-				INFOPLIST_KEY_NSBluetoothAlwaysUsageDescription = "RunLab connects read-only to FTMS Bluetooth treadmills to record speed, incline, and distance during your treadmill workout. RunLab never sends commands to control your treadmill.";
 				INFOPLIST_KEY_NSHealthShareUsageDescription = "RunLab reads your workouts, heart rate, cardio recovery, active and resting energy, distance, steps, running metrics, date of birth, and cardio fitness to analyze workouts on this iPhone.";
 				INFOPLIST_KEY_NSHealthUpdateUsageDescription = "RunLab saves your indoor running VO2 max estimates to Apple Health Cardio Fitness when enabled.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;

@@ -53,3 +53,11 @@ The script:
   - **Verdict:** Experimental only; not accurate enough for individual training prescription.
 
 See [`docs/Methods.md`](../docs/Methods.md) for full tables, formulas, and limitations.
+
+### Replaying the archived T6 experiment
+
+Run `python3 research/compare_treadmill.py /private/path/probe.jsonl --seconds N` with the last second verified against the paired Watch distance samples. Keep personal exports outside Git. The script accepts the original T6 0x07FE layout and checks for continuous one-second counters. Use only a continuous moving trial.
+
+Each packet represents the preceding second. The script compares rolling distance differences with mean belt speed over the same window. Both come from the console. The distance series can stand in for GymKit only where the paired increments were verified. Longer windows smooth whole-meter rounding and can hide transitions.
+
+The pace comparison holds distance and duration fixed and changes only the incline input to the RunLab Minetti formula. It compares recorded grade, a uniform grade inferred from total ascent, and an assumed flat belt. This isolates input sensitivity. It cannot validate oxygen uptake or reconstruct when a hill occurred.

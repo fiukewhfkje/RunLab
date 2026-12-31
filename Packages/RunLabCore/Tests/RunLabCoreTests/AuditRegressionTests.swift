@@ -2,15 +2,6 @@ import Foundation
 import Testing
 @testable import RunLabCore
 
-private final class AuditBLE: TreadmillBLEClientProtocol {
-    let channel = AsyncStream<BLEClientEvent>.makeStream()
-    func events() -> AsyncStream<BLEClientEvent> { channel.stream }
-    func startScanning() async {}
-    func stopScanning() async {}
-    func connect(to deviceID: UUID) async {}
-    func disconnect() async {}
-}
-
 @Suite("Wave 3 audit regressions")
 struct AuditRegressionTests {
     let fixtures = AnalyticsEngineTests()
@@ -84,80 +75,6 @@ struct AuditRegressionTests {
         run.healthKitWorkout?.heartRateSamples.append(.init(timestamp: fixtures.date.addingTimeInterval(161), bpm: 135))
         let first = try #require(IntervalDetector.detect(session: run).value?.intervals.first)
         #expect(first.heartRateRecovery30sBPM == nil)
-    }
-
-    @Test func counterVerificationAndReservedPace() throws {
-        let packet = try FTMSParser.parseTreadmillData(Data([0x21, 0xe1, 44, 1, 150]))
-        #expect(packet.instantaneousPaceKilometersPerMinute == 30)
-        #expect(packet.heartRateBPM == 150)
-        var assembler = FTMSSessionAssembler()
-        for (index, distance) in [100, 0, 103, 0, 1, 2].enumerated() {
-            var frame = packet
-            frame.totalDistanceMeters = Double(distance)
-            assembler.consume(frame, receivedAt: fixtures.date.addingTimeInterval(Double(index)), monotonicSeconds: Double(index))
-        }
-        let record = assembler.finalize(machineLabel: "Test", featureFlags: nil, captureMode: .ftmsLive)
-        #expect(record.totalDistanceMeters == 105)
-        #expect(record.counterResetTimestamps == [fixtures.date.addingTimeInterval(3)])
-        #expect(record.parserWarnings.count == Set(packet.warnings).count + 1)
-    }
-
-    @MainActor private func eventually(_ ready: () -> Bool) async throws {
-        let deadline = ContinuousClock.now + .seconds(3)
-        while !ready() && ContinuousClock.now < deadline { await Task.yield() }
-        try #require(ready())
-    }
-
-    @MainActor @Test func finalizePendingFrameAndOpenReplayGap() async throws {
-        let live = AuditBLE()
-        weak var released: TreadmillCaptureViewModel?
-        do {
-            let vm = TreadmillCaptureViewModel(liveClient: live)
-            released = vm
-            await vm.startReplay(scenario: .splitPacketsBowFlexStyle, playbackInterval: 10)
-            try await eventually { vm.diagnosticPackets.contains { $0.characteristicUUID == FTMSConstants.treadmillDataUUID } }
-            let pending = try #require(await vm.stopAndFinalize(machineLabel: " Test "))
-            #expect(pending.machineLabel == "Test")
-            #expect(pending.samples.first?.speedMetersPerSecond == 2.5)
-            await vm.startReplay(scenario: .dropoutAndCounterReset, playbackInterval: 0.02)
-            try await eventually { vm.isSignalStale }
-            let stopped = try #require(await vm.stopAndFinalize())
-            let gap = try #require(stopped.interruptionIntervals.last)
-            #expect(gap.duration >= 5 && gap.end == stopped.endDate)
-        }
-        #expect(released == nil)
-    }
-
-    @MainActor @Test func fiveReplaysAndTrailingDropout() async throws {
-        let live = AuditBLE()
-        let vm = TreadmillCaptureViewModel(liveClient: live)
-        for _ in 0..<5 {
-            await vm.startReplay(scenario: .corruptedAndTruncatedFrames, playbackInterval: 0)
-            try await eventually { vm.connectionState == .disconnected(reason: nil) && vm.packetCount == 46 }
-            await vm.stopReplay()
-            #expect(!vm.diagnosticPackets.isEmpty && !vm.parserWarnings.isEmpty)
-        }
-        await vm.startReplay(scenario: .dropoutAndCounterReset, playbackInterval: 0)
-        try await eventually { vm.connectionState == .disconnected(reason: nil) && vm.packetCount > 0 }
-        let replay = try #require(await vm.stopAndFinalize())
-        #expect(replay.featureFlags != nil)
-        #expect(replay.counterResetTimestamps.count == 1)
-        #expect(replay.interruptionIntervals.map(\.duration) == [12])
-        let trace = WorkoutAnalyzer.synchronizedTrace(session: .init(treadmillSession: replay))
-        #expect(trace[25].isGap && !trace[32].isGap)
-        await vm.connect(to: .init(id: UUID(), name: "Live", rssi: -40, advertisesFTMS: true))
-        #expect(vm.packetCount == 0 && vm.parserWarnings.isEmpty && vm.diagnosticPackets.isEmpty)
-        let beforeStart = Date()
-        vm.startRecording()
-        let afterStart = Date()
-        let since = Date().addingTimeInterval(-10)
-        live.channel.continuation.yield(.sampleReceived(.init(timestamp: since, elapsedMonotonicSeconds: 0)))
-        live.channel.continuation.yield(.signalStale(since: since))
-        try await eventually { vm.isSignalStale }
-        let record = try #require(await vm.stopAndFinalize())
-        let gapStart = try #require(record.interruptionIntervals.first?.start)
-        #expect((beforeStart...afterStart).contains(gapStart))
-        #expect(record.interruptionIntervals.first?.end == record.endDate)
     }
 
     @MainActor @Test func guardManualWritesAndMatchAcrossModeSwitch() async throws {
