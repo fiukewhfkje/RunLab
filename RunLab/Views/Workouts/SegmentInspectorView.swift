@@ -6,7 +6,6 @@ struct SegmentInspectorView: View {
     let analysis: WorkoutAnalysisSnapshot
     let profile: UserPhysiologyProfile
     let units: UnitPreference
-    let initialRange: ClosedRange<Double>?
 
     private let hrSeries: (segments: [[TimelinePoint]], range: ClosedRange<Double>?)
     private let spdSeries: (segments: [[TimelinePoint]], range: ClosedRange<Double>?)
@@ -22,27 +21,15 @@ struct SegmentInspectorView: View {
         session: MatchedRunSession,
         analysis: WorkoutAnalysisSnapshot,
         profile: UserPhysiologyProfile,
-        units: UnitPreference,
-        initialRange: ClosedRange<Double>? = nil
+        units: UnitPreference
     ) {
         self.session = session
         self.analysis = analysis
         self.profile = profile
         self.units = units
-        self.initialRange = initialRange
 
         let origin = session.healthKitWorkout?.startDate ?? session.startDate
         let duration = max(1.0, (session.healthKitWorkout?.endDate ?? session.endDate).timeIntervalSince(origin))
-        if let initialRange {
-            let rawStart = initialRange.lowerBound.isFinite ? initialRange.lowerBound : 0
-            let rawEnd = initialRange.upperBound.isFinite ? initialRange.upperBound : duration
-            let minSpan = min(duration, min(30.0, max(1.0, rawEnd - rawStart)))
-            let safeStart = max(0, min(max(0, duration - minSpan), rawStart))
-            let safeEnd = max(min(duration, safeStart + minSpan), min(duration, rawEnd))
-            _startSeconds = State(initialValue: safeStart)
-            _endSeconds = State(initialValue: safeEnd)
-            _didInitializeRange = State(initialValue: true)
-        }
         let pauses = WorkoutTelemetryFormatting.mergedPauseIntervals(for: session).compactMap { win -> ClosedRange<Double>? in
             let s = max(0, win.start.timeIntervalSince(origin))
             let e = min(duration, win.end.timeIntervalSince(origin))
@@ -98,12 +85,7 @@ struct SegmentInspectorView: View {
     }
 
     private var minimumSpan: Double {
-        guard totalDuration > 0 else { return 0 }
-        if let initialRange {
-            let span = max(1.0, initialRange.upperBound - initialRange.lowerBound)
-            return min(totalDuration, min(30.0, span))
-        }
-        return min(30.0, totalDuration)
+        min(30.0, totalDuration)
     }
 
     private var clampedStart: Double {
@@ -194,11 +176,6 @@ struct SegmentInspectorView: View {
             initializeRangeIfNeeded()
             recomputeResult()
         }
-        .onChange(of: initialRange) {
-            didInitializeRange = false
-            initializeRangeIfNeeded()
-            recomputeResult()
-        }
         .onChange(of: startSeconds) {
             recomputeResult()
         }
@@ -209,17 +186,8 @@ struct SegmentInspectorView: View {
 
     private func initializeRangeIfNeeded() {
         guard !didInitializeRange else { return }
-        if let initialRange, totalDuration > 0 {
-            let rawStart = initialRange.lowerBound.isFinite ? initialRange.lowerBound : 0
-            let rawEnd = initialRange.upperBound.isFinite ? initialRange.upperBound : totalDuration
-            let safeStart = max(0, min(max(0, totalDuration - minimumSpan), rawStart))
-            let safeEnd = max(min(totalDuration, safeStart + minimumSpan), min(totalDuration, rawEnd))
-            startSeconds = safeStart
-            endSeconds = safeEnd
-        } else {
-            startSeconds = 0
-            endSeconds = totalDuration
-        }
+        startSeconds = 0
+        endSeconds = totalDuration
         didInitializeRange = true
     }
 

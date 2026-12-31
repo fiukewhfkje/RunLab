@@ -404,7 +404,7 @@ struct SettingsSheetView: View {
 
             if healthAvailable {
                 Button {
-                    Task { await appStore.syncHealthKit(forceFullRefresh: false) }
+                    Task { await appStore.syncHealthKit(forceFullRefresh: true) }
                 } label: {
                     HStack {
                         Text("Sync Now")

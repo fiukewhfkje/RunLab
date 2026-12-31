@@ -12,18 +12,19 @@ struct TrendsAndComparisonSectionView: View {
 
     var body: some View {
         let now = Date()
-        let sessions = appStore.selectedRuns.reversed()
+        let sessions = appStore.runningSessions.reversed()
         let volumeSamples: [VolumeSessionSample] = sessions.compactMap { session in
             guard session.startDate <= now else { return nil }
             let analysis = appStore.analysisBySessionID[session.id]
             let distance = session.primaryDistanceMeters?.value
                 ?? analysis?.flatEquivalent.value?.actualDistanceMeters
                 ?? 0
-            let elevation = analysis?.flatEquivalent.value?.equivalentElevationGainMeters ?? 0
+            let elevation = RecordsAndStatsEngine.climbMeters(for: session) ?? 0
             guard distance.isFinite, elevation.isFinite, distance > 0 || elevation > 0 else { return nil }
             return VolumeSessionSample(
                 id: session.id,
                 date: session.startDate,
+                indoor: session.isIndoorRun,
                 distanceMeters: max(0, distance),
                 elevationGainMeters: max(0, elevation)
             )
@@ -68,14 +69,11 @@ struct TrendsAndComparisonSectionView: View {
                 .id(LabTrendAnchor.vo2Max)
             }
 
-            if !appStore.runningSessions.isEmpty {
-                RunScopePicker(selection: $appStore.runScope)
-            }
             if hasDistance || hasClimb {
                 let climb = hasClimb && (showClimb || !hasDistance)
                 VStack(alignment: .leading, spacing: RunLabSpacing.md) {
                     HStack(alignment: .center, spacing: RunLabSpacing.sm) {
-                        Text(climb ? "Indoor Climb" : "Running Distance")
+                        Text(climb ? "Running Climb" : "Running Distance")
                             .runLabSectionHeading()
                         Spacer(minLength: RunLabSpacing.xs)
                         if hasDistance && hasClimb {
@@ -95,20 +93,19 @@ struct TrendsAndComparisonSectionView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .runLabSurface()
                 }
-                .id(appStore.runScope)
                 .id(LabTrendAnchor.runningDistance)
             }
 
             if recovery.count >= 2 {
                 section("1-Min Cardio Recovery") {
-                    RecoveryHistory(points: recovery).id(appStore.runScope)
+                    RecoveryHistory(points: recovery)
                 }
             }
             if recovery.count < 2 && !hasDistance && !hasClimb && (!appStore.runningSessions.isEmpty || (indoor.isEmpty && outdoor.isEmpty)) {
                 ContentUnavailableView(
                     "No Trends Yet",
                     systemImage: "chart.xyaxis.line",
-                    description: Text("Choose another filter or add a run with distance data.")
+                    description: Text("Add a run with distance data.")
                 )
             }
         }
@@ -174,6 +171,7 @@ struct TrendsAndComparisonSectionView: View {
 private struct VolumeSessionSample {
     let id: UUID
     let date: Date
+    let indoor: Bool
     let distanceMeters: Double
     let elevationGainMeters: Double
 }
@@ -222,9 +220,12 @@ private struct VolumeBar: Identifiable {
     let id: String
     let date: Date
     let value: Double
+    let indoorValue: Double
     let runCount: Int
     let singleSessionID: UUID?
     let color: Color
+
+    var outdoorValue: Double { max(0, value - indoorValue) }
 }
 
 private struct VolumeTrendCardContent: View {
@@ -264,11 +265,6 @@ private struct VolumeTrendCardContent: View {
     var body: some View {
         let currentBars = bars
         let selectedBar = selectedBarID.flatMap { id in currentBars.first { $0.id == id } }
-        let yScale = VolumeYAxisScale.make(
-            maxValue: currentBars.map(\.value).max() ?? 0,
-            integerOnly: climb
-        )
-
         ZStack(alignment: .topLeading) {
             idleSummary
                 .opacity(selectedBar == nil ? 1 : 0)
@@ -276,8 +272,16 @@ private struct VolumeTrendCardContent: View {
 
             if let bar = selectedBar {
                 HStack(alignment: .center, spacing: RunLabSpacing.sm) {
-                    LabReadout(selectedTitle(for: bar), value: formattedValue(bar.value))
-                        .foregroundStyle(bar.color)
+                    VStack(alignment: .leading, spacing: 2) {
+                        LabReadout(selectedTitle(for: bar), value: formattedValue(bar.value))
+                            .foregroundStyle(selectedColor(for: bar))
+                        if let breakdown = selectedBreakdown(for: bar) {
+                            Text(breakdown)
+                                .font(.caption2.weight(.medium))
+                                .fontDesign(.rounded)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
                     Spacer(minLength: 0)
                     if let sessionID = bar.singleSessionID {
                         NavigationLink(value: sessionID) {
@@ -321,9 +325,9 @@ private struct VolumeTrendCardContent: View {
             scale: scale,
             climb: climb,
             unit: unit,
-            yScale: yScale,
             selectedID: $selectedBarID
         )
+        .id("\(scale.rawValue)-\(climb)-\(currentBars.count)")
         .onAppear {
             guard !didInitializeScale else { return }
             didInitializeScale = true
@@ -332,6 +336,38 @@ private struct VolumeTrendCardContent: View {
                 scale = ageDays <= 30 ? .daily : .weekly
             }
         }
+
+        HStack(spacing: RunLabSpacing.md) {
+            legendSwatch(label: "Indoor", color: RunLabTheme.vo2)
+            legendSwatch(label: "Outdoor", color: activeColor)
+        }
+    }
+
+    private func legendSwatch(label: String, color: Color) -> some View {
+        HStack(spacing: 6) {
+            RoundedRectangle(cornerRadius: 2, style: .continuous)
+                .fill(color)
+                .frame(width: 8, height: 8)
+            Text(label)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
+        .accessibilityHidden(true)
+    }
+
+    private func selectedColor(for bar: VolumeBar) -> Color {
+        if bar.indoorValue > 0 && bar.outdoorValue <= 0.0001 {
+            return RunLabTheme.vo2
+        }
+        if bar.outdoorValue > 0.0001 && bar.indoorValue <= 0 {
+            return bar.color
+        }
+        return .primary
+    }
+
+    private func selectedBreakdown(for bar: VolumeBar) -> String? {
+        guard bar.indoorValue > 0 && bar.outdoorValue > 0.0001 else { return nil }
+        return "Indoor \(formattedValue(bar.indoorValue)) · Outdoor \(formattedValue(bar.outdoorValue))"
     }
 
     @ViewBuilder
@@ -375,6 +411,9 @@ private struct VolumeTrendCardContent: View {
         if bar.runCount > 1 {
             return "\(base) · \(bar.runCount) runs"
         }
+        if bar.indoorValue > 0 && bar.outdoorValue <= 0.0001 {
+            return "\(base) · Indoor"
+        }
         return base
     }
 
@@ -411,10 +450,11 @@ private struct VolumeTrendCardContent: View {
 
         let currentStart = bucketStart(now)
         let minStart = cal.date(byAdding: stepComponent, value: -(scale.visibleSlots - 1), to: currentStart) ?? currentStart
-        let earliestSampleStart = samples.first.map { bucketStart($0.date) } ?? currentStart
-        let first = min(earliestSampleStart, minStart)
+        let saneFloor = cal.date(from: DateComponents(year: 2010, month: 1, day: 1)) ?? minStart
+        let earliestSampleStart = relevant.map(\.date).min().map { bucketStart($0) } ?? currentStart
+        let first = max(saneFloor, min(earliestSampleStart, minStart))
 
-        var sums: [Date: (value: Double, count: Int, singleID: UUID?)] = [:]
+        var sums: [Date: (value: Double, indoor: Double, count: Int, singleID: UUID?)] = [:]
         for sample in relevant {
             let key = bucketStart(sample.date)
             let val = climb
@@ -422,35 +462,29 @@ private struct VolumeTrendCardContent: View {
                 : RunLabFormatting.distanceValue(meters: sample.distanceMeters, units: units)
             if var existing = sums[key] {
                 existing.value += val
+                if sample.indoor { existing.indoor += val }
                 existing.count += 1
                 existing.singleID = nil
                 sums[key] = existing
             } else {
-                sums[key] = (val, 1, sample.id)
+                sums[key] = (val, sample.indoor ? val : 0, 1, sample.id)
             }
         }
 
         var result: [VolumeBar] = []
         var cursor = first
-        var safety = 0
-        let maxSlots = scale == .daily ? 365 : (scale == .weekly ? 260 : 120)
-        if scale == .daily,
-           let capStart = cal.date(byAdding: .day, value: -(maxSlots - 1), to: currentStart),
-           cursor < capStart {
-            cursor = capStart
-        }
-        while cursor <= currentStart && safety < maxSlots {
-            safety += 1
+        while cursor <= currentStart {
             let entry = sums[cursor]
             result.append(VolumeBar(
                 id: "\(scale.rawValue)-\(Int(cursor.timeIntervalSince1970))",
                 date: cursor,
                 value: entry?.value ?? 0,
+                indoorValue: entry?.indoor ?? 0,
                 runCount: entry?.count ?? 0,
                 singleSessionID: entry?.singleID,
                 color: color
             ))
-            guard let next = cal.date(byAdding: stepComponent, value: 1, to: cursor) else { break }
+            guard let next = cal.date(byAdding: stepComponent, value: 1, to: cursor), next > cursor else { break }
             cursor = next
         }
         return result
@@ -463,24 +497,22 @@ private struct VolumeYAxisScale {
     let integerOnly: Bool
 
     static func make(maxValue: Double, integerOnly: Bool) -> VolumeYAxisScale {
-        let floorMax: Double = integerOnly ? 30 : 0.3
-        let padded = max(maxValue * 1.08, floorMax)
-        let rawStep = padded / 3.0
-
-        let magnitude = pow(10.0, floor(log10(rawStep)))
-        let normalized = rawStep / magnitude
-        let niceCandidates: [Double] = [1.0, 1.5, 2.0, 2.5, 3.0, 4.0, 5.0, 6.0, 8.0, 10.0]
-        let niceMultiplier = niceCandidates.first { normalized <= $0 } ?? 10.0
-
-        var step = niceMultiplier * magnitude
-        if integerOnly {
-            step = max(10, (step / 5.0).rounded(.up) * 5.0)
-        } else if step < 0.25 {
-            step = 0.25
+        guard maxValue.isFinite, maxValue > 0 else {
+            return VolumeYAxisScale(upperBound: 1.0, ticks: [0, 1], integerOnly: integerOnly)
         }
-
-        let ticks = [0, step, step * 2, step * 3]
-        return VolumeYAxisScale(upperBound: step * 3, ticks: ticks, integerOnly: integerOnly)
+        let top = maxValue * 1.06
+        if integerOnly && top < 1.5 {
+            let bound = max(top, 1.06)
+            return VolumeYAxisScale(upperBound: bound, ticks: [0, 1], integerOnly: true)
+        }
+        let raw = top / 3.0
+        let base = pow(10.0, floor(log10(raw)))
+        var step = ([1.0, 1.5, 2.0, 2.5, 4.0, 5.0, 10.0].last { $0 * base <= raw } ?? 1.0) * base
+        if integerOnly {
+            step = max(1.0, step.rounded())
+        }
+        let ticks = Array(stride(from: 0.0, through: top, by: step))
+        return VolumeYAxisScale(upperBound: top, ticks: ticks.count >= 2 ? ticks : [0, step], integerOnly: integerOnly)
     }
 
     func label(for value: Double) -> String {
@@ -491,10 +523,10 @@ private struct VolumeYAxisScale {
                 ? String(format: "%.0fk", k)
                 : String(format: "%.1fk", k)
         }
-        if integerOnly || abs(value - value.rounded()) < 0.01 {
+        if integerOnly || abs(value - value.rounded()) < 0.0001 {
             return String(format: "%.0f", value)
         }
-        return String(format: "%.1f", value)
+        return value.formatted(.number.precision(.fractionLength(0...2)))
     }
 }
 
@@ -503,7 +535,19 @@ private struct VolumeBarChart: View {
     let scale: VolumeScale
     let climb: Bool
     let unit: String
-    let yScale: VolumeYAxisScale
+    @State private var leftSlot: Double?
+
+    private var startSlot: Double {
+        let trailingStart = max(-0.6, Double(bars.count) - 0.4 - visibleCount)
+        let trailingLower = max(0, bars.count - scale.visibleSlots)
+        if bars[trailingLower..<bars.count].contains(where: { $0.value > 0 }) {
+            return trailingStart
+        }
+        if let latestIndex = bars.lastIndex(where: { $0.value > 0 }) {
+            return max(-0.6, min(trailingStart, Double(latestIndex) + 0.6 - visibleCount))
+        }
+        return trailingStart
+    }
     @Binding var selectedID: String?
 
     @State private var rawSelectedSlot: Double?
@@ -562,18 +606,30 @@ private struct VolumeBarChart: View {
         }
     }
 
-    private func accessibilityDescription(_ bar: VolumeBar) -> String {
-        let dateText = xAxisLabel(for: bar.date)
-        let valueText = yScale.integerOnly
-            ? String(format: "%.0f %@", bar.value, unit)
-            : String(format: "%.2f %@", bar.value, unit)
-        return "\(dateText) · \(valueText)"
+    private func formattedAccessibilityValue(_ value: Double) -> String {
+        climb
+            ? String(format: "%.0f %@", value, unit)
+            : String(format: "%.2f %@", value, unit)
     }
 
     var body: some View {
         let lastSlot = Double(max(bars.count - 1, 0))
         let halfWidth = scale.halfBarWidth
+        let topRadius = scale.barCornerRadius
+        let topRounded = UnevenRoundedRectangle(
+            topLeadingRadius: topRadius,
+            bottomLeadingRadius: 0,
+            bottomTrailingRadius: 0,
+            topTrailingRadius: topRadius,
+            style: .continuous
+        )
 
+        let left = leftSlot ?? startSlot
+        let lower = max(0, min(bars.count, Int(ceil(left - halfWidth))))
+        let upper = min(bars.count, max(lower, Int(floor(left + visibleCount + halfWidth)) + 1))
+        let visibleMax = bars[lower..<upper].map(\.value).max() ?? 0
+        let effectiveMax = visibleMax > 0 ? visibleMax : (bars.map(\.value).max() ?? 0)
+        let yScale = VolumeYAxisScale.make(maxValue: effectiveMax, integerOnly: climb)
         let chart = Chart {
             ForEach(bars.indices, id: \.self) { index in
                 let bar = bars[index]
@@ -581,22 +637,33 @@ private struct VolumeBarChart: View {
                 if bar.value > 0 {
                     let isSelected = selectedID == bar.id
                     let dimmed = selectedID != nil && !isSelected
-                    RectangleMark(
-                        xStart: .value("Start", slot - halfWidth),
-                        xEnd: .value("End", slot + halfWidth),
-                        yStart: .value(unit, 0.0),
-                        yEnd: .value(unit, bar.value)
-                    )
-                    .foregroundStyle(LinearGradient(
-                        colors: [
-                            bar.color.opacity(dimmed ? 0.30 : 1.0),
-                            bar.color.opacity(dimmed ? 0.14 : 0.62)
-                        ],
-                        startPoint: .top,
-                        endPoint: .bottom
-                    ))
-                    .cornerRadius(scale.barCornerRadius)
-                    .accessibilityLabel(accessibilityDescription(bar))
+                    let dateLabel = xAxisLabel(for: bar.date)
+                    let hasIndoor = bar.indoorValue > 0
+                    let hasOutdoor = bar.outdoorValue > 0.0001
+                    if hasIndoor {
+                        RectangleMark(
+                            xStart: .value("Start", slot - halfWidth),
+                            xEnd: .value("End", slot + halfWidth),
+                            yStart: .value(unit, 0.0),
+                            yEnd: .value(unit, bar.indoorValue)
+                        )
+                        .foregroundStyle(RunLabTheme.vo2.opacity(dimmed ? 0.30 : 1.0))
+                        .clipShape(hasOutdoor ? UnevenRoundedRectangle() : topRounded)
+                        .accessibilityLabel("\(dateLabel), Indoor")
+                        .accessibilityValue(formattedAccessibilityValue(bar.indoorValue))
+                    }
+                    if hasOutdoor {
+                        RectangleMark(
+                            xStart: .value("Start", slot - halfWidth),
+                            xEnd: .value("End", slot + halfWidth),
+                            yStart: .value(unit, hasIndoor ? bar.indoorValue : 0.0),
+                            yEnd: .value(unit, bar.value)
+                        )
+                        .foregroundStyle(bar.color.opacity(dimmed ? 0.30 : 1.0))
+                        .clipShape(topRounded)
+                        .accessibilityLabel("\(dateLabel), Outdoor")
+                        .accessibilityValue(formattedAccessibilityValue(bar.outdoorValue))
+                    }
                 } else {
                     PointMark(
                         x: .value("Slot", slot),
@@ -636,7 +703,7 @@ private struct VolumeBarChart: View {
                             .fontDesign(.rounded)
                             .monospacedDigit()
                             .foregroundStyle(.secondary)
-                            .frame(width: 34, alignment: .trailing)
+                            .frame(minWidth: 32, alignment: .trailing)
                     }
                 }
             }
@@ -644,13 +711,13 @@ private struct VolumeBarChart: View {
         .frame(height: 184)
         .transaction { $0.animation = nil }
         .sensoryFeedback(.selection, trigger: selectedID) { _, new in new != nil }
-        .accessibilityLabel("\(climb ? "Indoor climb" : "Running distance"), \(scale.periodTitle)")
+        .accessibilityLabel("\(climb ? "Running climb" : "Running distance"), \(scale.periodTitle)")
 
         if isScrollable {
             chart
                 .chartScrollableAxes(.horizontal)
                 .chartXVisibleDomain(length: visibleCount)
-                .chartScrollPosition(initialX: max(-0.6, lastSlot + 0.6 - visibleCount))
+                .chartScrollPosition(x: Binding(get: { leftSlot ?? startSlot }, set: { if $0.isFinite { leftSlot = $0 } }))
                 .chartXSelection(value: $rawSelectedSlot)
                 .onChange(of: rawSelectedSlot) { _, newSlot in
                     guard let newSlot else { return }
@@ -668,7 +735,6 @@ private struct VolumeBarChart: View {
                         selectBar(at: tap.location.x, proxy: proxy, toggleSame: allowToggle)
                     }
                 }
-                .id(scale)
         } else {
             chart
                 .chartGesture { proxy in
@@ -685,7 +751,6 @@ private struct VolumeBarChart: View {
                                 }
                         )
                 }
-                .id(scale)
         }
     }
 
@@ -846,15 +911,25 @@ private struct VO2HistoryChart: View {
     @Binding var selectedPointID: UUID?
     let activePoint: TrendPoint?
 
+    @State private var scrollDate: Date?
     @State private var rawSelectedDate: Date?
     @State private var lastDragScrubAt: Date = .distantPast
 
+    private var visiblePoints: [TrendPoint] {
+        guard let window = scrollableWindowSeconds else { return points }
+        let left = scrollDate ?? initialScrollDate
+        let right = left.addingTimeInterval(window)
+        let inWindow = points.filter { $0.date >= left && $0.date <= right }
+        return inWindow.isEmpty ? points : inWindow
+    }
+
     private var yDomain: ClosedRange<Double> {
-        let values = points.map(\.value)
+        let values = visiblePoints.map(\.value)
         guard let low = values.min(), let high = values.max() else { return 30...60 }
-        let span = max(8.0, (high - low) * 1.35)
-        let start = max(0, (low + high - span) / 2)
-        return start...(start + span)
+        let rawSpan = high - low
+        let pad = rawSpan > 0 ? max(1.0, rawSpan * 0.12) : 2.0
+        let lower = max(0, low - pad)
+        return lower...(high + pad)
     }
 
     private var totalSpanSeconds: TimeInterval {
@@ -1024,6 +1099,7 @@ private struct VO2HistoryChart: View {
             }
         }
         .frame(height: 184)
+        .transaction { $0.animation = nil }
         .sensoryFeedback(.selection, trigger: selectedPointID) { _, new in new != nil }
         .accessibilityLabel("VO₂ Max history, \(points.count) readings")
 
@@ -1032,7 +1108,7 @@ private struct VO2HistoryChart: View {
                 .chartXScale(domain: xDomain)
                 .chartScrollableAxes(.horizontal)
                 .chartXVisibleDomain(length: window)
-                .chartScrollPosition(initialX: initialScrollDate)
+                .chartScrollPosition(x: Binding(get: { scrollDate ?? initialScrollDate }, set: { scrollDate = $0 }))
                 .chartXSelection(value: $rawSelectedDate)
                 .onChange(of: rawSelectedDate) { _, newDate in
                     guard let newDate else { return }
@@ -1105,27 +1181,52 @@ private struct RecoveryHistory: View {
     let points: [TrendPoint]
     @State private var selection: Date?
 
+    private var yDomain: ClosedRange<Double> {
+        let values = points.map(\.value)
+        guard let low = values.min(), let high = values.max() else { return 0...50 }
+        let rawSpan = high - low
+        let pad = rawSpan > 0 ? max(2.0, rawSpan * 0.14) : 4.0
+        let lower = max(0, floor(low - pad))
+        let upper = ceil(high + pad)
+        return lower...max(lower + 1, upper)
+    }
+
     var body: some View {
         let selected = selection.flatMap { date in
             points.min { abs($0.date.timeIntervalSince(date)) < abs($1.date.timeIntervalSince(date)) }
         }
         if let point = selected ?? points.last {
-            HStack {
-                Text("\(Int(point.value.rounded())) bpm")
-                    .font(.title2.bold())
-                    .foregroundStyle(point.color)
+            HStack(alignment: .lastTextBaseline) {
+                LabReadout(
+                    selected != nil
+                        ? point.date.formatted(.dateTime.month(.abbreviated).day().year())
+                        : "Latest · \(point.date.formatted(.dateTime.month(.abbreviated).day().year()))",
+                    value: "\(Int(point.value.rounded())) bpm"
+                )
+                .foregroundStyle(point.color)
                 Spacer()
-                Text(point.date, style: .date).foregroundStyle(.secondary)
             }
             Chart(points) { sample in
+                LineMark(x: .value("Run", sample.date), y: .value("Drop in bpm", sample.value))
+                    .interpolationMethod(.linear)
+                    .foregroundStyle(Color.primary.opacity(0.45))
+                    .lineStyle(StrokeStyle(lineWidth: 1.75, lineCap: .round, lineJoin: .round))
                 PointMark(x: .value("Run", sample.date), y: .value("Drop in bpm", sample.value))
-                    .symbolSize(sample.id == point.id ? 90 : 32)
-                    .foregroundStyle(sample.color.opacity(sample.id == point.id ? 1 : 0.65))
+                    .symbolSize(sample.id == point.id ? 80 : 34)
+                    .foregroundStyle(sample.color.opacity(sample.id == point.id ? 1 : 0.72))
             }
+            .chartYScale(domain: yDomain)
             .chartXSelection(value: $selection)
-            .chartXScale(range: .plotDimension(padding: 8))
-            .chartYAxis { AxisMarks(values: .automatic(desiredCount: 4)) }
-            .frame(height: 140)
+            .chartXScale(range: .plotDimension(padding: 10))
+            .chartYAxis {
+                AxisMarks(values: .automatic(desiredCount: 4)) {
+                    AxisGridLine().foregroundStyle(Color.primary.opacity(0.06))
+                    AxisValueLabel()
+                        .font(.caption2)
+                        .foregroundStyle(Color.secondary)
+                }
+            }
+            .frame(height: 150)
             Text("Apple Health’s estimate of how far your heart rate dropped in one minute. Compare runs with similar cooldowns.")
                 .font(.footnote)
                 .foregroundStyle(.secondary)

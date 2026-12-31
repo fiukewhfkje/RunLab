@@ -7,6 +7,23 @@ struct AnalyticsEngineTests {
     let date = Date(timeIntervalSince1970: 1_700_000_000)
     let profile = UserPhysiologyProfile(customMaxHeartRateBPM: 200)
 
+    @Test func allRunClimbUsesHealthHistoryAndCountsMatchedRunsOnce() {
+        let outdoor = MatchedRunSession(healthKitWorkout: HealthKitWorkoutRecord(
+            startDate: date, endDate: date.addingTimeInterval(600),
+            indoorClassification: .confirmedOutdoor, watchTotalDistanceMeters: 1500,
+            elevationAscendedMeters: 80))
+        var indoor = run(600, grade: { _ in 1 })
+        indoor.healthKitWorkout?.elevationAscendedMeters = 90
+        let beltGain = FlatEquivalentPaceEngine.evaluate(session: indoor).value?.equivalentElevationGainMeters ?? 0
+        #expect(beltGain > 0)
+        var flatIndoor = run(600, grade: { _ in 0 })
+        flatIndoor.healthKitWorkout?.elevationAscendedMeters = 45
+        #expect(RecordsAndStatsEngine.climbMeters(for: flatIndoor) == nil)
+        let stats = RecordsAndStatsEngine.summarize(sessions: [outdoor, indoor, flatIndoor, outdoor], referenceDate: date.addingTimeInterval(900))
+        #expect(abs(stats.totalEquivalentElevationGainMeters - (80 + beltGain)) < 0.001)
+        #expect(RecordsAndStatsEngine.personalRecords(sessions: [outdoor]).contains { $0.category == .greatestElevationGain })
+    }
+
     func run(_ duration: Int = 1200, speed: (Int) -> Double = { _ in 3 },
              grade: (Int) -> Double? = { _ in 0 }, hr: (Int) -> Double? = { _ in 150 }) -> MatchedRunSession {
         let end = date.addingTimeInterval(Double(duration))

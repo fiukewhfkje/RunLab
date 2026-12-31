@@ -50,7 +50,7 @@ struct PersonalRecordsSectionView: View {
                 }
                 compactStat(label: "Time", value: RunLabFormatting.formatDuration(seconds: stats.totalActiveDurationSeconds))
                 if stats.totalEquivalentElevationGainMeters > 0 {
-                    compactStat(label: "Indoor Climb", value: RunLabFormatting.formatElevation(meters: stats.totalEquivalentElevationGainMeters, units: units))
+                    compactStat(label: "Climb", value: RunLabFormatting.formatElevation(meters: stats.totalEquivalentElevationGainMeters, units: units))
                 }
             }
         }
@@ -204,7 +204,7 @@ struct PersonalRecordsSectionView: View {
         case .fastest5K: "5K"
         case .fastest10K: "10K"
         case .longestDistance: "Longest Run"
-        case .greatestElevationGain: "Indoor Climb"
+        case .greatestElevationGain: "Climb"
         default: category.displayName
         }
     }

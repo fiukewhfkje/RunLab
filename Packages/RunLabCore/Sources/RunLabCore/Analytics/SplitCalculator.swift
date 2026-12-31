@@ -93,6 +93,7 @@ public enum SplitCalculator: Sendable {
     private static let distanceEpsilonMeters: Double = 1e-6
     private static let inclineCoverageThreshold: Double = 0.90
     private static let incompleteCoverageRatio: Double = 0.90
+    private static let watchGapToleranceSeconds: TimeInterval = 5.5
 
     private struct DistanceSpan: Sendable {
         let start: Date
@@ -123,12 +124,18 @@ public enum SplitCalculator: Sendable {
             guard let prevEnd = lastSpanEnd, newStart > prevEnd else { return }
             let gapWindow = TimeIntervalWindow(start: prevEnd, end: newStart)
             let pauseOverlap = pauseWindows.reduce(0.0) { $0 + $1.overlapDuration(with: gapWindow) }
-            let unpaused = max(0, gapWindow.duration - pauseOverlap)
             if pauseOverlap > 0.001 {
                 pausedSeconds += pauseOverlap
             }
+            let unpausedWindows = SourceDeduplicator.subtractWindows(from: [gapWindow], removing: pauseWindows)
+            let unpaused = unpausedWindows.reduce(0.0) { $0 + $1.duration }
             if unpaused > gapToleranceSeconds {
                 gapSeconds += unpaused
+            } else {
+                for slice in unpausedWindows {
+                    durationSeconds += slice.duration
+                    appendActiveSlice(slice)
+                }
             }
         }
 
@@ -144,13 +151,18 @@ public enum SplitCalculator: Sendable {
                 gradeWeightedSum += grade * dt
             }
             if dt > 0 {
-                if let last = activeSlices.last, abs(last.end.timeIntervalSince(start)) < 1e-6 {
-                    activeSlices[activeSlices.count - 1].end = end
-                } else {
-                    activeSlices.append(TimeIntervalWindow(start: start, end: end))
-                }
+                appendActiveSlice(TimeIntervalWindow(start: start, end: end))
             }
             lastSpanEnd = end
+        }
+
+        private mutating func appendActiveSlice(_ slice: TimeIntervalWindow) {
+            guard slice.duration > 0 else { return }
+            if let last = activeSlices.last, abs(last.end.timeIntervalSince(slice.start)) < 1e-6 {
+                activeSlices[activeSlices.count - 1].end = slice.end
+            } else {
+                activeSlices.append(slice)
+            }
         }
     }
 
@@ -382,7 +394,7 @@ public enum SplitCalculator: Sendable {
                 spans: watchDistSpans,
                 provenance: .watchMeasured,
                 expectedTotalDistanceMeters: expectedWatch,
-                gapToleranceSeconds: 1.0
+                gapToleranceSeconds: watchGapToleranceSeconds
             )
         }
 
@@ -398,7 +410,7 @@ public enum SplitCalculator: Sendable {
                     spans: speedSpans,
                     provenance: .watchMeasured,
                     expectedTotalDistanceMeters: expectedWatch,
-                    gapToleranceSeconds: 1.0
+                    gapToleranceSeconds: watchGapToleranceSeconds
                 )
             }
         }

@@ -26,6 +26,8 @@ public struct AppStatusNotice: Sendable, Equatable, Identifiable {
 @Observable
 @MainActor
 public final class RunLabAppStore {
+    public static let currentHealthHistoryBackfillVersion = 1
+
     public private(set) var preferences: AppPreferences = AppPreferences()
     public private(set) var realSessions: [MatchedRunSession] = [] {
         didSet { analyticsJobs[false] = nil }
@@ -226,10 +228,15 @@ public final class RunLabAppStore {
         if healthAuthState == .notRequested { healthAuthState = .requested }
     }
 
+    private var needsHealthHistoryBackfill: Bool {
+        preferences.healthHistoryBackfillVersion < Self.currentHealthHistoryBackfillVersion
+    }
+
     public func syncIfStale(minimumInterval: TimeInterval = 60) async {
         guard !isDemoMode, !isSyncingHealth, healthService.isHealthDataAvailable,
               healthAuthState == .requested else { return }
-        if let lastHealthSyncAt, nowProvider().timeIntervalSince(lastHealthSyncAt) < minimumInterval {
+        if !needsHealthHistoryBackfill,
+           let lastHealthSyncAt, nowProvider().timeIntervalSince(lastHealthSyncAt) < minimumInterval {
             await exportIndoorVO2ToHealthIfEnabled()
         } else {
             await syncHealthKit(forceFullRefresh: false)
@@ -271,11 +278,12 @@ public final class RunLabAppStore {
     }
 
     private func runHealthSync(forceFullRefresh: Bool) async -> Bool {
+        let effectiveFullRefresh = forceFullRefresh || needsHealthHistoryBackfill
         do {
             let summary = try await HealthSyncCoordinator.performSync(
                 healthService: healthService,
                 store: store,
-                forceFullRefresh: forceFullRefresh,
+                forceFullRefresh: effectiveFullRefresh,
                 now: nowProvider()
             )
             try await reloadRealData()
@@ -285,10 +293,18 @@ public final class RunLabAppStore {
             markHealthAuthorizationAlreadyRequested()
 
             let previousProfile = preferences.profile
+            let previousBackfillVersion = preferences.healthHistoryBackfillVersion
             preferences.profile.fillMissingMeasurements(age: summary.detectedAgeYears,
                                                         restingHR: summary.detectedRestingHeartRateBPM)
-            if preferences.profile != previousProfile {
-                try? await store.savePreferences(preferences)
+            if effectiveFullRefresh && preferences.healthHistoryBackfillVersion < Self.currentHealthHistoryBackfillVersion {
+                preferences.healthHistoryBackfillVersion = Self.currentHealthHistoryBackfillVersion
+            }
+            if preferences.profile != previousProfile || preferences.healthHistoryBackfillVersion != previousBackfillVersion {
+                do {
+                    try await store.savePreferences(preferences)
+                } catch {
+                    preferences.healthHistoryBackfillVersion = previousBackfillVersion
+                }
             }
 
             await refreshStorageSummary()

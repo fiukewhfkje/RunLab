@@ -15,6 +15,16 @@ public enum RunScope: String, CaseIterable, Sendable {
 }
 
 public enum RecordsAndStatsEngine: Sendable {
+    public static func climbMeters(for run: MatchedRunSession) -> Double? {
+        guard run.isRun else { return nil }
+        if run.treadmillSession != nil,
+           let gain = FlatEquivalentPaceEngine.evaluate(session: run).value?.equivalentElevationGainMeters {
+            return (gain.isFinite && gain > 0) ? gain : nil
+        }
+        guard let gain = run.healthKitWorkout?.elevationAscendedMeters, gain.isFinite, gain > 0 else { return nil }
+        return gain
+    }
+
     private static func recordGroups(_ data: RunData) -> [[RunSpan]] {
         if data.session.isIndoorRun && !data.spans.isEmpty { return data.groups() }
         guard let watch = data.session.healthKitWorkout,
@@ -86,7 +96,7 @@ public enum RecordsAndStatsEngine: Sendable {
                     source = session.primaryDistanceMeters?.provenance ?? .derived
                     unit = "m"
                 case .greatestElevationGain:
-                    value = FlatEquivalentPaceEngine.evaluate(session: session).value?.equivalentElevationGainMeters
+                    value = climbMeters(for: session)
                     unit = "m"
                 case .highestSpeed10Min:
                     value = groups.compactMap { bestWindow($0, target: 600, byTime: true, flat: false) }.max()
@@ -136,7 +146,7 @@ public enum RecordsAndStatsEngine: Sendable {
         for run in runs {
             guard let monday = calendar.dateInterval(of: .weekOfYear, for: run.startDate)?.start else { continue }
             let distance = run.primaryDistanceMeters?.value ?? RunData(run).distance ?? 0
-            let gain = FlatEquivalentPaceEngine.evaluate(session: run).value?.equivalentElevationGainMeters ?? 0
+            let gain = climbMeters(for: run) ?? 0
             guard distance.isFinite, run.activeDurationSeconds.isFinite else { continue }
             result.totalRuns += 1
             if run.isMatched { result.matchedRuns += 1 }

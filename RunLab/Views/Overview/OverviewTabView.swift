@@ -374,25 +374,7 @@ struct OverviewTabView: View {
         let showsVO2MaxCard = indoor != nil || outdoor != nil || (!appStore.indoorRuns.isEmpty && appStore.activeProfile.resolvedMaxHeartRate() == nil)
 
         return VStack(alignment: .leading, spacing: RunLabSpacing.sm) {
-            HStack {
-                sectionHeading("Running Trends")
-                Spacer()
-                Menu {
-                    Picker("Running distance", selection: $appStore.runScope) {
-                        ForEach(RunScope.allCases, id: \.self) { scope in
-                            Text(scope.rawValue).tag(scope)
-                        }
-                    }
-                } label: {
-                    HStack(spacing: 4) {
-                        Text("Distance · \(appStore.runScope.rawValue)")
-                        Image(systemName: "chevron.down")
-                    }
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.secondary)
-                    .frame(minHeight: 44)
-                }
-            }
+            sectionHeading("Running Trends")
 
             if showsVO2MaxCard {
                 if dynamicTypeSize.isAccessibilitySize {

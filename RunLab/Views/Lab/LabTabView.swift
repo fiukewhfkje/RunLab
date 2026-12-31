@@ -15,19 +15,6 @@ enum LabSection: String, CaseIterable, Identifiable {
     }
 }
 
-struct RunScopePicker: View {
-    @Binding var selection: RunScope
-
-    var body: some View {
-        Picker("Running history", selection: $selection) {
-            ForEach(RunScope.allCases, id: \.self) { scope in
-                Text(scope.rawValue).tag(scope)
-            }
-        }
-        .pickerStyle(.segmented)
-    }
-}
-
 struct LabTabView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -135,12 +122,11 @@ struct LabTabView: View {
         case .trends:
             TrendsAndComparisonSectionView(appStore: appStore, forceDistanceToken: forceDistanceToken)
         case .records:
-            RunScopePicker(selection: $appStore.runScope)
             if appStore.runningStats.totalRuns == 0 {
                 ContentUnavailableView(
-                    "No Runs in This View",
+                    "No Runs Yet",
                     systemImage: "trophy",
-                    description: Text("Choose another filter or record a run to see personal records.")
+                    description: Text("Record a run to see personal records.")
                 )
             } else {
                 PersonalRecordsSectionView(appStore: appStore)

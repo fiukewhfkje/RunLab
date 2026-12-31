@@ -116,7 +116,8 @@ struct HealthSyncCoordinatorTests {
         #expect(app.selectedRuns.map(\.id) == [run.id])
         let records = app.runningStats.personalRecords
         #expect(records.first { $0.category == .fastest5K }?.value == 1500)
-        #expect(!records.contains { $0.category == .fastestFlatEquivalent5K || $0.category == .greatestElevationGain })
+        #expect(records.first { $0.category == .greatestElevationGain }?.value == 100)
+        #expect(!records.contains { $0.category == .fastestFlatEquivalent5K })
         app.runScope = .indoor
         #expect(app.runningStats.totalRuns == 0)
         watch.activity = .running
@@ -291,6 +292,117 @@ struct HealthSyncCoordinatorTests {
     @Test func legacyPreferencesEnableIndoorVO2() throws {
         let preferences = try JSONDecoder().decode(AppPreferences.self, from: Data("{}".utf8))
         #expect(preferences.syncIndoorVO2ToHealth)
+        #expect(preferences.healthHistoryBackfillVersion == 0)
+    }
+
+    @MainActor
+    @Test func upgradeBackfillForcesFullRefreshOncePreservingHiddenAndDeletions() async throws {
+        let now = Date(timeIntervalSince1970: 1_767_000_000)
+        let start = now.addingTimeInterval(-3600)
+        let existingNoElevation = HealthKitWorkoutRecord(
+            startDate: start,
+            endDate: now.addingTimeInterval(-1800),
+            indoorClassification: .confirmedOutdoor,
+            watchTotalDistanceMeters: 5000,
+            elevationAscendedMeters: nil
+        )
+        let deletedWorkout = HealthKitWorkoutRecord(
+            startDate: start.addingTimeInterval(-7200),
+            endDate: start.addingTimeInterval(-5400),
+            indoorClassification: .confirmedIndoor
+        )
+        let hiddenWorkout = HealthKitWorkoutRecord(
+            startDate: start.addingTimeInterval(-10_800),
+            endDate: start.addingTimeInterval(-9000),
+            indoorClassification: .confirmedOutdoor,
+            elevationAscendedMeters: 210
+        )
+        let missedHistorical = HealthKitWorkoutRecord(
+            startDate: start.addingTimeInterval(-365 * 86400),
+            endDate: start.addingTimeInterval(-365 * 86400 + 1800),
+            indoorClassification: .confirmedOutdoor,
+            watchTotalDistanceMeters: 8000,
+            elevationAscendedMeters: 345
+        )
+        var backfilledExisting = existingNoElevation
+        backfilledExisting.elevationAscendedMeters = 128
+
+        let initialAnchor = Data("RunLab.workouts.v4:initial".utf8)
+        let nextAnchor = Data("RunLab.workouts.v4:next".utf8)
+        let store = MockSessionStore(
+            sessions: [.init(healthKitWorkout: existingNoElevation), .init(healthKitWorkout: deletedWorkout)],
+            anchor: initialAnchor,
+            hiddenHealthKitWorkoutIDs: [hiddenWorkout.id]
+        )
+        let health = BackfillRecordingHealthService()
+        await health.setNextDelta(HealthSyncDelta(
+            addedOrUpdatedWorkouts: [backfilledExisting, hiddenWorkout, missedHistorical],
+            deletedWorkoutIDs: [deletedWorkout.id],
+            newAnchorData: nextAnchor,
+            syncedAt: now
+        ))
+
+        let app = RunLabAppStore(store: store, healthService: health, nowProvider: { now })
+        await app.bootstrap()
+        app.markHealthAuthorizationAlreadyRequested()
+        #expect(app.preferences.healthHistoryBackfillVersion == 0)
+
+        await health.setShouldFail(true)
+        await app.syncHealthKit(forceFullRefresh: false)
+        #expect(app.preferences.healthHistoryBackfillVersion == 0)
+        #expect(try await store.loadPreferences().healthHistoryBackfillVersion == 0)
+        #expect(try await store.loadHealthKitAnchor() == initialAnchor)
+        #expect(await health.calls == [.init(anchor: initialAnchor, forceFullRefresh: true)])
+
+        await health.setShouldFail(false)
+        await app.syncIfStale(minimumInterval: 3600)
+        #expect(app.preferences.healthHistoryBackfillVersion == RunLabAppStore.currentHealthHistoryBackfillVersion)
+        #expect(try await store.loadPreferences().healthHistoryBackfillVersion == RunLabAppStore.currentHealthHistoryBackfillVersion)
+        #expect(try await store.loadHealthKitAnchor() == nextAnchor)
+        #expect(await health.calls == [
+            .init(anchor: initialAnchor, forceFullRefresh: true),
+            .init(anchor: initialAnchor, forceFullRefresh: true)
+        ])
+
+        let savedIDs = Set(app.realSessions.compactMap { $0.healthKitWorkout?.id })
+        #expect(savedIDs == [existingNoElevation.id, missedHistorical.id])
+        #expect(app.realSessions.first { $0.healthKitWorkout?.id == existingNoElevation.id }?.healthKitWorkout?.elevationAscendedMeters == 128)
+        #expect(app.realSessions.first { $0.healthKitWorkout?.id == missedHistorical.id }?.healthKitWorkout?.elevationAscendedMeters == 345)
+        #expect(try await store.loadHiddenHealthKitWorkoutIDs() == [hiddenWorkout.id])
+
+        let incrementalAnchor = Data("RunLab.workouts.v4:incremental".utf8)
+        await health.setNextDelta(HealthSyncDelta(newAnchorData: incrementalAnchor, syncedAt: now.addingTimeInterval(120)))
+        await app.syncHealthKit(forceFullRefresh: false)
+        #expect(await health.calls.last == .init(anchor: nextAnchor, forceFullRefresh: false))
+        #expect(try await store.loadHealthKitAnchor() == incrementalAnchor)
+    }
+
+    @MainActor
+    @Test func backfillRetriesWhenSavingPreferencesFails() async throws {
+        let now = Date(timeIntervalSince1970: 1_767_000_000)
+        let store = PreferenceFailureStore()
+        await store.setFailSaves(true)
+        let health = BackfillRecordingHealthService()
+        await health.setNextDelta(HealthSyncDelta(newAnchorData: Data([1]), syncedAt: now))
+
+        let app = RunLabAppStore(store: store, healthService: health, nowProvider: { now })
+        await app.bootstrap()
+        await app.syncHealthKit(forceFullRefresh: false)
+        #expect(app.preferences.healthHistoryBackfillVersion == 0)
+        #expect(try await store.loadPreferences().healthHistoryBackfillVersion == 0)
+        #expect(await health.calls == [.init(anchor: nil, forceFullRefresh: true)])
+
+        await store.setFailSaves(false)
+        await app.syncIfStale(minimumInterval: 3600)
+        #expect(app.preferences.healthHistoryBackfillVersion == RunLabAppStore.currentHealthHistoryBackfillVersion)
+        #expect(try await store.loadPreferences().healthHistoryBackfillVersion == RunLabAppStore.currentHealthHistoryBackfillVersion)
+        #expect(await health.calls == [
+            .init(anchor: nil, forceFullRefresh: true),
+            .init(anchor: nil, forceFullRefresh: true)
+        ])
+
+        await app.syncIfStale(minimumInterval: 0)
+        #expect(await health.calls.last == .init(anchor: nil, forceFullRefresh: false))
     }
 
     @Test func onlyCompleteOutdoorHistoryReplacesCachedSamples() async throws {
@@ -479,7 +591,7 @@ struct HealthSyncCoordinatorTests {
     @Test func indoorVO2PreferenceSaveFailureRevertsAndReportsError() async throws {
         let now = Date()
         let store = PreferenceFailureStore()
-        try await store.seed(AppPreferences(syncIndoorVO2ToHealth: false))
+        await store.seed(AppPreferences(syncIndoorVO2ToHealth: false))
         let health = RecordingHealthService()
         let app = RunLabAppStore(store: store, healthService: health, nowProvider: { now })
         await app.bootstrap()
@@ -536,6 +648,38 @@ private actor RecordingHealthService: HealthKitServiceProtocol {
         writes.append(samples)
         return nextSaveResult ?? .saved(count: samples.count, skippedCount: 0, savedAt: Date())
     }
+    func refreshSamples(forWorkoutIDs workoutIDs: [UUID]) async throws -> [HealthKitWorkoutRecord] { [] }
+    func fetchOutdoorVO2Max(limit: Int) async throws -> [OutdoorVO2MaxSample] { [] }
+}
+
+private actor BackfillRecordingHealthService: HealthKitServiceProtocol {
+    struct FetchCall: Equatable {
+        let anchor: Data?
+        let forceFullRefresh: Bool
+    }
+
+    nonisolated let isHealthDataAvailable = true
+    private(set) var calls: [FetchCall] = []
+    private var nextDelta = HealthSyncDelta()
+    private var shouldFail = false
+
+    func setNextDelta(_ delta: HealthSyncDelta) { nextDelta = delta }
+    func setShouldFail(_ fail: Bool) { shouldFail = fail }
+
+    func requestReadAuthorization() async throws -> HealthAuthorizationState { .requested }
+
+    func fetchWorkoutDelta(anchorData: Data?) async throws -> HealthSyncDelta {
+        try await fetchWorkoutDelta(anchorData: anchorData, forceFullRefresh: false)
+    }
+
+    func fetchWorkoutDelta(anchorData: Data?, forceFullRefresh: Bool) async throws -> HealthSyncDelta {
+        calls.append(FetchCall(anchor: anchorData, forceFullRefresh: forceFullRefresh))
+        if shouldFail {
+            throw LocalStoreError.writeFailed("Simulated HealthKit failure")
+        }
+        return nextDelta
+    }
+
     func refreshSamples(forWorkoutIDs workoutIDs: [UUID]) async throws -> [HealthKitWorkoutRecord] { [] }
     func fetchOutdoorVO2Max(limit: Int) async throws -> [OutdoorVO2MaxSample] { [] }
 }

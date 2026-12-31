@@ -407,11 +407,20 @@ public actor HealthKitService: HealthKitServiceProtocol {
         let contact = activity == .running ? await intervals(.runningGroundContactTime, unit: gctUnit) : []
         let watchTotalDistanceMeters = Self.distanceMeters(for: workout, samples: distance)
 
-        let rawElevation = (workout.metadata?[HKMetadataKeyElevationAscended] as? HKQuantity)?
-            .doubleValue(for: .meter())
         let elevationAscendedMeters: Double? = {
-            guard let rawElevation, rawElevation.isFinite, rawElevation > 0 else { return nil }
-            return rawElevation
+            func meters(from metadata: [String: Any]?) -> Double? {
+                guard let quantity = metadata?[HKMetadataKeyElevationAscended] as? HKQuantity,
+                      quantity.is(compatibleWith: .meter()) else { return nil }
+                let raw = quantity.doubleValue(for: .meter())
+                return raw.isFinite && raw > 0 ? raw : nil
+            }
+            if let topLevel = meters(from: workout.metadata) {
+                return topLevel
+            }
+            let activityGain = workout.workoutActivities
+                .compactMap { meters(from: $0.metadata) }
+                .reduce(0, +)
+            return activityGain.isFinite && activityGain > 0 ? activityGain : nil
         }()
 
         let activeKilocalories = Self.positiveFiniteKilocalories(
