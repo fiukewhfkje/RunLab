@@ -53,6 +53,23 @@ struct BLEReliabilityRegressionTests {
         #expect(!vm.waitingForTelemetry && vm.isRecording)
     }
 
+    @Test func idleTimeoutFollowsMovementAndNeverRunsDuringRecording() {
+        var policy = FTMSConnectionPolicy()
+        let start = ContinuousClock.now
+        _ = policy.requestSubscription()
+        policy.confirmSubscription(now: start)
+        #expect(policy.idleDeadline == start.advanced(by: .seconds(300)))
+        policy.resetIdleDeadline(now: start.advanced(by: .seconds(240)))
+        #expect(policy.idleDeadline == start.advanced(by: .seconds(540)))
+        policy.beginRecording()
+        policy.resetIdleDeadline()
+        #expect(policy.idleDeadline == nil)
+        policy.endRecording(now: start.advanced(by: .seconds(900)))
+        #expect(policy.idleDeadline == start.advanced(by: .seconds(1200)))
+        _ = policy.disconnectAndShouldRetry(receivedData: true)
+        #expect(policy.idleDeadline == nil)
+    }
+
     @Test func oneSubscriptionPerLinkAndOneRetryPerSelection() {
         var policy = FTMSConnectionPolicy()
         let initialRequest = policy.requestSubscription()

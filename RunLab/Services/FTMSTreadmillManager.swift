@@ -18,6 +18,7 @@ final class FTMSTreadmillManager: NSObject, TreadmillBLEClientProtocol,
     private var label = "FTMS Treadmill"
     private var features: TreadmillFeatureFlags?
     private var assembler = FTMSSessionAssembler()
+    private var idleTask: Task<Void, Never>?
     private var staleTask: Task<Void, Never>?
     private var flushTask: Task<Void, Never>?
     private var isStale = false
@@ -27,6 +28,7 @@ final class FTMSTreadmillManager: NSObject, TreadmillBLEClientProtocol,
     private var connectTimeoutTask: Task<Void, Never>?
 
     deinit {
+        idleTask?.cancel()
         scanTimeoutTask?.cancel()
         connectTimeoutTask?.cancel()
         reconnectTask?.cancel()
@@ -38,6 +40,9 @@ final class FTMSTreadmillManager: NSObject, TreadmillBLEClientProtocol,
     nonisolated func events() -> AsyncStream<BLEClientEvent> { channel.stream }
 
     private func emit(_ event: BLEClientEvent) {
+        if case .sampleReceived(let sample) = event, (sample.speedMetersPerSecond ?? 0) > 0 {
+            connection.resetIdleDeadline()
+        }
         channel.continuation.yield(event)
     }
 
@@ -201,7 +206,23 @@ final class FTMSTreadmillManager: NSObject, TreadmillBLEClientProtocol,
         if let sample = assembler.flush() { emit(.sampleReceived(sample)) }
     }
 
+    private func watchIdleConnection() {
+        idleTask?.cancel()
+        guard let deadline = connection.idleDeadline else { return }
+        idleTask = Task { [weak self] in
+            do { try await Task.sleep(until: deadline, clock: .continuous) } catch { return }
+            guard let self, !Task.isCancelled, let current = self.connection.idleDeadline else { return }
+            if current <= .now {
+                self.finish(nil)
+            } else {
+                self.watchIdleConnection()
+            }
+        }
+    }
+
     private func finish(_ reason: String?) {
+        idleTask?.cancel()
+        idleTask = nil
         scanTimeoutTask?.cancel()
         scanTimeoutTask = nil
         connectTimeoutTask?.cancel()
@@ -240,11 +261,13 @@ final class FTMSTreadmillManager: NSObject, TreadmillBLEClientProtocol,
         staleTask?.cancel()
         staleTask = nil
         isStale = false
+        idleTask?.cancel()
         connection.beginRecording()
     }
 
     func finalizeSessionRecord(machineLabel: String?) async -> TreadmillSessionRecord? {
         connection.endRecording()
+        watchIdleConnection()
         if reconnectTask != nil || connectTimeoutTask != nil { finish(nil) }
         flush()
         return assembler.finalize(machineLabel: machineLabel ?? label, featureFlags: features, captureMode: .ftmsLive)
@@ -321,7 +344,9 @@ final class FTMSTreadmillManager: NSObject, TreadmillBLEClientProtocol,
         guard error == nil, characteristic.isNotifying else {
             return finish("Couldn’t start live updates from \(label). Try again.")
         }
+        guard !connection.isSubscribed else { return }
         connection.confirmSubscription()
+        watchIdleConnection()
         guard connection.isSubscribed else { return }
         connectTimeoutTask?.cancel()
         connectTimeoutTask = nil
