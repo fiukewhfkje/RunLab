@@ -79,6 +79,10 @@ struct AnalyticsEngineTests {
         #expect(!snapshot().vo2Max.isAvailable)
         session.healthKitWorkout?.elevationAscendedMeters = 36
         let original = session
+        session.healthKitWorkout?.watchDistanceSamples.removeSubrange(100..<108)
+        #expect(!snapshot().vo2Max.isAvailable)
+        #expect(snapshot().averageHeartRateBPM == 150)
+        session = original
         session.healthKitWorkout?.watchDistanceSamples.removeLast(60)
         session.healthKitWorkout?.watchTotalDistanceMeters = 2700
         #expect(!snapshot().vo2Max.isAvailable)

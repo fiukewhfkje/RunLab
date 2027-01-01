@@ -81,3 +81,31 @@ From the repo root run `xcodegen generate --spec personal.yml` and build RunLabP
 Tap **Record T6** on Overview with the console awake. Allow Bluetooth and wait for **Start the belt** or **Connected · belt stopped**. Only **Recording** with a speed confirms moving data. If startup times out after two minutes, the status distinguishes a connection timeout, missing readings and zero speed. Tap **Record T6** to retry. Once recording starts, capture continues until you tap **Finish** or Bluetooth disconnects (for example, when the treadmill goes to sleep). iOS suspension can delay finalization until wake. Traces are separate from workouts and may include heart rate. The badge uses the single local trace with the most overlap divided by the full elapsed Watch workout, including pauses. At least 90% shows **T6 trace saved**, smaller overlaps show **Partial T6 trace** with the percentage, and no overlap shows nothing. File timestamps measure time overlap only. Check packet gaps separately before analysis. Deleting a workout leaves the research copy in place.
 
 Copy files locally from the unlocked phone’s RunLab container under `Library/Application Support/Traces` (or run `scripts/backup-personal-data.sh <device-udid>` to snapshot `RealData/` and `Traces/` into `~/RunLab-Private-Data/` outside Git). This directory is excluded from backup. No uploads or automatic deletion. Check recording through lock, disconnect, next start and Watch pairing on hardware. When analyzing paired runs, check Apple Health `elevationAscendedMeters` and belt-speed residuals to separate GymKit-linked runs from Watch-only runs before pooling Watch-only error stats. The Python replay expects continuous movement from second one. Swift replay uses legacy session records.
+
+## Dynamic replay
+
+Run `swift test --package-path Packages/RunLabCore -j 2` then `python3 research/replay_dynamic.py` on the development Mac with Xcode's SwiftPM debug library. Uses the same verified Dublin archive and submaximal eligibility as the stage baseline, including the exploratory youth subset. [Source and attribution](../docs/Methods.md) · [Dublin dataset](https://doi.org/10.5281/zenodo.10841412).
+
+We fed the production Swift analyzer simulated GymKit records using each selected three-minute stage's speed, zero ascent, age in completed years and default resting HR. Five-second heart rate samples either hold the stage reading or transition linearly from the previous reading over 60 seconds. Both start at the first selected reading. Peak oxygen measurements are used for scoring and prior cohort quality checks only.
+
+| Scenario | Returned / eligible tests | Mean absolute error | Mean estimate minus peak | Within 5 |
+|---|---:|---:|---:|---:|
+| Adults, held | 141/141 | 7.83 | +5.74 | 47 |
+| Adults, transition | 138/141 | 8.48 | +6.76 | 45 |
+| Under 18, held | 10/10 | 6.17 | +5.15 | 5 |
+| Under 18, transition | 10/10 | 6.89 | +6.09 | 5 |
+
+Errors in mL/kg/min are per returned test. Some runners appear multiple times. This is a stress test with invented within-stage timing and idealized distances. It cannot validate real Watch signals, incline timing or individual uncertainty. The scenarios even differ in who qualifies. Do not subtract the average bias from new workouts. A stronger test needs synchronized raw streams and measured peaks in independent runners, with all tests from each runner kept together.
+
+### Alternate running cost experiment
+
+Run `python3 research/replay_dynamic.py --leger`. In a temporary build only, substitute the Léger–Mercier flat cost (2.209 + 3.1633 × km/h) for the flat portion of ACSM running cost. Keep the same heart rate assumptions and dynamic estimator. All replay stages are level.
+
+| Scenario | Returned / eligible | Mean absolute error | Mean estimate minus peak | Within 5 |
+|---|---:|---:|---:|---:|
+| Adults, held | 141/141 | 5.97 | +0.42 | 70 |
+| Adults, transition | 141/141 | 6.32 | +1.54 | 64 |
+| Under 18, held | 10/10 | 4.91 | −0.31 | 6 |
+| Under 18, transition | 10/10 | 4.62 | +0.61 | 6 |
+
+The held adult comparison uses the same 141 tests, with a 24% reduction in average absolute error. The transition comparison has different return counts. The candidate was chosen after examining Dublin results, so the improvement needs replication elsewhere. The app still uses ACSM for these running costs.

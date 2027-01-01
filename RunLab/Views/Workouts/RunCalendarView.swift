@@ -172,6 +172,7 @@ struct RunCalendarView<Row: View>: View {
                         Text(activeMonth, format: .dateTime.month(.wide).year())
                             .font(.headline.weight(.bold))
                             .fontDesign(.rounded)
+                            .accessibilityAddTraits(.isHeader)
                         Text(monthSummaryText(monthSessions: activeMonthSessions, matchingSessions: activeMatchingSessions))
                             .font(.caption.weight(.medium))
                             .fontDesign(.rounded)
@@ -606,6 +607,7 @@ struct RunCalendarView<Row: View>: View {
                     .buttonBorderShape(.capsule)
                     .controlSize(.regular)
                     .frame(minHeight: 44)
+                    .accessibilityLabel("Jump to latest workout month")
                 }
 
                 if !isCurrentMonth {
@@ -616,6 +618,7 @@ struct RunCalendarView<Row: View>: View {
                     .buttonBorderShape(.capsule)
                     .controlSize(.regular)
                     .frame(minHeight: 44)
+                    .accessibilityLabel("Jump to current month")
                 }
             }
         }

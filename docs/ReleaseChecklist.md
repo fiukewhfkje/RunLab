@@ -20,3 +20,13 @@ Archive only the public RunLab.xcodeproj. RunLabPersonal.xcodeproj compiles in l
 - With a disposable test workout, verify local deletion survives sync and relaunch. Confirm **Restore Hidden Workouts** reimports accessible Health records only (not deleted local treadmill traces, manual entries, or notes).
 
 - Confirm personal recorder controls and onboarding previews are absent in Release, including at large Dynamic Type sizes.
+
+## January 1 beta audit
+
+A clean simulator build opened onboarding and the iOS Health sheet with 13 read topics. The system read sheet's bottom button was partly clipped on iOS 27 in the simulator. After selecting only Workouts, the app opened Overview. Saving a 1-mile, 12-minute manual run opened a separate two-topic write sheet. Denial left the workout visible locally. No real Health data was used. An earlier simulator build crashed during onboarding while its source was changing. The clean build with native icon sizing launched twice.
+
+Before inviting testers, check these paths on a clean physical test device. Avoid replacing the personal recorder without a backup.
+
+- Decline read access. If the request fails, choose **Continue Without Importing**, relaunch, then connect through Settings. The new recovery control has automated store coverage but still needs an end-to-end check.
+- Check that Apple's buttons fit. Allow write access to both types and verify one saved workout with the right distance in Health. Repeat after denying one type, restoring permission and choosing **Save to Apple Health** on the local workout. Confirm one copy after relaunch and sync.
+- Run the physical checks above and validate a distribution archive under the intended team. No TestFlight submission has been made by this audit.

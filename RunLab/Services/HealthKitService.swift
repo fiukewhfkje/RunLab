@@ -11,6 +11,7 @@ private let healthKitLogger = Logger(subsystem: "com.ashtonchang.RunLab", catego
 public actor HealthKitService: HealthKitServiceProtocol {
     private let healthStore: HKHealthStore
     private static let manualPrefix = "com.ashtonchang.RunLab.manual-workout."
+    private var readAuthTask: Task<HealthAuthorizationState, Never>?
     private var writeAuthTask: Task<Void, any Error>?
 
     public init(healthStore: HKHealthStore = HKHealthStore()) {
@@ -66,19 +67,6 @@ public actor HealthKitService: HealthKitServiceProtocol {
         case unavailable, shouldRequest, alreadyRequested, unknown
     }
 
-    private enum ManualWorkoutError: LocalizedError {
-        case permission, invalid, unowned, failed
-
-        var errorDescription: String? {
-            switch self {
-            case .permission: "Allow RunLab to write Workouts and Walking + Running Distance in Health."
-            case .invalid: "Enter a valid run or walk with a positive distance and duration."
-            case .unowned: "RunLab can only remove manual workouts it saved."
-            case .failed: "Apple Health couldn’t save this workout."
-            }
-        }
-    }
-
     public func authorizationPromptStatus() async -> AuthorizationPromptStatus {
         guard isHealthDataAvailable else { return .unavailable }
         do {
@@ -99,71 +87,135 @@ public actor HealthKitService: HealthKitServiceProtocol {
             return .notAvailableOnDevice
         }
 
-        do {
-            try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, any Error>) in
-                healthStore.requestAuthorization(
-                    toShare: [],
-                    read: Self.readObjectTypes
-                ) { _, error in
-                    if let error {
-                        continuation.resume(throwing: error)
-                    } else {
-                        continuation.resume()
+        if let existing = readAuthTask {
+            return await existing.value
+        }
+
+        let task = Task<HealthAuthorizationState, Never> {
+            do {
+                let success = try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Bool, any Error>) in
+                    healthStore.requestAuthorization(
+                        toShare: [],
+                        read: Self.readObjectTypes
+                    ) { success, error in
+                        if let error {
+                            continuation.resume(throwing: error)
+                        } else {
+                            continuation.resume(returning: success)
+                        }
                     }
                 }
+                guard success else {
+                    healthKitLogger.error("Authorization request returned false without error")
+                    return .failed
+                }
+                return .requested
+            } catch {
+                let nsError = error as NSError
+                healthKitLogger.error("Authorization request failed: domain=\(nsError.domain, privacy: .public) code=\(nsError.code, privacy: .public)")
+                return .failed
             }
-            return .requested
-        } catch {
-            let nsError = error as NSError
-            healthKitLogger.error("Authorization request failed: domain=\(nsError.domain, privacy: .public) code=\(nsError.code, privacy: .public)")
-            return .failed
         }
+        readAuthTask = task
+        defer { readAuthTask = nil }
+        return await task.value
+    }
+
+    public var manualWriteAuthorizationStatus: HealthWriteAuthorizationStatus {
+        guard isHealthDataAvailable else { return .unavailable }
+        let statuses = Self.writeObjectTypes.map { healthStore.authorizationStatus(for: $0) }
+        if statuses.allSatisfy({ $0 == .sharingAuthorized }) {
+            return .authorized
+        }
+        if statuses.contains(.sharingDenied) {
+            return .denied
+        }
+        return .notDetermined
     }
 
     public var canSaveManualWorkouts: Bool {
-        isHealthDataAvailable && Self.writeObjectTypes.allSatisfy {
-            healthStore.authorizationStatus(for: $0) == .sharingAuthorized
-        }
+        manualWriteAuthorizationStatus == .authorized
     }
 
     private func requireManualPermissions() throws {
-        guard canSaveManualWorkouts else { throw ManualWorkoutError.permission }
+        guard isHealthDataAvailable else { throw ManualHealthWriteError.unavailable }
+        guard canSaveManualWorkouts else { throw ManualHealthWriteError.permissionDenied }
     }
 
     private func ensureManualWritePermissions() async throws {
-        guard isHealthDataAvailable else { throw ManualWorkoutError.permission }
+        guard isHealthDataAvailable else { throw ManualHealthWriteError.unavailable }
         if canSaveManualWorkouts { return }
         if let existing = writeAuthTask {
             try await existing.value
         } else {
             let task = Task<Void, any Error> {
                 let status = try await healthStore.statusForAuthorizationRequest(toShare: Self.writeObjectTypes, read: [])
-                if status == .shouldRequest {
-                    try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, any Error>) in
-                        healthStore.requestAuthorization(toShare: Self.writeObjectTypes, read: []) { _, error in
+                switch status {
+                case .shouldRequest:
+                    let success = try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Bool, any Error>) in
+                        healthStore.requestAuthorization(toShare: Self.writeObjectTypes, read: []) { success, error in
                             if let error {
                                 continuation.resume(throwing: error)
                             } else {
-                                continuation.resume()
+                                continuation.resume(returning: success)
                             }
                         }
                     }
+                    guard success else {
+                        healthKitLogger.error("Write authorization request returned false without error")
+                        throw ManualHealthWriteError.saveFailed
+                    }
+                case .unnecessary:
+                    break
+                case .unknown:
+                    throw ManualHealthWriteError.authorizationStatusUnknown
+                @unknown default:
+                    throw ManualHealthWriteError.authorizationStatusUnknown
                 }
             }
             writeAuthTask = task
             defer { writeAuthTask = nil }
             try await task.value
         }
-        guard canSaveManualWorkouts else { throw ManualWorkoutError.permission }
+        guard canSaveManualWorkouts else { throw ManualHealthWriteError.permissionDenied }
+    }
+
+    private func findExistingManualWorkoutID(syncID: String) async throws -> UUID? {
+        let predicate = HKQuery.predicateForObjects(
+            withMetadataKey: HKMetadataKeySyncIdentifier,
+            allowedValues: [syncID]
+        )
+        let workouts: [HKWorkout]
+        do {
+            workouts = try await executeWorkoutSampleQuery(predicate: predicate)
+        } catch {
+            if let hkError = error as? HKError,
+               hkError.code == .errorNoData || hkError.code == .errorAuthorizationNotDetermined {
+                return nil
+            }
+            throw error
+        }
+        return workouts.first {
+            Self.isRunLabExport($0) &&
+            ($0.metadata?[HKMetadataKeySyncIdentifier] as? String) == syncID
+        }?.uuid
     }
 
     public func saveManualWorkout(_ session: MatchedRunSession) async throws -> UUID {
         guard !session.isDemo, session.isManualOnly, session.activity.supportsTreadmill,
               let record = session.treadmillSession, let entry = record.manualEntry,
-              record.endDate > record.startDate, entry.totalDistanceMeters.isFinite,
-              entry.totalDistanceMeters > 0 else { throw ManualWorkoutError.invalid }
+              record.startDate.timeIntervalSinceReferenceDate.isFinite,
+              record.endDate.timeIntervalSinceReferenceDate.isFinite,
+              record.endDate > record.startDate,
+              record.endDate.timeIntervalSince(record.startDate).isFinite,
+              record.endDate.timeIntervalSince(record.startDate) <= 604800,
+              entry.totalDistanceMeters.isFinite,
+              entry.totalDistanceMeters > 0 else { throw ManualHealthWriteError.invalidWorkout }
         try await ensureManualWritePermissions()
         let syncID = Self.manualPrefix + session.id.uuidString
+        if let existingID = try await findExistingManualWorkoutID(syncID: syncID) {
+            return existingID
+        }
         let configuration = HKWorkoutConfiguration()
         configuration.activityType = session.isRun ? .running : .walking
         configuration.locationType = entry.isOutdoor ? .outdoor : .indoor
@@ -182,12 +234,14 @@ public actor HealthKitService: HealthKitServiceProtocol {
             ])
             try await builder.addSamples([distance])
             try await builder.endCollection(at: record.endDate)
+            guard let workout = try await builder.finishWorkout() else {
+                throw ManualHealthWriteError.saveFailed
+            }
+            return workout.uuid
         } catch {
             builder.discardWorkout()
             throw error
         }
-        guard let workout = try await builder.finishWorkout() else { throw ManualWorkoutError.failed }
-        return workout.uuid
     }
 
     private static func isRunLabExport(_ workout: HKWorkout) -> Bool {
@@ -201,7 +255,7 @@ public actor HealthKitService: HealthKitServiceProtocol {
         guard let workout = workouts.first(where: { $0.uuid == id }) else { return }
         guard Self.isRunLabExport(workout),
               let syncID = workout.metadata?[HKMetadataKeySyncIdentifier] as? String
-        else { throw ManualWorkoutError.unowned }
+        else { throw ManualHealthWriteError.unownedWorkout }
         let distances = try await executeQuantitySampleQuery(
             quantityType: HKQuantityType(.distanceWalkingRunning),
             predicate: HKQuery.predicateForObjects(from: workout),

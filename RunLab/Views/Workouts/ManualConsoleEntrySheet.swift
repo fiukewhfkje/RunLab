@@ -161,7 +161,7 @@ struct ManualConsoleEntrySheet: View {
         let trimmedDistance = distance.trimmingCharacters(in: .whitespaces)
         if !isStandaloneManual, duration == nil { return "Moving time is unavailable." }
         if isStandaloneManual, !trimmedMinutes.isEmpty || !trimmedSeconds.isEmpty {
-            guard let m = parsedMinutes else { return "Invalid minutes" }
+            guard let m = parsedMinutes else { return "Invalid minutes." }
             guard let s = parsedSeconds else { return "Enter 0–59 seconds." }
             let total = Double(m) * 60 + Double(s)
             if total < 60 { return "Enter at least a minute." }
@@ -171,9 +171,19 @@ struct ManualConsoleEntrySheet: View {
             guard let meters = distanceMeters, meters > 0 else { return "Enter a positive distance." }
         }
         if showsInclineField && !parsedIncline.valid {
-            return "Incline must be -15% to 30%"
+            return "Incline must be −15% to 30%."
         }
         return nil
+    }
+
+    private var saveDisabledHint: String {
+        if saving { return "Saving workout." }
+        if let message = validationMessage { return message }
+        if distanceMeters == nil { return "Enter a distance to save." }
+        if duration == nil {
+            return isStandaloneManual ? "Enter at least a minute to save." : "Moving time is unavailable."
+        }
+        return ""
     }
 
     private var entry: ManualConsoleEntry? {
@@ -240,16 +250,27 @@ struct ManualConsoleEntrySheet: View {
                     }
                 } footer: {
                     if let message = validationMessage {
-                        Text(message).foregroundStyle(RunLabTheme.warning)
+                        Label {
+                            Text(message)
+                        } icon: {
+                            Image(systemName: "exclamationmark.triangle.fill")
+                        }
+                        .foregroundStyle(RunLabTheme.warning)
+                        .accessibilityElement(children: .combine)
+                        .accessibilityLabel("Validation issue: \(message)")
                     }
                 }
 
                 Section {
                     if existing == nil {
                         DatePicker("Ended", selection: $start, in: ...Date(), displayedComponents: [.date, .hourAndMinute])
+                            .accessibilityLabel("Workout end time")
                     }
                     TextField("Notes", text: $notes, axis: .vertical)
+                        .lineLimit(3...8)
                         .focused($focusedField, equals: .notes)
+                        .accessibilityLabel("Notes")
+                        .accessibilityHint("Optional workout notes.")
                 }
             }
             .monospacedDigit()
@@ -268,7 +289,18 @@ struct ManualConsoleEntrySheet: View {
                     }
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Save", action: save).disabled(entry == nil || saving)
+                    Button(action: save) {
+                        if saving {
+                            ProgressView()
+                                .controlSize(.small)
+                                .accessibilityHidden(true)
+                        } else {
+                            Text("Save")
+                        }
+                    }
+                    .disabled(entry == nil || saving)
+                    .accessibilityLabel(saving ? "Saving…" : "Save")
+                    .accessibilityHint(saveDisabledHint)
                 }
                 ToolbarItemGroup(placement: .keyboard) {
                     Button { moveFocus(by: -1) } label: { Image(systemName: "chevron.up") }
@@ -312,6 +344,7 @@ struct ManualConsoleEntrySheet: View {
                 get: { failure != nil }, set: { if !$0 { failure = nil } }
             )) {} message: { Text(failure ?? "") }
         }
+        .preferredColorScheme(appStore.preferences.appearance.preferredColorScheme)
     }
 
     @ViewBuilder
@@ -340,7 +373,7 @@ struct ManualConsoleEntrySheet: View {
             TextField(placeholder, text: text)
                 .keyboardType(.numberPad)
                 .multilineTextAlignment(.trailing)
-                .frame(minWidth: 44, maxWidth: 68)
+                .frame(minWidth: 44, maxWidth: 68, minHeight: 44)
                 .focused($focusedField, equals: focus)
                 .accessibilityLabel(label)
             Text(unit)
@@ -364,6 +397,7 @@ struct ManualConsoleEntrySheet: View {
             TextField(placeholder, text: text)
                 .keyboardType(keyboard)
                 .multilineTextAlignment(.trailing)
+                .frame(minHeight: 44)
                 .focused($focusedField, equals: focus)
                 .accessibilityLabel(label)
         }
@@ -417,6 +451,7 @@ struct ManualConsoleEntrySheet: View {
             failure = "This workout already has a saved treadmill recording."
             return
         }
+        focusedField = nil
         saving = true
         Task {
             defer { saving = false }

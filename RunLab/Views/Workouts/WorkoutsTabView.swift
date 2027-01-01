@@ -177,6 +177,7 @@ struct WorkoutsTabView: View {
             }
             .pickerStyle(.segmented)
             .controlSize(.large)
+            .accessibilityLabel("Workouts view mode")
             .padding(.horizontal, RunLabSpacing.lg)
 
             if !visibleFilters.isEmpty {
@@ -296,6 +297,7 @@ struct WorkoutsTabView: View {
                     .font(.subheadline.weight(.semibold))
                     .fontDesign(.rounded)
                     .foregroundStyle(Color.primary)
+                    .accessibilityAddTraits(.isHeader)
                 Text(summaryText)
                     .font(.caption.weight(.medium))
                     .fontDesign(.rounded)
@@ -309,6 +311,7 @@ struct WorkoutsTabView: View {
                     .font(.subheadline.weight(.semibold))
                     .fontDesign(.rounded)
                     .foregroundStyle(Color.primary)
+                    .accessibilityAddTraits(.isHeader)
                 Spacer(minLength: RunLabSpacing.xs)
                 Text(summaryText)
                     .font(.caption.weight(.medium))
@@ -395,6 +398,7 @@ struct WorkoutsTabView: View {
         .buttonStyle(.plain)
         .accessibilityAddTraits(isSelected ? .isSelected : [])
         .accessibilityLabel(option == .review ? "Review, \(ambiguousCount) needing review" : option.title)
+        .accessibilityHint("Filters workouts.")
     }
 
     private func row(_ session: MatchedRunSession) -> some View {
@@ -408,6 +412,7 @@ struct WorkoutsTabView: View {
         )
         .opacity(isPending ? 0.6 : 1.0)
         .disabled(isPending)
+        .accessibilityValue(isPending ? "Updating…" : "")
         .listRowBackground(RunLabTheme.surfacePrimary)
         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
             Button("Delete", systemImage: "trash", role: .destructive) { deletion = session }
@@ -428,6 +433,7 @@ struct WorkoutsTabView: View {
         .contentShape(Rectangle())
         .opacity(isPending ? 0.6 : 1.0)
         .disabled(isPending)
+        .accessibilityValue(isPending ? "Updating…" : "")
         .contextMenu {
             Button("Delete", systemImage: "trash", role: .destructive) {
                 deletion = session
@@ -588,6 +594,7 @@ struct WorkoutsTabView: View {
                     .contentShape(Rectangle())
             }
             .buttonStyle(.borderless)
+            .accessibilityLabel("Mark as Indoor")
 
             Button { outdoorConfirmSession = session } label: {
                 Text("Outdoor")
@@ -600,6 +607,7 @@ struct WorkoutsTabView: View {
                     .contentShape(Rectangle())
             }
             .buttonStyle(.borderless)
+            .accessibilityLabel("Mark as Outdoor")
         }
 
         if typeSize.isAccessibilitySize {

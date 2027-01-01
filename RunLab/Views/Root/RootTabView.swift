@@ -18,6 +18,7 @@ struct RootTabView: View {
 
     @Environment(\.scenePhase) private var scenePhase
 
+    @AppStorage("runlab.deferredHealthRead") private var deferredHealthRead = false
     @AppStorage("runlab.completedOnboarding") private var completedOnboarding = false
     @State private var launchStage: LaunchStage = .loading
     @State private var selectedTab: RootTab = .overview
@@ -38,6 +39,11 @@ struct RootTabView: View {
             case .needsHealthAccess:
                 OnboardingSheetView(
                     healthService: healthService,
+                    onSkipRead: {
+                        deferredHealthRead = true
+                        appStore.deferHealthRead()
+                        launchStage = .ready
+                    },
                     onRequestFinished: openAndSync
                 )
             case .loading, .ready:
@@ -53,7 +59,7 @@ struct RootTabView: View {
         }
         .task(id: scenePhase == .background) {
             guard scenePhase != .background, launchStage == .loading else { return }
-            if !completedOnboarding, (try? await localStore.loadHealthKitAnchor()) != nil {
+            if !deferredHealthRead, !completedOnboarding, (try? await localStore.loadHealthKitAnchor()) != nil {
                 completedOnboarding = true
             }
             await delivery.prepare()
@@ -61,6 +67,11 @@ struct RootTabView: View {
                 await appStore.toggleDemoMode(false)
             }
             guard !Task.isCancelled else { return }
+            if deferredHealthRead {
+                appStore.deferHealthRead()
+                launchStage = .ready
+                return
+            }
             switch await healthService.authorizationPromptStatus() {
             case .shouldRequest, .unknown:
                 guard completedOnboarding,
@@ -76,6 +87,7 @@ struct RootTabView: View {
     }
 
     private func openAndSync() async {
+        guard !deferredHealthRead else { return }
         let firstSync = launchStage != .ready
         let refreshHistory = returningFromHealth
         returningFromHealth = false
@@ -140,7 +152,15 @@ struct RootTabView: View {
             SettingsSheetView(
                 appStore: appStore,
                 healthService: healthService,
-                onOpenHealth: openHealth
+                onOpenHealth: openHealth,
+                onConnect: {
+                    await appStore.requestHealthAccessAndSync()
+                    if appStore.healthAuthState == .requested {
+                        deferredHealthRead = false
+                        completedOnboarding = true
+                        delivery.observeWorkouts()
+                    }
+                }
             )
         }
         .sheet(isPresented: $showingManualEntry) {

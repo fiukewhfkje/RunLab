@@ -277,25 +277,188 @@ struct ManualWorkoutExportTests {
         let longest = try #require(app.runningStats.personalRecords.first { $0.category == .longestDistance })
         #expect(longest.value == 5000)
     }
+
+    @MainActor
+    @Test func manualEntryValidationRejectsInvalidInputsWithoutWriting() async throws {
+        let store = MockSessionStore()
+        let health = ManualExportHealthService()
+        let app = RunLabAppStore(store: store, healthService: health, nowProvider: { [fixedNow] in fixedNow })
+        await app.bootstrap()
+
+        let invalidCases: [(start: Date, duration: TimeInterval, entry: ManualConsoleEntry)] = [
+            (fixedNow, 1800, makeEntry(distanceMeters: 0)),
+            (fixedNow, 1800, makeEntry(distanceMeters: -500)),
+            (fixedNow, 1800, makeEntry(distanceMeters: .nan)),
+            (fixedNow, 30, makeEntry()),
+            (fixedNow, 0, makeEntry()),
+            (fixedNow, 604801, makeEntry()),
+            (fixedNow, .infinity, makeEntry()),
+            (fixedNow, 1800, makeEntry(inclinePercent: -16)),
+            (fixedNow, 1800, makeEntry(inclinePercent: 31)),
+            (fixedNow, 1800, makeEntry(inclinePercent: .nan)),
+            (fixedNow, 1800, ManualConsoleEntry(totalDistanceMeters: 5000, constantSpeedMetersPerSecond: 0)),
+            (fixedNow, 1800, ManualConsoleEntry(totalDistanceMeters: 5000, constantSpeedMetersPerSecond: .nan)),
+        ]
+
+        for invalid in invalidCases {
+            await #expect(throws: LocalStoreError.self) {
+                _ = try await app.saveManualConsoleEntry(
+                    title: "Invalid",
+                    startDate: invalid.start,
+                    durationSeconds: invalid.duration,
+                    entry: invalid.entry
+                )
+            }
+        }
+
+        #expect(app.realSessions.isEmpty)
+        #expect(try await store.loadAllSessions().isEmpty)
+        #expect(await health.savedWorkouts.isEmpty)
+    }
+
+    @MainActor
+    @Test func deniedManualExportRetriesAndUpdatesMatchabilityIdempotently() async throws {
+        let exportedID = UUID()
+        let store = MockSessionStore()
+        let health = ManualExportHealthService(
+            exportedWorkoutIDs: [exportedID],
+            saveError: ManualHealthWriteError.permissionDenied
+        )
+        let app = RunLabAppStore(store: store, healthService: health, nowProvider: { [fixedNow] in fixedNow })
+        await app.bootstrap()
+
+        let watchStart = fixedNow.addingTimeInterval(-1800)
+        let watch = MatchedRunSession(
+            healthKitWorkout: HealthKitWorkoutRecord(
+                startDate: watchStart,
+                endDate: fixedNow,
+                indoorClassification: .confirmedIndoor,
+                watchTotalDistanceMeters: 4900
+            )
+        )
+        try await store.saveSession(watch)
+        await app.bootstrap()
+
+        let saved = try await app.saveManualConsoleEntry(
+            title: "Retry Run",
+            startDate: watchStart,
+            durationSeconds: 1800,
+            entry: makeEntry()
+        )
+        #expect(saved.exportedWorkoutID == nil)
+        #expect(app.statusNotice?.message == "Saved in RunLab only.")
+        #expect(app.statusNotice?.detail == ManualHealthWriteError.permissionDenied.errorDescription)
+        #expect(app.hasMatchCandidates(for: saved.id))
+
+        await #expect(throws: ManualHealthWriteError.permissionDenied) {
+            _ = try await app.retryManualWorkoutHealthExport(sessionID: saved.id)
+        }
+        #expect(app.session(byID: saved.id)?.exportedWorkoutID == nil)
+
+        await health.setSaveError(nil)
+        let linked = try await app.retryManualWorkoutHealthExport(sessionID: saved.id)
+        #expect(linked.exportedWorkoutID == exportedID)
+        #expect(app.session(byID: saved.id)?.exportedWorkoutID == exportedID)
+        #expect(app.statusNotice == nil)
+        #expect(!app.hasMatchCandidates(for: saved.id))
+        #expect(app.unmatchedTreadmillSessions.isEmpty)
+        #expect(try await store.loadAllSessions().first(where: { $0.id == saved.id })?.exportedWorkoutID == exportedID)
+
+        let secondRetry = try await app.retryManualWorkoutHealthExport(sessionID: saved.id)
+        #expect(secondRetry.exportedWorkoutID == exportedID)
+        #expect(await health.savedWorkouts.count == 3)
+    }
+
+    @MainActor
+    @Test func editTrimsTitleAndWalkDefaultsMachineLabel() async throws {
+        let store = MockSessionStore()
+        let health = ManualExportHealthService()
+        let app = RunLabAppStore(store: store, healthService: health, nowProvider: { [fixedNow] in fixedNow })
+        await app.bootstrap()
+
+        let walk = try await app.saveManualConsoleEntry(
+            title: "  Morning Walk  ",
+            startDate: fixedNow.addingTimeInterval(-1800),
+            durationSeconds: 1800,
+            entry: ManualConsoleEntry(totalDistanceMeters: 2500),
+            activity: .walking
+        )
+        #expect(walk.title == "Morning Walk")
+        #expect(walk.treadmillSession?.machineLabel == "Manual Walk")
+
+        let edited = try await app.saveManualConsoleEntry(
+            forSessionID: walk.id,
+            title: "  Edited Walk  ",
+            startDate: fixedNow.addingTimeInterval(-1800),
+            durationSeconds: 1800,
+            entry: ManualConsoleEntry(totalDistanceMeters: 2600),
+            activity: .walking
+        )
+        #expect(edited.title == "Edited Walk")
+        #expect(!app.hasMatchCandidates(for: walk.id))
+    }
+
+    @MainActor
+    @Test func readAuthorizationUnavailableSetsWarningAndCoalescesRequests() async throws {
+        let store = MockSessionStore()
+        let unavailableHealth = ManualExportHealthService(readAuthResult: .notAvailableOnDevice)
+        let app = RunLabAppStore(store: store, healthService: unavailableHealth, nowProvider: { [fixedNow] in fixedNow })
+        await app.bootstrap()
+        await app.requestHealthAccessAndSync()
+        #expect(app.healthAuthState == .notAvailableOnDevice)
+        #expect(app.statusNotice?.tone == .warning)
+        #expect(app.statusNotice?.message == "Apple Health is unavailable on this device.")
+
+        let slowHealth = ManualExportHealthService(readAuthDelayMilliseconds: 50)
+        let app2 = RunLabAppStore(store: MockSessionStore(), healthService: slowHealth, nowProvider: { [fixedNow] in fixedNow })
+        await app2.bootstrap()
+        app2.deferHealthRead()
+        await app2.syncHealthKit()
+        #expect(app2.lastHealthSyncAt == nil)
+        #expect(app2.healthAuthState == .notRequested)
+        async let first: Void = app2.requestHealthAccessAndSync()
+        async let second: Void = app2.requestHealthAccessAndSync()
+        _ = await (first, second)
+        #expect(await slowHealth.readAuthRequestCount == 1)
+        #expect(!app2.healthReadDeferred)
+        #expect(app2.lastHealthSyncAt != nil)
+    }
 }
 
 private actor ManualExportHealthService: HealthKitServiceProtocol {
     nonisolated let isHealthDataAvailable = true
     private var exportedWorkoutIDs: [UUID]
     private var rejectNextDelete = false
-    private let saveError: (any Error)?
+    private var saveError: (any Error)?
+    private let readAuthResult: HealthAuthorizationState
+    private let readAuthDelayMilliseconds: Int
+    private(set) var readAuthRequestCount = 0
     private(set) var savedWorkouts: [MatchedRunSession] = []
     private(set) var deletedWorkoutIDs: [UUID] = []
 
     init(
         exportedWorkoutIDs: [UUID] = [],
-        saveError: (any Error)? = nil
+        saveError: (any Error)? = nil,
+        readAuthResult: HealthAuthorizationState = .requested,
+        readAuthDelayMilliseconds: Int = 0
     ) {
         self.exportedWorkoutIDs = exportedWorkoutIDs
         self.saveError = saveError
+        self.readAuthResult = readAuthResult
+        self.readAuthDelayMilliseconds = readAuthDelayMilliseconds
     }
 
-    func requestReadAuthorization() async throws -> HealthAuthorizationState { .requested }
+    func setSaveError(_ error: (any Error)?) {
+        saveError = error
+    }
+
+    func requestReadAuthorization() async throws -> HealthAuthorizationState {
+        readAuthRequestCount += 1
+        if readAuthDelayMilliseconds > 0 {
+            try? await Task.sleep(for: .milliseconds(readAuthDelayMilliseconds))
+        }
+        return readAuthResult
+    }
     func fetchWorkoutDelta(anchorData: Data?) async throws -> HealthSyncDelta { HealthSyncDelta() }
     func refreshSamples(forWorkoutIDs workoutIDs: [UUID]) async throws -> [HealthKitWorkoutRecord] { [] }
     func fetchOutdoorVO2Max(limit: Int) async throws -> [OutdoorVO2MaxSample] { [] }

@@ -7,6 +7,39 @@ public enum HealthAuthorizationState: String, Codable, Sendable, Equatable {
     case failed
 }
 
+public enum HealthWriteAuthorizationStatus: String, Codable, Sendable, Equatable {
+    case unavailable
+    case notDetermined
+    case denied
+    case authorized
+}
+
+public enum ManualHealthWriteError: Error, Sendable, Equatable, LocalizedError {
+    case unavailable
+    case permissionDenied
+    case authorizationStatusUnknown
+    case invalidWorkout
+    case unownedWorkout
+    case saveFailed
+
+    public var errorDescription: String? {
+        switch self {
+        case .unavailable:
+            "Apple Health is unavailable on this device."
+        case .permissionDenied:
+            "Allow RunLab to write Workouts and Walking + Running Distance in Health."
+        case .authorizationStatusUnknown:
+            "Apple Health couldn’t check write access. Try again."
+        case .invalidWorkout:
+            "Enter a valid run or walk with a positive distance and duration."
+        case .unownedWorkout:
+            "RunLab can only remove manual workouts it saved."
+        case .saveFailed:
+            "Apple Health couldn’t save this workout."
+        }
+    }
+}
+
 public struct HealthSyncDelta: Sendable, Equatable {
     public var addedOrUpdatedWorkouts: [HealthKitWorkoutRecord]
     public var deletedWorkoutIDs: [UUID]

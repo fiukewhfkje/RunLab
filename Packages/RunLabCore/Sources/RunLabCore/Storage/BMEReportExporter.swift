@@ -309,7 +309,7 @@ public struct BMEReportExporter: Sendable {
         switch vo2Max {
         case .available(let estimate, let provenance, let quality, let methodVersion, let note):
             let sanitizedHRSource = ExportPrivacySanitizer.sanitizeText(estimate.maxHeartRateSource, fallback: "Model assumption")
-            lines.append("- **Estimate:** \(formatDecimal(estimate.vo2MaxMLKgMin, decimals: 1)) mL/kg/min (95% band: \(formatDecimal(estimate.lowerBoundMLKgMin, decimals: 1))–\(formatDecimal(estimate.upperBoundMLKgMin, decimals: 1)), SE: \(formatDecimal(estimate.standardErrorMLKgMin, decimals: 1)))")
+            lines.append("- **Estimate:** \(formatDecimal(estimate.vo2MaxMLKgMin, decimals: 1)) mL/kg/min (Approximate range: \(formatDecimal(estimate.lowerBoundMLKgMin, decimals: 1))–\(formatDecimal(estimate.upperBoundMLKgMin, decimals: 1)), SE: \(formatDecimal(estimate.standardErrorMLKgMin, decimals: 1)))")
             lines.append("- **Assumed HRmax:** \(formatDecimal(estimate.assumedMaxHeartRateBPM, decimals: 0)) bpm (\(sanitizedHRSource))")
             lines.append("- **Regression Fit:** R² = \(formatDecimal(estimate.rSquared, decimals: 3)), HR span = \(formatDecimal(estimate.heartRateSpanBPM, decimals: 1)) bpm, \(estimate.stageCount) stage(s) across \(estimate.pooledSessionCount) session(s)")
             lines.append("- **Provenance / Quality / Method:** \(provenance.displayName) / `\(quality.rawValue)` / `\(methodVersion)`")

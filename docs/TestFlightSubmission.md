@@ -22,7 +22,7 @@ Indoor VO₂ max depends on treadmill measurements and heart rate. A Watch-only 
 2. Check **Overview**, **Workouts**, and **Progress**—including switching between **Imperial | Metric** in **Settings**.
 3. Open a workout with pauses and compare elapsed time, active time, pause placement, and mile/km splits against Apple Fitness.
 4. Open **Progress → Compare Runs**, compare two runs, and try swapping A/B.
-5. Tap **Log Workout** to save a disposable manual run or walk: verify the Apple Health write prompt appears only on the first manual save, allowing it saves to Health automatically, and denying it keeps the workout in RunLab with an **Open Health** option.
+5. Tap **Log Workout** to save a disposable manual run or walk: verify the Apple Health write prompt appears on the first standalone manual save, allowing it saves to Health automatically, and denying it keeps the workout in RunLab with an **Open Health** option. After granting access, retry from the saved workout’s **Save to Apple Health** menu and verify one copy.
 6. Test adding console distance and incline to an imported Watch indoor run and deleting a disposable test workout (both **RunLab only** and **RunLab & Health** choices).
 
 ## Beta App Review Notes

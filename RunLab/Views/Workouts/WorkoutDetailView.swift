@@ -11,6 +11,7 @@ struct WorkoutDetailView: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     @State private var manual = false
     @State private var beltID: UUID?
+    @State private var savingToHealth = false
     @State private var exporting = false
     @State private var document: RunCSV?
     @State private var filename = ""
@@ -199,6 +200,24 @@ struct WorkoutDetailView: View {
 
     @ViewBuilder
     private func actions(_ run: MatchedRunSession) -> some View {
+        if run.isManualOnly, !run.isDemo, run.exportedWorkoutID == nil {
+            Button("Save to Apple Health", systemImage: "heart.text.square") {
+                savingToHealth = true
+                Task {
+                    defer { savingToHealth = false }
+                    do {
+                        _ = try await appStore.retryManualWorkoutHealthExport(sessionID: run.id)
+                    } catch ManualSaveError.healthLinkNotSaved {
+                        failureTitle = "Workout Saved"
+                        failure = "Apple Health saved the workout, but RunLab couldn’t link it."
+                    } catch {
+                        failureTitle = "Apple Health"
+                        failure = error.localizedDescription
+                    }
+                }
+            }
+            .disabled(savingToHealth)
+        }
         if run.isIndoorFootWorkout && run.treadmillSession == nil {
             Button("Add Treadmill Details", systemImage: "figure.run.treadmill") {
                 manual = true

@@ -983,7 +983,7 @@ struct RunShareCardSheet: View {
                             #endif
                         } else if renderFailed {
                             HStack(spacing: RunLabSpacing.md) {
-                                Label("Couldn't render image", systemImage: "exclamationmark.triangle")
+                                Label("Couldn’t render image", systemImage: "exclamationmark.triangle")
                                     .font(.subheadline.weight(.medium))
                                     .foregroundStyle(RunLabTheme.warning)
                                 Spacer()
@@ -991,6 +991,7 @@ struct RunShareCardSheet: View {
                                     renderSharePNG()
                                 }
                                 .buttonStyle(RunLabSecondaryButtonStyle())
+                                .accessibilityLabel("Retry rendering summary card")
                             }
                         } else {
                             HStack(spacing: RunLabSpacing.sm) {

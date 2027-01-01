@@ -1,0 +1,27 @@
+# RunLab application writing brief
+
+Ashton built an iPhone prototype for indoor running. The public build reads Apple Health workouts. A separate private build records treadmill Bluetooth data for experiments. Keep personal health measurements, identity, and workout logs out of public writing unless Ashton chooses to share them.
+
+## How it works
+
+Imagine two runners moving at the same speed up the same hill. One runner's heart is working closer to its maximum. RunLab uses that difference as a clue about aerobic fitness. It estimates how much oxygen the pace and slope demand, then uses how far heart rate has risen from resting toward maximum to estimate the runner's capacity. Both the oxygen cost and the heart rate relationship can be wrong.
+
+The dynamic model lets oxygen demand catch up gradually after a speed change, skips warmup and gives less weight to abrupt changes and unusual readings. A synchronized belt recording with well-separated ascending stages can use a different method that fits a line through stage heart rates and estimated oxygen costs. RunLab picks one result.
+
+Imagine climbing 10 meters in a kilometer. That could be a gentle 1% hill throughout or a short 10% hill followed by flat running. Total climb alone cannot recover the sequence. For eligible GymKit runs RunLab tries the average hill and flat ground. If they differ by more than 5% or average incline exceeds 1.5%, it withholds the estimate. These limits screen fragile guesses. They cannot establish accuracy. Missing ascent, inadequate heart rate or speed coverage, and Watch-only distance also block the estimate. Manual totals can support flat pace.
+
+## Evidence and limits
+
+- One paired hardware experiment exposed a large, speed-dependent disagreement between Watch and console. Neither was independently calibrated. A single distance multiplier helped some intervals and hurt others. No personal correction was shipped.
+- Two prior GymKit runs qualified in software replay. A walk and a Watch-only recording did not. This establishes software behavior only.
+- The public Dublin archive contained 284 treadmill tests. The stage baseline averaged 5.33 points of absolute error on 141 eligible adult tests. The [dynamic replay](../research/README.md#dynamic-replay) used simulated heart-rate histories. Its errors were larger on those adult scenarios. No lab accuracy claim is justified for real GymKit runs or teenagers.
+- In a simulated replay of 141 adult tests with heart rate held constant within each stage, a research-only formula change reduced average absolute error from 7.83 to 5.97 points. This result is specific to the replay. It is not a claim about the released app, teenagers or personal accuracy.
+- Ashton directed the project, tested hardware and made design decisions with AI coding assistance. Describe the role accurately. Avoid claims of clinical validation, automatic correction of every Watch, recruiting lab participants, release or user counts without new evidence.
+
+## Possible activity description
+
+Built an iOS app to estimate indoor running fitness, tested Watch and treadmill disagreement, and used public lab data to evaluate when estimates fail.
+
+## Essay angle
+
+A single run produced two distances. The interesting choice was deciding when the app had enough evidence to show a number. Explain one decision that changed after testing, using Ashton's own recollection. For implementation and research details see [Methods](Methods.md) and [dataset review](DynamicDatasets.md).

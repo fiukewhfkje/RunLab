@@ -1,6 +1,7 @@
 # RunLab — Biomedical Engineering Portfolio Summary
+For applications, start with the [current evidence and plain-language brief](ApplicationBrief.md). Historical benchmark results below apply to the named models only.
 
-**Author:** Ashton Chang · **Version:** v0.2 Prototype (`Swift 6` / `iOS 17+` / Python 3) · **Status:** Software-verified & computationally benchmarked; physical hardware trials pending
+**Author:** Ashton Chang · **Version:** v0.2 Prototype (`Swift 6` / `iOS 17+` / Python 3) · **Status:** Software-verified & computationally benchmarked; paired hardware pilot completed, dynamic accuracy unvalidated
 
 > **Core engineering thesis:** Consumer wearables omit indoor running from key physiological estimates, while naive data-driven models fail silently under population shift and optical heart-rate noise. RunLab pairs provenance-labeled iOS telemetry engineering with open laboratory validation to quantify what indoor sensors *can* and *cannot* tell a runner.
 

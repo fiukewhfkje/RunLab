@@ -208,6 +208,14 @@ public final class RunLabAppStore {
         }
     }
 
+    public private(set) var healthReadDeferred = false
+
+    public func deferHealthRead() {
+        healthReadDeferred = true
+    }
+
+    @ObservationIgnored private var isRequestingHealthAuth = false
+
     public func requestHealthAccessAndSync() async {
         guard healthService.isHealthDataAvailable else {
             healthAuthState = .notAvailableOnDevice
@@ -218,14 +226,26 @@ public final class RunLabAppStore {
             )
             return
         }
+        guard !isRequestingHealthAuth else { return }
+        isRequestingHealthAuth = true
+        defer { isRequestingHealthAuth = false }
 
         do {
             statusNotice = AppStatusNotice(tone: .syncing, message: "Requesting Apple Health access…")
             healthAuthState = try await healthService.requestReadAuthorization()
+            if healthAuthState == .notAvailableOnDevice {
+                statusNotice = AppStatusNotice(
+                    tone: .warning,
+                    message: "Apple Health is unavailable on this device.",
+                    detail: "You can still log manual run totals."
+                )
+                return
+            }
             guard healthAuthState == .requested else {
                 statusNotice = AppStatusNotice(tone: .error, message: "Apple Health authorization failed.")
                 return
             }
+            healthReadDeferred = false
             await syncHealthKit(forceFullRefresh: true)
         } catch {
             healthAuthState = .failed
@@ -272,6 +292,7 @@ public final class RunLabAppStore {
     }
 
     public func syncHealthKit(forceFullRefresh: Bool = false) async {
+        guard !healthReadDeferred else { return }
         while isDeletingAll { await withCheckedContinuation { deletionWaiters.append($0) } }
         guard healthService.isHealthDataAvailable else {
             healthAuthState = .notAvailableOnDevice
@@ -460,18 +481,46 @@ public final class RunLabAppStore {
         notes: String? = nil
     ) async throws -> MatchedRunSession {
         let now = nowProvider()
-        guard durationSeconds.isFinite, entry.totalDistanceMeters.isFinite else {
+        guard startDate.timeIntervalSinceReferenceDate.isFinite,
+              durationSeconds.isFinite,
+              entry.totalDistanceMeters.isFinite else {
             throw LocalStoreError.writeFailed("Enter valid numeric values.")
         }
-        let clampedDuration = max(60, durationSeconds)
+        guard entry.totalDistanceMeters > 0 else {
+            throw LocalStoreError.writeFailed("Enter a positive distance.")
+        }
+        if let incline = entry.averageInclinePercent {
+            guard incline.isFinite, (-15...30).contains(incline) else {
+                throw LocalStoreError.writeFailed("Incline must be between -15% and 30%.")
+            }
+        }
+        if let speed = entry.constantSpeedMetersPerSecond {
+            guard speed.isFinite, speed > 0 else {
+                throw LocalStoreError.writeFailed("Enter a positive speed.")
+            }
+        }
+        guard durationSeconds > 0 else {
+            throw LocalStoreError.writeFailed("Enter a valid duration.")
+        }
         guard activity.supportsTreadmill else { throw LocalStoreError.writeFailed("Choose Run or Walk.") }
+        let trimmedInputLabel = entry.machineLabel?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let preferredLabel = preferences.profile.preferredTreadmillLabel?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let machineLabel: String
+        if entry.isOutdoor {
+            machineLabel = "Outdoor"
+        } else if let trimmedInputLabel, !trimmedInputLabel.isEmpty {
+            machineLabel = trimmedInputLabel
+        } else if let preferredLabel, !preferredLabel.isEmpty {
+            machineLabel = preferredLabel
+        } else {
+            machineLabel = "Manual \(activity.name)"
+        }
+        let trimmedTitle = title.trimmingCharacters(in: .whitespacesAndNewlines)
         var treadmillRecord = TreadmillSessionRecord(
             startDate: startDate,
-            endDate: startDate.addingTimeInterval(clampedDuration),
+            endDate: startDate.addingTimeInterval(durationSeconds),
             captureMode: .manualConsole,
-            machineLabel: entry.isOutdoor ? "Outdoor" : entry.machineLabel?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false
-                ? entry.machineLabel!.trimmingCharacters(in: .whitespacesAndNewlines)
-                : (preferences.profile.preferredTreadmillLabel ?? "Manual Run"),
+            machineLabel: machineLabel,
             manualEntry: entry,
             totalDistanceMeters: entry.totalDistanceMeters,
             totalDistanceProvenance: .manualInput
@@ -486,11 +535,19 @@ public final class RunLabAppStore {
             if let treadmill = existing.treadmillSession, treadmill.manualEntry == nil {
                 throw LocalStoreError.writeFailed("Manual totals cannot replace recorded telemetry.")
             }
+            if existing.isManualOnly {
+                guard durationSeconds >= 60 else {
+                    throw LocalStoreError.writeFailed("Enter at least a minute.")
+                }
+                guard durationSeconds <= 604800 else {
+                    throw LocalStoreError.writeFailed("Enter up to 7 days.")
+                }
+            }
             if let previous = existing.treadmillSession {
                 treadmillRecord.id = previous.id
                 if existing.isManualOnly {
                     treadmillRecord.endDate = previous.endDate
-                    treadmillRecord.startDate = previous.endDate.addingTimeInterval(-clampedDuration)
+                    treadmillRecord.startDate = previous.endDate.addingTimeInterval(-durationSeconds)
                 }
             }
             if let watch = existing.healthKitWorkout {
@@ -499,7 +556,7 @@ public final class RunLabAppStore {
             }
             treadmillRecord.activity = existing.activity
             existing.treadmillSession = treadmillRecord
-            existing.title = title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? existing.activityTitle : title
+            existing.title = trimmedTitle.isEmpty ? existing.activityTitle : trimmedTitle
             if let notes { existing.notes = notes.isEmpty ? nil : notes }
             if let hk = existing.healthKitWorkout {
                 let matched = SessionMatcher.confirmMatch(
@@ -514,8 +571,14 @@ public final class RunLabAppStore {
             existing.updatedAt = now
             updated = existing
         } else {
+            guard durationSeconds >= 60 else {
+                throw LocalStoreError.writeFailed("Enter at least a minute.")
+            }
+            guard durationSeconds <= 604800 else {
+                throw LocalStoreError.writeFailed("Enter up to 7 days.")
+            }
             updated = MatchedRunSession(
-                title: title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "\(entry.isOutdoor ? "Outdoor" : "Indoor") \(activity.name)" : title,
+                title: trimmedTitle.isEmpty ? "\(entry.isOutdoor ? "Outdoor" : "Indoor") \(activity.name)" : trimmedTitle,
                 notes: notes?.isEmpty == true ? nil : notes,
                 treadmillSession: treadmillRecord,
                 isDemo: isDemoMode,
@@ -530,21 +593,59 @@ public final class RunLabAppStore {
         defer { pendingManualWrites.remove(updated.id) }
         try await upsertSession(updated)
         guard sessionID == nil, updated.isManualOnly, !updated.isDemo else { return updated }
+        let exportedID: UUID
         do {
-            updated.exportedWorkoutID = try await healthService.saveManualWorkout(updated)
+            exportedID = try await healthService.saveManualWorkout(updated)
         } catch {
             statusNotice = AppStatusNotice(tone: .error, message: "Saved in RunLab only.", detail: error.localizedDescription)
             return updated
         }
+        return try await linkExportedManualWorkout(updated, exportedID: exportedID)
+    }
+
+    public func retryManualWorkoutHealthExport(sessionID: UUID) async throws -> MatchedRunSession {
+        guard !isDeletingAll, pendingManualWrites.insert(sessionID).inserted else {
+            throw LocalStoreError.writeFailed("This workout is still saving.")
+        }
+        defer { pendingManualWrites.remove(sessionID) }
+        guard let existing = realSessions.first(where: { $0.id == sessionID }),
+              !existing.isDemo,
+              existing.isManualOnly else {
+            throw LocalStoreError.writeFailed("Manual workout no longer exists.")
+        }
+        if existing.exportedWorkoutID != nil {
+            return existing
+        }
+        guard existing.activity.supportsTreadmill,
+              let record = existing.treadmillSession,
+              let entry = record.manualEntry,
+              record.endDate > record.startDate,
+              record.endDate.timeIntervalSince(record.startDate) <= 604800,
+              entry.totalDistanceMeters.isFinite,
+              entry.totalDistanceMeters > 0 else {
+            throw ManualHealthWriteError.invalidWorkout
+        }
+        let exportedID = try await healthService.saveManualWorkout(existing)
+        return try await linkExportedManualWorkout(existing, exportedID: exportedID)
+    }
+
+    private func linkExportedManualWorkout(_ session: MatchedRunSession, exportedID: UUID) async throws -> MatchedRunSession {
+        var linked = session
+        linked.exportedWorkoutID = exportedID
+        linked.updatedAt = nowProvider()
         do {
-            try await store.saveSession(updated)
+            try await store.saveSession(linked)
         } catch {
             throw ManualSaveError.healthLinkNotSaved
         }
-        if let index = realSessions.firstIndex(where: { $0.id == updated.id }) {
-            realSessions[index] = updated
+        if let index = realSessions.firstIndex(where: { $0.id == linked.id }) {
+            realSessions[index] = linked
         }
-        return updated
+        if statusNotice?.message == "Saved in RunLab only." {
+            statusNotice = nil
+        }
+        await recomputeAnalytics()
+        return linked
     }
 
     @ObservationIgnored private var pendingRecordings: Set<UUID> = []

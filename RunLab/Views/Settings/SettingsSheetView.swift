@@ -6,6 +6,7 @@ struct SettingsSheetView: View {
 
     let healthService: HealthKitService
     let onOpenHealth: () -> Void
+    let onConnect: () async -> Void
     private var healthAvailable: Bool { healthService.isHealthDataAvailable }
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.dismiss) private var dismiss
@@ -187,16 +188,25 @@ struct SettingsSheetView: View {
                     }
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Done") {
+                    Button {
                         focusedField = nil
                         if parsedProfile.profile == nil {
                             showingProfileAlert = true
                         } else {
                             saveProfile(close: true)
                         }
+                    } label: {
+                        if isSaving {
+                            ProgressView()
+                                .controlSize(.small)
+                                .accessibilityHidden(true)
+                        } else {
+                            Text("Done")
+                                .fontWeight(.semibold)
+                        }
                     }
-                    .fontWeight(.semibold)
-                    .disabled(appStore.isDeletingAll)
+                    .disabled(appStore.isDeletingAll || isSaving)
+                    .accessibilityLabel(isSaving ? "Saving…" : "Done")
                 }
             }
             .onChange(of: focusedField) { previous, _ in
@@ -259,6 +269,7 @@ struct SettingsSheetView: View {
                 Text("Units")
                     .font(.caption.weight(.medium))
                     .foregroundStyle(.secondary)
+                    .accessibilityHidden(true)
                 Picker("Units", selection: unitsBinding) {
                     Text("Imperial").tag(UnitPreference.imperial)
                     Text("Metric").tag(UnitPreference.metric)
@@ -273,6 +284,7 @@ struct SettingsSheetView: View {
                 Text("Appearance")
                     .font(.caption.weight(.medium))
                     .foregroundStyle(.secondary)
+                    .accessibilityHidden(true)
                 Picker("Appearance", selection: appearanceBinding) {
                     Text("Dark").tag(AppearancePreference.dark)
                     Text("Light").tag(AppearancePreference.light)
@@ -318,7 +330,7 @@ struct SettingsSheetView: View {
                         .accessibilityLabel("Age in years")
                     Stepper("Adjust age", value: ageStepperBinding, in: 10...95)
                         .labelsHidden()
-                        .accessibilityValue(value(.age))
+                        .accessibilityValue(value(.age).isEmpty ? "Not set" : "\(value(.age)) years")
                 }
             }
             profileRow("Max HR") {
@@ -329,7 +341,14 @@ struct SettingsSheetView: View {
                     .accessibilityLabel("Custom maximum heart rate in beats per minute")
             }
             if let error = parsedProfile.error ?? saveError {
-                Text(error).font(.footnote).foregroundStyle(RunLabTheme.critical)
+                Label {
+                    Text(error)
+                } icon: {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                }
+                .font(.footnote)
+                .foregroundStyle(RunLabTheme.critical)
+                .accessibilityElement(children: .combine)
                 if parsedProfile.error != nil {
                     Button("Reset") {
                         stepperSaveTask?.cancel()
@@ -348,8 +367,46 @@ struct SettingsSheetView: View {
         }
     }
 
+    private var healthStatusContent: (text: String, symbol: String?, color: Color) {
+        if !healthAvailable || appStore.healthAuthState == .notAvailableOnDevice {
+            return ("Unavailable", "exclamationmark.triangle.fill", RunLabTheme.warning)
+        }
+        if appStore.isSyncingHealth {
+            return ("Syncing…", nil, .secondary)
+        }
+        switch appStore.healthAuthState {
+        case .notRequested:
+            return ("Not Requested", "questionmark.circle", .secondary)
+        case .failed:
+            return ("Request Failed", "exclamationmark.triangle.fill", RunLabTheme.warning)
+        case .requested:
+            return ("Requested", "checkmark.circle", .secondary)
+        case .notAvailableOnDevice:
+            return ("Unavailable", "exclamationmark.triangle.fill", RunLabTheme.warning)
+        }
+    }
+
     private var appleHealthSection: some View {
-        Section("Apple Health") {
+        let status = healthStatusContent
+        return Section {
+            LabeledContent("Status") {
+                HStack(spacing: RunLabSpacing.xs) {
+                    if appStore.isSyncingHealth && healthAvailable {
+                        ProgressView()
+                            .controlSize(.small)
+                            .accessibilityHidden(true)
+                    } else if let symbol = status.symbol {
+                        Image(systemName: symbol)
+                            .font(.subheadline)
+                            .accessibilityHidden(true)
+                    }
+                    Text(status.text)
+                        .font(.subheadline)
+                }
+                .foregroundStyle(status.color)
+            }
+            .accessibilityElement(children: .combine)
+
             LabeledContent("Last Sync") {
                 if let lastSync = appStore.lastHealthSyncAt {
                     Text(lastSync.formatted(date: .abbreviated, time: .shortened))
@@ -362,19 +419,24 @@ struct SettingsSheetView: View {
                 }
             }
 
-            if healthAvailable {
+            if healthAvailable && appStore.healthReadDeferred {
+                Button("Connect Apple Health") { Task { await onConnect() } }
+            } else if healthAvailable {
                 Button {
                     Task { await appStore.syncHealthKit(forceFullRefresh: true) }
                 } label: {
                     HStack {
-                        Text("Sync Now")
-                            .foregroundStyle(.primary)
+                        Text(appStore.isSyncingHealth ? "Syncing…" : "Sync Now")
+                            .foregroundStyle(appStore.isSyncingHealth ? .secondary : .primary)
                         Spacer()
                         if appStore.isSyncingHealth {
-                            ProgressView().controlSize(.small)
+                            ProgressView()
+                                .controlSize(.small)
+                                .accessibilityHidden(true)
                         } else {
                             Image(systemName: "arrow.triangle.2.circlepath")
                                 .foregroundStyle(.secondary)
+                                .accessibilityHidden(true)
                         }
                     }
                 }
@@ -392,9 +454,19 @@ struct SettingsSheetView: View {
                 } icon: {
                     Image(systemName: "heart.text.square")
                         .foregroundStyle(RunLabTheme.heartRate)
+                        .accessibilityHidden(true)
                 }
             }
+            .accessibilityHint("Opens Apple Health to manage permissions.")
             #endif
+        } header: {
+            Text("Apple Health")
+        } footer: {
+            if healthAvailable {
+                Text("In Health, go to your profile → Apps → RunLab to manage read and write access.")
+            } else {
+                Text("Apple Health isn’t available on this device.")
+            }
         }
     }
 
@@ -408,8 +480,17 @@ struct SettingsSheetView: View {
                 LabeledContent("Size", value: ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file))
             }
             if let count = appStore.storageSummary?.quarantineCount, count > 0 {
-                LabeledContent("Quarantined", value: "\(count)")
+                LabeledContent("Quarantined") {
+                    Label {
+                        Text("\(count)")
+                            .monospacedDigit()
+                    } icon: {
+                        Image(systemName: "exclamationmark.triangle.fill")
+                            .accessibilityHidden(true)
+                    }
                     .foregroundStyle(RunLabTheme.warning)
+                }
+                .accessibilityElement(children: .combine)
             }
             if appStore.hiddenHealthKitWorkoutCount > 0 {
                 LabeledContent("Hidden Workouts") {
@@ -429,15 +510,18 @@ struct SettingsSheetView: View {
                     } label: {
                         HStack {
                             Label {
-                                Text("Restore Hidden Workouts")
-                                    .foregroundStyle(.primary)
+                                Text(appStore.isRestoring ? "Restoring…" : "Restore Hidden Workouts")
+                                    .foregroundStyle(appStore.isRestoring ? .secondary : .primary)
                             } icon: {
                                 Image(systemName: "arrow.counterclockwise")
                                     .foregroundStyle(.secondary)
+                                    .accessibilityHidden(true)
                             }
                             Spacer()
                             if appStore.isRestoring {
-                                ProgressView().controlSize(.small)
+                                ProgressView()
+                                    .controlSize(.small)
+                                    .accessibilityHidden(true)
                             }
                         }
                     }

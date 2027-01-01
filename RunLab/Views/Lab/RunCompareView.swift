@@ -1176,6 +1176,7 @@ private struct ComparisonChart: View {
                     }
                     .pickerStyle(.segmented)
                     .controlSize(.large)
+                    .accessibilityLabel("Comparison chart metric")
                 }
 
                 OverlayChartCard(

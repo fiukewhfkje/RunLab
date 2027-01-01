@@ -419,6 +419,7 @@ public enum VO2MaxEstimator: Sendable {
         let totalActive = data.session.activeDurationSeconds
         let skipSeconds = min(120, max(60, totalActive - 240))
 
+        var missingSpeedSeconds = 0.0
         var vo2Eff = 3.5
         var elapsedActive = 0.0
         var aerobicSeconds = 0.0
@@ -453,6 +454,8 @@ public enum VO2MaxEstimator: Sendable {
                     ? spans[spanIndex]
                     : nil
 
+                missingSpeedSeconds = activeSpan == nil ? missingSpeedSeconds + dt : 0
+                guard missingSpeedSeconds <= 30 else { return nil }
                 let speed = activeSpan?.speed ?? 0
                 let grade = activeSpan?.grade ?? fallbackGrade
                 let (rawCost, isAmbiguous) = metabolicCost(speed: speed, grade: grade)

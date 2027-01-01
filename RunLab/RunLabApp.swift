@@ -32,7 +32,8 @@ final class WorkoutDelivery: NSObject, UIApplicationDelegate {
 
     func application(_ application: UIApplication,
                      didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
-        if UserDefaults.standard.bool(forKey: "runlab.completedOnboarding") {
+        if UserDefaults.standard.bool(forKey: "runlab.completedOnboarding"),
+           !UserDefaults.standard.bool(forKey: "runlab.deferredHealthRead") {
             observeWorkouts()
         }
         return true

@@ -18,6 +18,8 @@ struct OverviewTabView: View {
 
     @ScaledMetric(relativeTo: .largeTitle) private var heroDistanceSize: CGFloat = 42
     @ScaledMetric(relativeTo: .title) private var bentoNumberSize: CGFloat = 32
+    @ScaledMetric(relativeTo: .largeTitle) private var emptyIconSize: CGFloat = 42
+    @ScaledMetric(relativeTo: .largeTitle) private var emptyBadgeSize: CGFloat = 88
     @State private var navPath: [UUID] = []
 
     private var units: UnitPreference {
@@ -80,6 +82,7 @@ struct OverviewTabView: View {
                 Image(systemName: "plus")
             }
             .accessibilityLabel("Log workout")
+            .accessibilityHint("Opens manual workout entry.")
 
             Button(action: onOpenSettings) {
                 Image(systemName: "gearshape")
@@ -97,6 +100,7 @@ struct OverviewTabView: View {
                 VStack(alignment: .leading, spacing: RunLabSpacing.xs) {
                     Label("Missing workouts?", systemImage: "heart.text.square")
                         .font(.headline)
+                        .accessibilityAddTraits(.isHeader)
                     Text("In Health, go to your profile → Apps → RunLab and check that Workouts is on under Read.")
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
@@ -112,9 +116,9 @@ struct OverviewTabView: View {
 
             VStack(spacing: RunLabSpacing.md) {
                 Image(systemName: "figure.run")
-                    .font(.system(size: 42, weight: .medium))
+                    .font(.system(size: emptyIconSize, weight: .medium))
                     .foregroundStyle(RunLabTheme.tint)
-                    .frame(width: 88, height: 88)
+                    .frame(width: emptyBadgeSize, height: emptyBadgeSize)
                     .background(RunLabTheme.tint.opacity(0.12), in: Circle())
                     .accessibilityHidden(true)
                 Text("No workouts yet")
@@ -141,12 +145,15 @@ struct OverviewTabView: View {
         Button("Open Health", action: onOpenHealth)
             .font(.subheadline.weight(.semibold))
             .frame(minHeight: 44)
+            .contentShape(Rectangle())
+            .accessibilityHint("Opens Apple Health to review permissions.")
         Button("Don’t show again") {
             Task { await appStore.dismissHealthAccessHint() }
         }
         .font(.subheadline)
         .foregroundStyle(.secondary)
         .frame(minHeight: 44)
+        .contentShape(Rectangle())
     }
 
     // MARK: - Populated Dashboard

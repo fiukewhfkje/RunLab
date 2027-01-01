@@ -177,6 +177,7 @@ struct TrendsAndComparisonSectionView: View {
                     .fill(accent)
                     .frame(width: 6, height: 6)
                     .opacity(selected ? 1 : 0.45)
+                    .accessibilityHidden(true)
                 Text(title)
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(selected ? .primary : .secondary)
@@ -736,6 +737,7 @@ private struct VolumeBarChart: View {
         .transaction { $0.animation = nil }
         .sensoryFeedback(.selection, trigger: selectedID) { _, new in new != nil }
         .accessibilityLabel("\(climb ? "Running climb" : "Running distance"), \(scale.periodTitle)")
+        .accessibilityAction(named: "Clear selection") { selectedID = nil }
 
         if isScrollable {
             chart
@@ -882,6 +884,7 @@ private struct VO2TrendCardContent: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Open Apple Health")
+                .accessibilityHint("Opens Apple Health to review cardio fitness readings.")
             }
         }
     }
@@ -1099,6 +1102,7 @@ private struct VO2HistoryChart: View {
         .transaction { $0.animation = nil }
         .sensoryFeedback(.selection, trigger: selectedPointID) { _, new in new != nil }
         .accessibilityLabel("VO₂ Max history, \(points.count == 1 ? "1 reading" : "\(points.count) readings")")
+        .accessibilityAction(named: "Clear selection") { selectedPointID = nil }
 
         if let window = scrollableWindowSeconds {
             baseChart
