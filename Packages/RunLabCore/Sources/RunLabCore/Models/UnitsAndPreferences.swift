@@ -90,7 +90,6 @@ public struct AppPreferences: Codable, Sendable, Equatable, Hashable {
     public var units: UnitPreference
     public var appearance: AppearancePreference
     public var isDemoModeEnabled: Bool
-    public var syncIndoorVO2ToHealth: Bool
     public var healthHistoryBackfillVersion: Int
     public var profile: UserPhysiologyProfile
 
@@ -98,20 +97,18 @@ public struct AppPreferences: Codable, Sendable, Equatable, Hashable {
         units: UnitPreference = .imperial,
         appearance: AppearancePreference = .dark,
         isDemoModeEnabled: Bool = false,
-        syncIndoorVO2ToHealth: Bool = true,
         healthHistoryBackfillVersion: Int = 0,
         profile: UserPhysiologyProfile = UserPhysiologyProfile()
     ) {
         self.units = units
         self.appearance = appearance
         self.isDemoModeEnabled = isDemoModeEnabled
-        self.syncIndoorVO2ToHealth = syncIndoorVO2ToHealth
         self.healthHistoryBackfillVersion = healthHistoryBackfillVersion
         self.profile = profile
     }
 
     private enum CodingKeys: String, CodingKey {
-        case units, appearance, isDemoModeEnabled, syncIndoorVO2ToHealth, healthHistoryBackfillVersion, profile
+        case units, appearance, isDemoModeEnabled, healthHistoryBackfillVersion, profile
     }
 
     public init(from decoder: Decoder) throws {
@@ -119,7 +116,6 @@ public struct AppPreferences: Codable, Sendable, Equatable, Hashable {
         units = try c.decodeIfPresent(UnitPreference.self, forKey: .units) ?? .imperial
         appearance = try c.decodeIfPresent(AppearancePreference.self, forKey: .appearance) ?? .dark
         isDemoModeEnabled = try c.decodeIfPresent(Bool.self, forKey: .isDemoModeEnabled) ?? false
-        syncIndoorVO2ToHealth = try c.decodeIfPresent(Bool.self, forKey: .syncIndoorVO2ToHealth) ?? true
         healthHistoryBackfillVersion = try c.decodeIfPresent(Int.self, forKey: .healthHistoryBackfillVersion) ?? 0
         profile = try c.decodeIfPresent(UserPhysiologyProfile.self, forKey: .profile) ?? UserPhysiologyProfile()
     }

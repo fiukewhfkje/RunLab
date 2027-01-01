@@ -6,9 +6,10 @@ from pathlib import Path
 app = Path(sys.argv[1])
 subprocess.run(["codesign", "--verify", "--strict", str(app)], check=True)
 info = plistlib.loads((app / "Info.plist").read_bytes())
-for key in ("NSHealthShareUsageDescription", "NSHealthUpdateUsageDescription"):
-    if not info.get(key, "").strip():
-        sys.exit(f"Missing {key}")
+if not info.get("NSHealthShareUsageDescription", "").strip():
+    sys.exit("Missing Apple Health read description")
+if "NSHealthUpdateUsageDescription" in info:
+    sys.exit("Unexpected Apple Health write description")
 if "NSBluetoothAlwaysUsageDescription" in info or "bluetooth-central" in info.get("UIBackgroundModes", []):
     sys.exit("Unexpected Bluetooth access in consumer build")
 entitlements = plistlib.loads(subprocess.check_output(["codesign", "-d", "--xml", "--entitlements", "-", str(app)]))

@@ -9,14 +9,10 @@ Use an unlocked iPhone and paired Apple Watch to verify the **Apple Health-first
 - [ ] Run on your paired iPhone (**⌘R**). Confirm the app launches cleanly into onboarding (or the 3-tab shell if already onboarded).
 - [ ] Confirm **no Bluetooth permission prompt** appears and no **Treadmill / Capture** tab or **Match with Watch / Match with Treadmill** action is present.
 
-## 2. Apple Health Onboarding & Optional VO₂ Write
+## 2. Apple Health Onboarding
 
-- [ ] On a fresh install, tap **Connect Apple Health** and verify the system Health sheet lists expected read types plus **Cardio Fitness** as the only write type.
+- [ ] On a fresh install, tap **Connect Apple Health** and verify the system Health sheet lists expected read types without requesting write access.
 - [ ] Test **limited Health access** first, then expand access in Apple Health and tap **Settings → Sync Now**. Confirm each workout appears once (no Watch/iPhone duplicates).
-- [ ] Verify **Settings → Apple Health → Sync Indoor VO₂ to Health**:
-  - When **off**, RunLab does not write indoor VO₂ max estimates to Apple Health.
-  - When **on** with Cardio Fitness write permission **denied**, Settings shows permission guidance and **Retry VO₂ Export** (no crash or silent lie).
-  - After enabling Cardio Fitness write permission in Apple Health and tapping **Retry VO₂ Export**, confirm qualifying indoor estimates save once (no duplicate samples on repeat sync). Leave write access off if you want to keep estimates out of Apple Health.
 
 ## 3. Background Delivery, Pauses & Sync
 
@@ -45,6 +41,6 @@ Use an unlocked iPhone and paired Apple Watch to verify the **Apple Health-first
 - [ ] Tap **Settings → Storage → Restore Hidden Workouts** and confirm accessible Apple Health workouts reimport. Confirm the UI makes clear that deleted local treadmill traces, manual entries, and notes cannot be restored from Apple Health.
 - [ ] Export a workout **CSV** and open **Share Card**; cancel sharing and confirm no crash or stray sensitive metadata appears.
 
-**Record the outcome** — Build ___ · Health read/write sheet verified ___ · No BT prompt/UI ___ · Pause/sync match Fitness ___ · Manual console & legacy session check ___ · Optional VO₂ write (off/denied/retry) ___ · Delete & restore verified ___ · Notes ___
+**Record the outcome** — Build ___ · Health read-only sheet verified ___ · No BT prompt/UI ___ · Pause/sync match Fitness ___ · Manual console & legacy session check ___ · Delete & restore verified ___ · Notes ___
 
 A passing device check confirms app behavior and data flow. It does not validate the physiological accuracy of experimental indoor estimates against laboratory testing.

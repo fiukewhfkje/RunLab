@@ -8,7 +8,7 @@ ios
 
 ## Stack
 
-Swift 6, SwiftUI, Swift Charts, HealthKit (read access + optional Cardio Fitness write), and a local cross-platform Swift Package (`RunLabCore`, iOS 17+ / macOS 14+) for deterministic native unit testing without requiring an iOS Simulator. Project generated via XcodeGen (`project.yml`).
+Swift 6, SwiftUI, Swift Charts, HealthKit (read only), and a local cross-platform Swift Package (`RunLabCore`, iOS 17+ / macOS 14+) for deterministic native unit testing without requiring an iOS Simulator. Project generated via XcodeGen (`project.yml`).
 
 > Live Bluetooth FTMS acquisition (CoreBluetooth) and manual Watch-to-treadmill matching UI have been removed from the live app and archived at git tag `pre-bluetooth-removal`.
 
@@ -34,7 +34,7 @@ Apple Health and Fitness focus on outdoor runs for Cardio Fitness (VO₂ max) an
 
 ## Capabilities and Constraints
 
-- **Apple Health-first with optional VO₂ max write:** reads workouts, heart rate, cardio recovery, energy, distance, steps, running metrics, date of birth, and Cardio Fitness. Writes eligible indoor run VO₂ max estimates to Apple Health Cardio Fitness **only** when the user turns on **Sync Indoor VO₂ to Health** and grants Cardio Fitness write permission.
+- **Apple Health-first:** reads workouts, heart rate, cardio recovery, energy, distance, steps, running metrics, date of birth, and Cardio Fitness.
 - **3-tab navigation:** **Overview**, **Workouts**, and **Progress** (plus **Settings** toolbar sheet). No live Bluetooth capture tab and no manual Watch-to-treadmill matching UI.
 - **Legacy saved session support & manual console:** locally stored treadmill sessions saved before `pre-bluetooth-removal` continue to decode and display accurately. Manual console entries remain available and explicitly labeled as manual inputs.
 - **No coaching bloat:** personalized training speeds, target HR zones, workout effort/RPE scores, streaks, and training load are explicitly out of scope.

@@ -147,7 +147,6 @@ struct HiddenWorkoutDeletionRestoreTests {
         )
         let store = MockSessionStore()
         try await store.savePreferences(AppPreferences(
-            syncIndoorVO2ToHealth: true,
             profile: UserPhysiologyProfile(ageYears: 30)
         ))
         let health = HookedHealthService(
@@ -157,7 +156,6 @@ struct HiddenWorkoutDeletionRestoreTests {
         await app.bootstrap()
         await app.syncHealthKit()
         let importedID = try #require(app.realSessions.first?.id)
-        let writesBeforeDelete = await health.writes.count
 
         try await app.deleteSession(id: importedID)
         #expect(app.realSessions.isEmpty)
@@ -170,16 +168,13 @@ struct HiddenWorkoutDeletionRestoreTests {
         #expect(app.realSessions.isEmpty)
         #expect(app.hiddenHealthKitWorkoutCount == 1)
 
-        // Explicit restore clears hidden IDs, reimports via full refresh, and performs zero Health writes.
-        let writesBeforeRestore = await health.writes.count
+        // Explicit restore clears hidden IDs and reimports via full refresh.
         let fullRefreshesBeforeRestore = await health.fullRefreshCount
         try await app.restoreHiddenHealthKitWorkouts()
         #expect(app.hiddenHealthKitWorkoutCount == 0)
         #expect(try await store.loadHiddenHealthKitWorkoutIDs().isEmpty)
         #expect(app.realSessions.compactMap { $0.healthKitWorkout?.id } == [workout.id])
         #expect(await health.fullRefreshCount == fullRefreshesBeforeRestore + 1)
-        #expect(await health.writes.count == writesBeforeRestore)
-        #expect(writesBeforeRestore >= writesBeforeDelete)
     }
 
     @Test func emptyRefreshPreservesConcurrentMatchAndNotes() async throws {
@@ -320,7 +315,6 @@ private actor HookedHealthService: HealthKitServiceProtocol {
     private var shouldFailFetch = false
     private var onFetch: (@Sendable () async -> Void)?
     private var onRefresh: (@Sendable () async -> Void)?
-    private(set) var writes: [[IndoorVO2HealthSample]] = []
     private(set) var fullRefreshCount = 0
 
     init(
@@ -363,9 +357,4 @@ private actor HookedHealthService: HealthKitServiceProtocol {
     }
 
     func fetchOutdoorVO2Max(limit: Int) async throws -> [OutdoorVO2MaxSample] { [] }
-
-    func saveIndoorVO2MaxSamples(_ samples: [IndoorVO2HealthSample]) async -> IndoorVO2ExportResult {
-        writes.append(samples)
-        return .saved(count: samples.count, skippedCount: 0, savedAt: Date())
-    }
 }

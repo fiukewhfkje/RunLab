@@ -7,10 +7,9 @@ import RunLabCore
 private let healthKitLogger = Logger(subsystem: "com.ashtonchang.RunLab", category: "HealthKit")
 
 /// Apple HealthKit client for RunLab.
-/// Reads workouts and associated measurements and optionally saves indoor VO₂ max estimates to Cardio Fitness.
+/// Reads workouts and associated measurements from Apple Health.
 public actor HealthKitService: HealthKitServiceProtocol {
     private let healthStore: HKHealthStore
-    private static let syncedVO2DefaultsKey = "runlab.syncedIndoorVO2MapV1"
 
     public init(healthStore: HKHealthStore = HKHealthStore()) {
         self.healthStore = healthStore
@@ -50,12 +49,6 @@ public actor HealthKitService: HealthKitServiceProtocol {
         ])
     ]
 
-    static let writeTopics = [Topic("Cardio Fitness", HKQuantityType(.vo2Max))]
-
-    private static var shareObjectTypes: Set<HKSampleType> {
-        Set(writeTopics.compactMap { $0.type as? HKSampleType })
-    }
-
     private static var readObjectTypes: Set<HKObjectType> {
         Set(readGroups.flatMap { $0.topics.map(\.type) })
     }
@@ -67,7 +60,7 @@ public actor HealthKitService: HealthKitServiceProtocol {
     public func authorizationPromptStatus() async -> AuthorizationPromptStatus {
         guard isHealthDataAvailable else { return .unavailable }
         do {
-            switch try await healthStore.statusForAuthorizationRequest(toShare: Self.shareObjectTypes, read: Self.readObjectTypes) {
+            switch try await healthStore.statusForAuthorizationRequest(toShare: [], read: Self.readObjectTypes) {
             case .shouldRequest: return .shouldRequest
             case .unnecessary: return .alreadyRequested
             default: return .unknown
@@ -86,7 +79,7 @@ public actor HealthKitService: HealthKitServiceProtocol {
 
         do {
             try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, any Error>) in
-                healthStore.requestAuthorization(toShare: Self.shareObjectTypes, read: Self.readObjectTypes) { _, error in
+                healthStore.requestAuthorization(toShare: [], read: Self.readObjectTypes) { _, error in
                     if let error {
                         continuation.resume(throwing: error)
                     } else {
@@ -202,166 +195,6 @@ public actor HealthKitService: HealthKitServiceProtocol {
                 sourceName: sample.sourceRevision.source.name
             )
         }
-    }
-
-    private var lastVO2Save: Task<IndoorVO2ExportResult, Never>?
-
-    public func saveIndoorVO2MaxSamples(_ samples: [IndoorVO2HealthSample]) async -> IndoorVO2ExportResult {
-        guard isHealthDataAvailable else {
-            healthKitLogger.notice("VO2 export skipped: Health data unavailable")
-            return .healthDataUnavailable
-        }
-        guard !samples.isEmpty else {
-            healthKitLogger.debug("VO2 export skipped: no eligible samples")
-            return .noEligibleSamples
-        }
-        let previous = lastVO2Save
-        let save = Task {
-            _ = await previous?.value
-            return await self.persistIndoorVO2MaxSamples(samples)
-        }
-        lastVO2Save = save
-        return await save.value
-    }
-
-    private func persistIndoorVO2MaxSamples(_ samples: [IndoorVO2HealthSample]) async -> IndoorVO2ExportResult {
-        let vo2Type = HKQuantityType(.vo2Max)
-        switch healthStore.authorizationStatus(for: vo2Type) {
-        case .sharingAuthorized:
-            break
-        case .notDetermined:
-            healthKitLogger.notice("VO2 export skipped: authorization not determined")
-            return .writePermissionNotDetermined
-        case .sharingDenied:
-            healthKitLogger.notice("VO2 export skipped: authorization denied")
-            return .writePermissionDenied
-        @unknown default:
-            healthKitLogger.error("VO2 export skipped: unknown authorization status")
-            return .failed(message: "Apple Health write permission status is unavailable.", at: Date())
-        }
-
-        let vo2Unit = HKUnit.literUnit(with: .milli)
-            .unitDivided(by: HKUnit.gramUnit(with: .kilo).unitMultiplied(by: .minute()))
-        var syncedMap = UserDefaults.standard.dictionary(forKey: Self.syncedVO2DefaultsKey) as? [String: Double] ?? [:]
-        let legacyDefaultsKey = "runlab.indoorVO2LegacyKeys"
-        let previousKeys = UserDefaults.standard.dictionary(forKey: legacyDefaultsKey) as? [String: String] ?? [:]
-        var legacyKeys = previousKeys
-        let versionKey = "runlab.indoorVO2SyncVersion"
-        let previousVersion = UserDefaults.standard.integer(forKey: versionKey)
-        guard previousVersion < Int.max else {
-            healthKitLogger.error("VO2 export failed: sync version limit reached")
-            return .versionLimitReached
-        }
-        let version = max(previousVersion + 1, Int(Date().timeIntervalSince1970 * 1000))
-        var toSave: [HKQuantitySample] = []
-        var pendingUpdates: [(key: String, value: Double)] = []
-        var skippedCount = 0
-
-        var seen = Set<UUID>()
-        for item in samples.reversed() {
-            guard item.startDate.timeIntervalSinceReferenceDate.isFinite,
-                  item.endDate.timeIntervalSinceReferenceDate.isFinite,
-                  item.vo2MaxMLKgMin.isFinite, (20...90).contains(item.vo2MaxMLKgMin),
-                  seen.insert(item.sessionID).inserted else { continue }
-            let rounded = (item.vo2MaxMLKgMin * 10).rounded() / 10
-            let key = item.syncKey(savedValues: syncedMap, legacyKeys: &legacyKeys)
-            if let existing = syncedMap[key], abs(existing - rounded) < 0.05 {
-                skippedCount += 1
-                continue
-            }
-            let quantity = HKQuantity(unit: vo2Unit, doubleValue: rounded)
-            let metadata: [String: Any] = [
-                HKMetadataKeySyncIdentifier: "com.ashtonchang.RunLab.vo2max.\(key)",
-                HKMetadataKeySyncVersion: NSNumber(value: version)
-            ]
-            let sample = HKQuantitySample(
-                type: vo2Type,
-                quantity: quantity,
-                start: item.startDate,
-                end: max(item.startDate, item.endDate),
-                metadata: metadata
-            )
-            toSave.append(sample)
-            pendingUpdates.append((key, rounded))
-        }
-
-        guard !toSave.isEmpty else {
-            if legacyKeys != previousKeys { UserDefaults.standard.set(legacyKeys, forKey: legacyDefaultsKey) }
-            if skippedCount > 0 {
-                healthKitLogger.debug("VO2 export up to date: skipped=\(skippedCount, privacy: .public)")
-                return .upToDate(skippedCount: skippedCount, checkedAt: Date())
-            }
-            healthKitLogger.debug("VO2 export skipped: no valid samples after filtering")
-            return .noEligibleSamples
-        }
-        do {
-            try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, any Error>) in
-                healthStore.save(toSave) { success, error in
-                    if let error {
-                        continuation.resume(throwing: error)
-                    } else if success {
-                        continuation.resume()
-                    } else {
-                        continuation.resume(throwing: NSError(
-                            domain: "RunLab.HealthKit",
-                            code: -1,
-                            userInfo: [NSLocalizedDescriptionKey: "Apple Health declined to save Cardio Fitness samples."]
-                        ))
-                    }
-                }
-            }
-            UserDefaults.standard.set(version, forKey: versionKey)
-            if legacyKeys != previousKeys { UserDefaults.standard.set(legacyKeys, forKey: legacyDefaultsKey) }
-            for entry in pendingUpdates {
-                syncedMap[entry.key] = entry.value
-            }
-            UserDefaults.standard.set(syncedMap, forKey: Self.syncedVO2DefaultsKey)
-            let savedAt = Date()
-            healthKitLogger.info("VO2 export saved: count=\(toSave.count, privacy: .public) skipped=\(skippedCount, privacy: .public)")
-            return .saved(count: toSave.count, skippedCount: skippedCount, savedAt: savedAt)
-        } catch {
-            let nsError = error as NSError
-            healthKitLogger.error("VO2 export failed: domain=\(nsError.domain, privacy: .public) code=\(nsError.code, privacy: .public) count=\(toSave.count, privacy: .public)")
-            if let hkError = error as? HKError {
-                switch hkError.code {
-                case .errorAuthorizationNotDetermined:
-                    return .writePermissionNotDetermined
-                case .errorAuthorizationDenied:
-                    return .writePermissionDenied
-                default:
-                    break
-                }
-            }
-            return .failed(message: Self.safeVO2ExportErrorMessage(for: error), at: Date())
-        }
-    }
-
-    private static func safeVO2ExportErrorMessage(for error: Error) -> String {
-        if let hkError = error as? HKError {
-            switch hkError.code {
-            case .errorAuthorizationNotDetermined:
-                return "Cardio Fitness write access hasn’t been granted yet."
-            case .errorAuthorizationDenied:
-                return "Cardio Fitness write access is turned off in Apple Health."
-            case .errorDatabaseInaccessible:
-                return "Apple Health is locked right now. Unlock your iPhone and try again."
-            case .errorHealthDataUnavailable:
-                return "Apple Health is unavailable on this device."
-            case .errorHealthDataRestricted:
-                return "Apple Health access is restricted on this device."
-            case .errorInvalidArgument:
-                return "Apple Health rejected the Cardio Fitness sample format."
-            case .errorNoData:
-                return "Apple Health did not accept any Cardio Fitness samples."
-            default:
-                return "Apple Health error (\(hkError.errorCode))."
-            }
-        }
-        let nsError = error as NSError
-        if nsError.domain == "RunLab.HealthKit", nsError.code == -1 {
-            return "Apple Health declined to save Cardio Fitness samples."
-        }
-        return "Could not save to Apple Health (\(nsError.domain) \(nsError.code))."
     }
 
     // MARK: - Workout Hydration

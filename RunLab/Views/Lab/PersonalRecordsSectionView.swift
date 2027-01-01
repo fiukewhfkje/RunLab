@@ -96,9 +96,6 @@ struct PersonalRecordsSectionView: View {
                 }
             }
             .runLabSurface()
-            Text("Timed PRs use your fastest continuous split or qualifying run for each distance.")
-                .font(.caption)
-                .foregroundStyle(.secondary)
         }
     }
 

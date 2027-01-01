@@ -18,5 +18,5 @@ Archive only the public RunLab.xcodeproj. RunLabPersonal.xcodeproj compiles in l
 - On an upgraded store containing pre-`pre-bluetooth-removal` treadmill sessions, confirm legacy sessions decode and display with their original traces and provenance.
 - Inspect a mile/km split across a pause and confirm missing segments stay marked and a distance total alone produces no splits.
 - With a disposable test workout, verify local deletion survives sync and relaunch. Confirm **Restore Hidden Workouts** reimports accessible Health records only (not deleted local treadmill traces, manual entries, or notes).
-- On a test account, verify **Sync Indoor VO₂ to Health** while off, denied, and after enabling Cardio Fitness write access + **Retry VO₂ Export**; confirm a single Health sample is written for an eligible indoor run.
+
 - Confirm personal recorder controls and onboarding previews are absent in Release, including at large Dynamic Type sizes.

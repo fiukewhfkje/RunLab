@@ -2,7 +2,7 @@
 
 RunLab is a native iPhone app for runners who want clearer post-run analysis of their Apple Watch workouts, with a focus on indoor treadmill running. It is **Apple Health-first**: workouts, heart rate, and running metrics import from Apple Health, manual console entries fill in treadmill details that a watch cannot observe directly, and previously saved local treadmill sessions remain viewable with their original data.
 
-**Prototype for iOS 17+** · SwiftUI, Swift Charts, and HealthKit. Workout data stays on your device unless you choose to share it or turn on optional Cardio Fitness export. Indoor fitness estimates are experimental and are **not** lab-validated measurements. See [methods and limitations](docs/Methods.md).
+**Prototype for iOS 17+** · SwiftUI, Swift Charts, and HealthKit. Workout data stays on your device unless you choose to share it. Indoor fitness estimates are experimental and are **not** lab-validated measurements. See [methods and limitations](docs/Methods.md).
 
 > **Archive note:** Live Bluetooth FTMS treadmill acquisition and manual Watch-to-treadmill matching UI have been removed from the live app. That earlier implementation is archived at git tag `pre-bluetooth-removal` for reference.
 
@@ -29,7 +29,7 @@ These screenshots use synthetic workouts. The [science walkthrough](docs/Science
 2. Select the **RunLab** project → **RunLab** target → **Signing & Capabilities**.
 3. Enable automatic signing, choose your **Signing Team**, and set a unique bundle ID (keeping `RunLab/RunLab.entitlements` and the HealthKit and background delivery capabilities intact).
 4. Select your paired iPhone as the destination and press **⌘R**.
-5. Choose which Apple Health data to share. Cardio Fitness write access is optional: to keep indoor VO₂ max estimates out of Apple Health, leave Cardio Fitness write access off (or keep **Settings → Apple Health → Sync Indoor VO₂ to Health** off).
+5. Choose which Apple Health data to share.
 
 If you change target settings, edit [project.yml](project.yml) and regenerate with XcodeGen.
 
@@ -56,7 +56,7 @@ See [docs/Architecture.md](docs/Architecture.md) for the full component map.
 ## Key Features & Safeguards
 
 - **Apple Health-first with background delivery.** Imports available workout history across activities, avoids Watch/iPhone double-counting, and registers an observer for background updates after onboarding.
-- **Optional VO₂ max write.** Writes eligible indoor run VO₂ max estimates to Apple Health Cardio Fitness **only** when the user enables **Sync Indoor VO₂ to Health** and grants Cardio Fitness write permission. **Settings** shows export status and retry controls.
+
 - **Legacy sessions & manual console.** Existing locally saved treadmill sessions stay readable with their original timestamps, traces, and provenance. Manual console entry lets you log a treadmill workout or add/edit console distance, duration, grade/incline, and notes without overwriting measured Watch data.
 - **Provenance & withholding.** Sensor readings, manual entries, derived metrics, and experimental estimates are distinguished explicitly. Missing incline is never assumed to be `0%`, and estimates are withheld with explanations when eligibility gates fail.
 - **Scientific honesty & no coaching bloat.** No target HR zones, personalized training speeds, RPE/effort prompts, streaks, or training-load scores. Race predictions (Riegel) stay decoupled from estimated VO₂ max. Offline benchmark error on laboratory data does not guarantee individual accuracy on consumer wrist sensors or home treadmills.
