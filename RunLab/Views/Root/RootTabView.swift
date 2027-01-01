@@ -31,15 +31,13 @@ struct RootTabView: View {
     var body: some View {
         Group {
             switch launchStage {
-            case .loading:
-                ZStack {
-                    RunLabTheme.canvasBackground.ignoresSafeArea()
-                    ProgressView()
-                }
+            case .loading where !completedOnboarding:
+                RunLabTheme.canvasBackground.ignoresSafeArea()
             case .needsHealthAccess:
                 OnboardingSheetView(healthService: healthService, onAuthorized: openAndSync)
-            case .ready:
+            case .loading, .ready:
                 tabs
+                    .disabled(launchStage == .loading)
             }
         }
         .tint(RunLabTheme.tint)
@@ -100,6 +98,7 @@ struct RootTabView: View {
         TabView(selection: $selectedTab) {
             OverviewTabView(
                 appStore: appStore,
+                isLaunching: launchStage == .loading,
                 onOpenHealth: openHealth,
                 onOpenManualEntry: { showingManualEntry = true },
                 onOpenWorkouts: {

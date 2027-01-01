@@ -10,7 +10,7 @@ if not info.get("NSHealthShareUsageDescription", "").strip():
     sys.exit("Missing Apple Health read description")
 if not info.get("NSHealthUpdateUsageDescription", "").strip():
     sys.exit("Missing manual workout write description")
-if "NSBluetoothAlwaysUsageDescription" in info or "bluetooth-central" in info.get("UIBackgroundModes", []):
+if any(key in info for key in ("NSBluetoothAlwaysUsageDescription", "NSBluetoothPeripheralUsageDescription", "TreadmillName")) or "bluetooth-central" in info.get("UIBackgroundModes", []):
     sys.exit("Unexpected Bluetooth access in consumer build")
 manifest_path = app / "PrivacyInfo.xcprivacy"
 if not manifest_path.is_file():
@@ -29,7 +29,9 @@ for key in ("com.apple.developer.healthkit", "com.apple.developer.healthkit.back
         sys.exit(f"Missing {key}")
 for binary in [app / info["CFBundleExecutable"], *app.glob("*.dylib")]:
     data = binary.read_bytes()
-    for label in (b"Preview Onboarding", b"BLE Diagnostics", b"Start Replay", b"Record T6", b"Personal mode"):
+    if any(marker in data for marker in (b"CoreBluetooth.framework/", b"RecorderModePicker", b"TraceControl")):
+        sys.exit(f"Personal recorder found in {binary.name}")
+    for label in (b"Preview Onboarding", b"BLE Diagnostics", b"Start Replay", b"Record T6", b"T6 Recorder"):
         if label in data:
             sys.exit(f"Developer control found in {binary.name}: {label.decode()}")
 print("Signature, privacy descriptions and manifest, HealthKit entitlements and developer label checks passed.")

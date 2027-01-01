@@ -3,6 +3,7 @@ import SwiftUI
 
 struct OverviewTabView: View {
     @Bindable var appStore: RunLabAppStore
+    let isLaunching: Bool
     let onOpenHealth: () -> Void
     let onOpenManualEntry: () -> Void
     let onOpenWorkouts: () -> Void
@@ -39,7 +40,9 @@ struct OverviewTabView: View {
                         )
                     }
 
-                    if appStore.activeSessions.isEmpty {
+                    if isLaunching || (appStore.activeSessions.isEmpty && appStore.isSyncingHealth) {
+                        OverviewSkeleton()
+                    } else if appStore.activeSessions.isEmpty {
                         emptyContent
                     } else {
                         populatedContent
@@ -125,33 +128,28 @@ struct OverviewTabView: View {
                 .runLabSurface()
             }
 
-            if appStore.isSyncingHealth {
-                ProgressView("Syncing workouts…")
-                    .padding(.top, RunLabSpacing.xl)
-            } else {
-                VStack(spacing: RunLabSpacing.md) {
-                    Image(systemName: "figure.run")
-                        .font(.system(size: 42, weight: .medium))
-                        .foregroundStyle(RunLabTheme.tint)
-                        .frame(width: 88, height: 88)
-                        .background(RunLabTheme.tint.opacity(0.12), in: Circle())
-                        .accessibilityHidden(true)
-                    Text("No workouts yet")
-                        .font(.title2.bold())
-                        .fontDesign(.rounded)
-                        .accessibilityAddTraits(.isHeader)
-                    Text("Record one on Apple Watch or log it here.")
-                        .foregroundStyle(.secondary)
-                        .frame(maxWidth: 265)
-                    Button(action: onOpenManualEntry) {
-                        Label("Log Workout", systemImage: "plus")
-                    }
-                    .buttonStyle(RunLabPrimaryButtonStyle())
-                    .padding(.top, RunLabSpacing.sm)
+            VStack(spacing: RunLabSpacing.md) {
+                Image(systemName: "figure.run")
+                    .font(.system(size: 42, weight: .medium))
+                    .foregroundStyle(RunLabTheme.tint)
+                    .frame(width: 88, height: 88)
+                    .background(RunLabTheme.tint.opacity(0.12), in: Circle())
+                    .accessibilityHidden(true)
+                Text("No workouts yet")
+                    .font(.title2.bold())
+                    .fontDesign(.rounded)
+                    .accessibilityAddTraits(.isHeader)
+                Text("Record one on Apple Watch or log it here.")
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: 265)
+                Button(action: onOpenManualEntry) {
+                    Label("Log Workout", systemImage: "plus")
                 }
-                .multilineTextAlignment(.center)
-                .padding(.top, appStore.showHealthAccessHint ? 40 : 104)
+                .buttonStyle(RunLabPrimaryButtonStyle())
+                .padding(.top, RunLabSpacing.sm)
             }
+            .multilineTextAlignment(.center)
+            .padding(.top, appStore.showHealthAccessHint ? 40 : 104)
         }
         .frame(maxWidth: .infinity)
     }
@@ -919,4 +917,116 @@ private struct InspectedRacePrediction: Identifiable {
     let id = UUID()
     let predictionSet: RacePredictionSet
     let quality: QualityFlag
+}
+
+private struct OverviewSkeleton: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @State private var dimmed = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: RunLabSpacing.lg) {
+            section("Latest Workout") {
+                VStack(alignment: .leading, spacing: RunLabSpacing.md) {
+                    row
+                    bar(150, 40).frame(height: 50)
+                    Divider()
+                    columns {
+                        ForEach(0..<3, id: \.self) { index in
+                            if index > 0 && !dynamicTypeSize.isAccessibilitySize {
+                                Divider().frame(height: 36)
+                            }
+                            lines(45, 72).frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                    }
+                    Divider()
+                    HStack {
+                        bar(132, 15)
+                        bar(68, 18)
+                        Spacer()
+                        bar(32, 12)
+                    }
+                    .frame(height: 20)
+                }
+                .padding(RunLabSpacing.lg)
+                .runLabSurface()
+            }
+            section("Running Trends") {
+                columns {
+                    ForEach(0..<2, id: \.self) { index in
+                        VStack(alignment: .leading, spacing: RunLabSpacing.md) {
+                            bar(110, 14)
+                            bar(index == 0 ? 74 : 128, 30)
+                            bar(48, 12)
+                        }
+                        .frame(maxWidth: .infinity, minHeight: 88, alignment: .leading)
+                        .padding(RunLabSpacing.lg)
+                        .runLabSurface()
+                    }
+                }
+            }
+            section("Recent Workouts") {
+                VStack(spacing: RunLabSpacing.md) {
+                    ForEach(0..<3, id: \.self) { index in
+                        if index > 0 { Divider() }
+                        HStack {
+                            row
+                            lines(56, 96)
+                        }
+                    }
+                }
+                .padding(RunLabSpacing.lg)
+                .runLabSurface()
+            }
+        }
+        .task(id: reduceMotion) {
+            guard !reduceMotion else {
+                dimmed = false
+                return
+            }
+            withAnimation(.easeInOut(duration: 0.95).repeatCount(4, autoreverses: true)) {
+                dimmed = true
+            }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Loading workouts…")
+    }
+
+    private func section(_ title: String, @ViewBuilder content: () -> some View) -> some View {
+        VStack(alignment: .leading, spacing: RunLabSpacing.sm) {
+            Text(title).runLabSectionHeading()
+            content()
+                .foregroundStyle(.primary.opacity(0.15))
+                .opacity(dimmed && !reduceMotion ? 0.68 : 1)
+        }
+    }
+
+    private var row: some View {
+        HStack(spacing: RunLabSpacing.sm) {
+            Circle().frame(width: 24, height: 24)
+            lines(108, 136)
+            Spacer(minLength: 0)
+        }
+        .frame(height: 40)
+    }
+
+    private func lines(_ top: CGFloat, _ bottom: CGFloat) -> some View {
+        VStack(alignment: .leading, spacing: RunLabSpacing.sm) {
+            bar(top, 14)
+            bar(bottom, 12)
+        }
+    }
+
+    private func bar(_ width: CGFloat, _ height: CGFloat) -> some View {
+        RoundedRectangle(cornerRadius: min(height / 2, 8))
+            .frame(maxWidth: width)
+            .frame(height: height)
+    }
+
+    private func columns(@ViewBuilder content: () -> some View) -> some View {
+        let layout = dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: RunLabSpacing.md))
+            : AnyLayout(HStackLayout(alignment: .top, spacing: RunLabSpacing.md))
+        return layout { content() }
+    }
 }

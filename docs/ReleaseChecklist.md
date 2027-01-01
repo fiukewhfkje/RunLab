@@ -2,7 +2,7 @@
 
 ## Build Checks
 
-Archive only the public RunLab.xcodeproj. RunLabPersonal.xcodeproj compiles in local T6 recording even when Personal mode is off. Both builds use the same bundle ID so installing one replaces the other.
+Archive only the public RunLab.xcodeproj. RunLabPersonal.xcodeproj compiles in local T6 recording even when Standard is selected in Settings. Both builds use the same bundle ID so installing one replaces the other.
 
 1. Run `swift test --package-path Packages/RunLabCore --jobs 2`.
 2. Select the intended Apple Developer team locally and archive the **Release** scheme for iOS.

@@ -5,6 +5,14 @@ targets:
   RunLab:
     sources:
       - path: research/Recorder/Sources
+    preBuildScripts:
+      - name: Verify personal treadmill configuration
+        basedOnDependencyAnalysis: false
+        script: |
+          if [ -z "$TREADMILL_NAME" ]; then
+            echo "error: Set TREADMILL_NAME to the advertised Bluetooth name before building RunLabPersonal."
+            exit 1
+          fi
     settings:
       base:
         SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) PERSONAL"

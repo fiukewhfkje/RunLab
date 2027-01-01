@@ -76,7 +76,7 @@ Use only verified pairs with matching distance increments. The replay clips the 
 
 ### Personal RunLab build
 
-From the repo root run `xcodegen generate --spec personal.yml` and build RunLabPersonal.xcodeproj with local signing and `TREADMILL_NAME` set to the exact advertised T6 name. This replaces the public build on the phone and uses the same workout store. Settings → Personal mode persists across launches. Switching it off hides capture and saved indicators while keeping the files. The public project excludes Bluetooth entirely.
+From the repo root run `xcodegen generate --spec personal.yml` and build RunLabPersonal.xcodeproj with local signing and `TREADMILL_NAME` set to the exact advertised T6 name. This replaces the public build on the phone and uses the same workout store. Settings → Mode remembers Standard or T6 Recorder across launches. Standard hides capture and saved indicators while keeping the files. The public project excludes Bluetooth entirely.
 
 Tap **Record T6** on Overview with the console awake. Allow Bluetooth and wait for **Start the belt**. The initial timeout is two minutes. Disconnect or 90 seconds without movement ends capture. iOS suspension can delay finalization until wake. Traces are separate from workouts and may include heart rate. The saved label indicates time overlap with a local trace, without merging measurements. Deleting a workout leaves the research copy in place.
 

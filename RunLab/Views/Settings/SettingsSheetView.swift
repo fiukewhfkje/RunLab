@@ -161,9 +161,6 @@ struct SettingsSheetView: View {
     var body: some View {
         NavigationStack {
             Form {
-                #if PERSONAL
-                PersonalModeSwitch()
-                #endif
                 displayAndUnitsSection
                 physiologyProfileSection
                 appleHealthSection
@@ -250,6 +247,10 @@ struct SettingsSheetView: View {
 
     private var displayAndUnitsSection: some View {
         Section("Display & Units") {
+            #if PERSONAL
+            RecorderModePicker()
+            #endif
+
             VStack(alignment: .leading, spacing: RunLabSpacing.sm) {
                 Text("Units")
                     .font(.caption.weight(.medium))

@@ -1,14 +1,26 @@
 import SwiftUI
 import CoreBluetooth
 
-struct PersonalModeSwitch: View {
+struct RecorderModePicker: View {
     @AppStorage("personalMode") private var enabled = true
     @ObservedObject private var recorder = Recorder.shared
 
     var body: some View {
-        Toggle("Personal mode", isOn: $enabled)
+        VStack(alignment: .leading, spacing: RunLabSpacing.sm) {
+            Text("Mode")
+                .font(.caption.weight(.medium))
+                .foregroundStyle(.secondary)
+            Picker("Mode", selection: $enabled) {
+                Text("Standard").tag(false)
+                Text("T6 Recorder").tag(true)
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
             .disabled(recorder.active)
-            .accessibilityHint("Shows the T6 recorder on Overview. Saved workouts stay on this phone.")
+            .accessibilityLabel("RunLab mode")
+            .accessibilityHint(recorder.active ? "Finish recording to change modes." : "T6 Recorder shows recording controls on Overview.")
+        }
+        .padding(.vertical, 6)
     }
 }
 
