@@ -69,6 +69,19 @@ public final class RunLabAppStore {
 
     public private(set) var healthAuthState: HealthAuthorizationState = .notRequested
     public private(set) var isSyncingHealth: Bool = false
+    private var checkedEmptyHistory = false
+    private var needsEmptyHistoryCheck: Bool {
+        realSessions.isEmpty && hiddenHealthKitWorkoutCount == 0 && !preferences.retiredHealthAccessHint && !isDemoMode
+    }
+
+    public var showHealthAccessHint: Bool {
+        needsEmptyHistoryCheck && checkedEmptyHistory && !isSyncingHealth && statusNotice == nil
+    }
+
+    public func dismissHealthAccessHint() async {
+        _ = await savePreferences { $0.retiredHealthAccessHint = true }
+    }
+
     public private(set) var lastHealthSyncAt: Date?
     public private(set) var statusNotice: AppStatusNotice?
     public private(set) var reconciliationNotices: [HealthReconciliationNotice] = []
@@ -177,6 +190,9 @@ public final class RunLabAppStore {
         do {
             preferences = try await store.loadPreferences()
             try await reloadRealData()
+            if !realSessions.isEmpty || hiddenHealthKitWorkoutCount > 0 {
+                await dismissHealthAccessHint()
+            }
             if preferences.isDemoModeEnabled {
                 populateDemoCohortIfNeeded()
             }
@@ -288,8 +304,10 @@ public final class RunLabAppStore {
 
     private func runHealthSync(forceFullRefresh: Bool) async -> Bool {
         if statusNotice?.retryHealthSync == true { statusNotice = nil }
+        let needsFullCheck = needsEmptyHistoryCheck && !checkedEmptyHistory
+        checkedEmptyHistory = false
         var step = "import"
-        let effectiveFullRefresh = forceFullRefresh || needsHealthHistoryBackfill
+        let effectiveFullRefresh = forceFullRefresh || needsHealthHistoryBackfill || needsFullCheck
         do {
             let summary = try await HealthSyncCoordinator.performSync(
                 healthService: healthService,
@@ -306,6 +324,7 @@ public final class RunLabAppStore {
             markHealthAuthorizationAlreadyRequested()
 
             let saved = await savePreferences { updated in
+                if !self.realSessions.isEmpty || self.hiddenHealthKitWorkoutCount > 0 { updated.retiredHealthAccessHint = true }
                 updated.profile.fillMissingMeasurements(age: summary.detectedAgeYears,
                                                         restingHR: summary.detectedRestingHeartRateBPM)
                 if effectiveFullRefresh && updated.healthHistoryBackfillVersion < Self.currentHealthHistoryBackfillVersion {
@@ -317,6 +336,7 @@ public final class RunLabAppStore {
             await recomputeAnalytics()
 
             guard saved else { return false }
+            checkedEmptyHistory = !summary.sampleRefreshFailed && !needsHealthHistoryBackfill && needsEmptyHistoryCheck
             let unlinked = summary.reconciliation.unlinkedSessionIDs.count
 
             if summary.sampleRefreshFailed {
@@ -795,6 +815,7 @@ public final class RunLabAppStore {
         } else {
             try await store.saveSession(session)
             insertOrReplace(in: &realSessions)
+            if !preferences.retiredHealthAccessHint { await dismissHealthAccessHint() }
             await refreshStorageSummary()
         }
         await recomputeAnalytics()

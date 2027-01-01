@@ -33,7 +33,7 @@ struct OverviewTabView: View {
                             tone: bannerTone(for: notice.tone),
                             message: notice.message,
                             detail: notice.detail,
-                            actionTitle: notice.retryHealthSync && !appStore.activeSessions.isEmpty ? "Retry" : nil,
+                            actionTitle: notice.retryHealthSync ? "Retry" : nil,
                             action: { Task { await appStore.syncHealthKit() } },
                             onDismiss: { appStore.dismissStatusNotice() }
                         )
@@ -107,62 +107,66 @@ struct OverviewTabView: View {
 
     // MARK: - Empty State
 
-    @ViewBuilder
     private var emptyContent: some View {
-        if appStore.isSyncingHealth {
-            ProgressView("Syncing workouts…")
-                .frame(maxWidth: .infinity)
-                .padding(.top, RunLabSpacing.xl)
-        } else if appStore.healthAuthState == .requested || appStore.healthAuthState == .failed || appStore.statusNotice?.retryHealthSync == true {
-            ContentUnavailableView {
-                Label("No Workouts Found", systemImage: "sportscourt")
-            } description: {
-                Text("Missing workouts? Check RunLab’s access in Apple Health.")
-            } actions: {
-                VStack(spacing: RunLabSpacing.sm) {
-                    Button {
-                        Task { await appStore.syncHealthKit(forceFullRefresh: true) }
-                    } label: {
-                        Text(appStore.statusNotice?.retryHealthSync == true ? "Retry" : "Refresh")
-                            .frame(maxWidth: .infinity)
+        VStack(spacing: RunLabSpacing.lg) {
+            if appStore.showHealthAccessHint {
+                VStack(alignment: .leading, spacing: RunLabSpacing.xs) {
+                    Label("Missing workouts?", systemImage: "heart.text.square")
+                        .font(.headline)
+                    Text("In Health, go to your profile → Apps → RunLab and check that Workouts is on under Read.")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: RunLabSpacing.lg) { hintActions.fixedSize() }
+                        VStack(alignment: .leading, spacing: 0) { hintActions }
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .runLabSurface()
+            }
+
+            if appStore.isSyncingHealth {
+                ProgressView("Syncing workouts…")
+                    .padding(.top, RunLabSpacing.xl)
+            } else {
+                VStack(spacing: RunLabSpacing.md) {
+                    Image(systemName: "figure.run")
+                        .font(.system(size: 42, weight: .medium))
+                        .foregroundStyle(RunLabTheme.tint)
+                        .frame(width: 88, height: 88)
+                        .background(RunLabTheme.tint.opacity(0.12), in: Circle())
+                        .accessibilityHidden(true)
+                    Text("No workouts yet")
+                        .font(.title2.bold())
+                        .fontDesign(.rounded)
+                        .accessibilityAddTraits(.isHeader)
+                    Text("Record one on Apple Watch or log it here.")
+                        .foregroundStyle(.secondary)
+                        .frame(maxWidth: 265)
+                    Button(action: onOpenManualEntry) {
+                        Label("Log Workout", systemImage: "plus")
                     }
                     .buttonStyle(RunLabPrimaryButtonStyle())
-                    .disabled(appStore.isSyncingHealth)
-
-                    Button {
-                        onOpenHealth()
-                    } label: {
-                        Label("Open Apple Health", systemImage: "heart.fill")
-                            .frame(maxWidth: .infinity)
-                    }
-                    .buttonStyle(RunLabSecondaryButtonStyle())
-
-                    Button(action: onOpenManualEntry) {
-                        Label("Log Workout", systemImage: "pencil.line")
-                            .frame(minHeight: 44)
-                    }
-                    .font(.subheadline.weight(.medium))
+                    .padding(.top, RunLabSpacing.sm)
                 }
-                .padding(.top, RunLabSpacing.sm)
+                .multilineTextAlignment(.center)
+                .padding(.top, appStore.showHealthAccessHint ? 40 : 104)
             }
-            .padding(.top, RunLabSpacing.xl)
-        } else {
-            ContentUnavailableView {
-                Label("No Workouts Yet", systemImage: "sportscourt")
-            } description: {
-                Text("Record a workout on Apple Watch or log one manually.")
-            } actions: {
-                VStack(spacing: RunLabSpacing.sm) {
-                    Button(action: onOpenManualEntry) {
-                        Label("Log Workout", systemImage: "pencil.line")
-                            .frame(maxWidth: .infinity)
-                    }
-                    .buttonStyle(RunLabSecondaryButtonStyle())
-                }
-                .padding(.top, RunLabSpacing.sm)
-            }
-            .padding(.top, RunLabSpacing.xl)
         }
+        .frame(maxWidth: .infinity)
+    }
+
+    @ViewBuilder
+    private var hintActions: some View {
+        Button("Open Health", action: onOpenHealth)
+            .font(.subheadline.weight(.semibold))
+            .frame(minHeight: 44)
+        Button("Don’t show again") {
+            Task { await appStore.dismissHealthAccessHint() }
+        }
+        .font(.subheadline)
+        .foregroundStyle(.secondary)
+        .frame(minHeight: 44)
     }
 
     // MARK: - Populated Dashboard

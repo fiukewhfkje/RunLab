@@ -38,6 +38,52 @@ struct HealthSyncCoordinatorTests {
         #expect(app.statusNotice == nil)
     }
 
+    @MainActor
+    @Test func accessHintRequiresSuccessfulSyncAndDismissalSurvivesRelaunch() async {
+        let health = BackfillRecordingHealthService()
+        let store = MockSessionStore()
+        let app = RunLabAppStore(store: store, healthService: health)
+        await app.bootstrap()
+        #expect(!app.showHealthAccessHint)
+        await health.setShouldFail(true)
+        await app.syncHealthKit()
+        app.dismissStatusNotice()
+        #expect(!app.showHealthAccessHint)
+        await health.setShouldFail(false)
+        await app.syncHealthKit()
+        #expect(app.showHealthAccessHint)
+        let retry = RunLabAppStore(store: store, healthService: health)
+        await retry.bootstrap()
+        await health.setShouldFail(true)
+        await retry.syncHealthKit()
+        await health.setShouldFail(false)
+        await retry.syncHealthKit()
+        #expect(await health.calls.last?.forceFullRefresh == true)
+        #expect(retry.showHealthAccessHint)
+        await retry.dismissHealthAccessHint()
+        let reopened = RunLabAppStore(store: store, healthService: health)
+        await reopened.bootstrap()
+        await reopened.syncHealthKit(forceFullRefresh: true)
+        #expect(!reopened.showHealthAccessHint)
+    }
+
+    @MainActor
+    @Test func deletingLastManualWorkoutDoesNotBringBackHint() async throws {
+        let store = MockSessionStore()
+        let health = BackfillRecordingHealthService()
+        let app = RunLabAppStore(store: store, healthService: health)
+        await app.bootstrap()
+        let run = try await app.saveManualConsoleEntry(
+            title: "", startDate: .now, durationSeconds: 600,
+            entry: ManualConsoleEntry(totalDistanceMeters: 1000)
+        )
+        try await app.deleteSession(id: run.id)
+        let reopened = RunLabAppStore(store: store, healthService: health)
+        await reopened.bootstrap()
+        await reopened.syncHealthKit(forceFullRefresh: true)
+        #expect(!reopened.showHealthAccessHint)
+    }
+
     @Test func olderSparseWorkoutRefreshesAndUsesWorkoutStatistics() {
         let now = Date()
         let start = now.addingTimeInterval(-10 * 86400)

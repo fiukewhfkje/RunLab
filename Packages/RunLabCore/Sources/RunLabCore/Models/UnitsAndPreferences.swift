@@ -91,6 +91,7 @@ public struct AppPreferences: Codable, Sendable, Equatable, Hashable {
     public var appearance: AppearancePreference
     public var isDemoModeEnabled: Bool
     public var healthHistoryBackfillVersion: Int
+    public var retiredHealthAccessHint = false
     public var profile: UserPhysiologyProfile
 
     public init(
@@ -108,7 +109,7 @@ public struct AppPreferences: Codable, Sendable, Equatable, Hashable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case units, appearance, isDemoModeEnabled, healthHistoryBackfillVersion, profile
+        case units, appearance, isDemoModeEnabled, healthHistoryBackfillVersion, profile, retiredHealthAccessHint
     }
 
     public init(from decoder: Decoder) throws {
@@ -116,6 +117,7 @@ public struct AppPreferences: Codable, Sendable, Equatable, Hashable {
         units = try c.decodeIfPresent(UnitPreference.self, forKey: .units) ?? .imperial
         appearance = try c.decodeIfPresent(AppearancePreference.self, forKey: .appearance) ?? .dark
         isDemoModeEnabled = try c.decodeIfPresent(Bool.self, forKey: .isDemoModeEnabled) ?? false
+        retiredHealthAccessHint = try c.decodeIfPresent(Bool.self, forKey: .retiredHealthAccessHint) ?? false
         healthHistoryBackfillVersion = try c.decodeIfPresent(Int.self, forKey: .healthHistoryBackfillVersion) ?? 0
         profile = try c.decodeIfPresent(UserPhysiologyProfile.self, forKey: .profile) ?? UserPhysiologyProfile()
     }
