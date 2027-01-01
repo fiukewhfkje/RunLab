@@ -100,7 +100,7 @@ public struct HealthSyncExecutionSummary: Sendable, Equatable {
 
 extension UserPhysiologyProfile {
     mutating func fillMissingMeasurements(age: Int?, restingHR: Double?) {
-        if ageYears == nil, let age, (10...95).contains(age) { ageYears = age }
+        if let age, (10...95).contains(age), !isAgeManuallySet { ageYears = age }
         if let restingHR, (30...110).contains(restingHR) { restingHeartRateBPM = restingHR }
     }
 }

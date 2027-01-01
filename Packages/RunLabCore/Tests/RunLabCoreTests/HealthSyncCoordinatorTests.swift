@@ -630,6 +630,27 @@ struct HealthSyncCoordinatorTests {
         #expect(app.preferences == original)
         #expect(app.statusNotice?.tone == .error)
     }
+
+    @Test func healthKitAgeRollsOverUnlessManuallyEdited() throws {
+        let legacyData = Data(#"{"ageYears":17}"#.utf8)
+        var profile = try JSONDecoder().decode(UserPhysiologyProfile.self, from: legacyData)
+        #expect(profile.ageYears == 17)
+        #expect(profile.isAgeManuallySet == false)
+
+        profile.fillMissingMeasurements(age: 18, restingHR: 54)
+        #expect(profile.ageYears == 18)
+        #expect(profile.restingHeartRateBPM == 54)
+
+        profile.ageYears = 21
+        profile.isAgeManuallySet = true
+        profile.fillMissingMeasurements(age: 19, restingHR: nil)
+        #expect(profile.ageYears == 21)
+
+        profile.ageYears = nil
+        profile.isAgeManuallySet = false
+        profile.fillMissingMeasurements(age: 19, restingHR: nil)
+        #expect(profile.ageYears == 19)
+    }
 }
 
 private actor RecordingHealthService: HealthKitServiceProtocol {

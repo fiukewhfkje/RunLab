@@ -148,6 +148,7 @@ struct RootTabView: View {
             .tabItem { Label("Progress", systemImage: "chart.line.uptrend.xyaxis") }
             .tag(RootTab.lab)
         }
+        .environment(\.openRunLabSettings) { showingSettings = true }
         .sheet(isPresented: $showingSettings) {
             SettingsSheetView(
                 appStore: appStore,

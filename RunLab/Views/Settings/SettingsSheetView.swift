@@ -130,7 +130,10 @@ struct SettingsSheetView: View {
         isSaving = true
         Task {
             let saved = await appStore.editProfile { current in
-                if submitted[.age] != nil { current.ageYears = profile.ageYears }
+                if submitted[.age] != nil {
+                    current.ageYears = profile.ageYears
+                    current.isAgeManuallySet = (profile.ageYears != nil)
+                }
                 if submitted[.maximum] != nil { current.customMaxHeartRateBPM = profile.customMaxHeartRateBPM }
             }
             if saved {

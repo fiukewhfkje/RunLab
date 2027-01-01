@@ -9,6 +9,7 @@ struct WorkoutDetailView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.calendar) private var calendar
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.openRunLabSettings) private var openSettings
     @State private var manual = false
     @State private var beltID: UUID?
     @State private var savingToHealth = false
@@ -20,6 +21,7 @@ struct WorkoutDetailView: View {
     @State private var comparing = false
     @State private var showShareCard = false
     @State private var showSegmentInspector = false
+    @State private var showVO2Reason = false
     @State private var confirmDelete = false
 
     private var units: UnitPreference { appStore.preferences.units }
@@ -442,6 +444,12 @@ struct WorkoutDetailView: View {
         .accessibilityElement(children: .combine)
     }
 
+    private struct VO2SkipInfo: Equatable {
+        let title: String
+        let message: String
+        let needsSettings: Bool
+    }
+
     private struct MetricRow: Identifiable {
         let id: String
         let title: String
@@ -449,13 +457,98 @@ struct WorkoutDetailView: View {
         let unit: String?
         let subtitle: String?
         let accent: Color?
+        var unavailableInfo: VO2SkipInfo? = nil
+    }
+
+    private static func vo2SkipInfo(for reason: String) -> VO2SkipInfo {
+        switch reason {
+        case "Add age in Settings":
+            return VO2SkipInfo(
+                title: "Age needed",
+                message: "Add your age in Settings to estimate indoor VO₂ max.",
+                needsSettings: true
+            )
+        case "Check HR in Settings":
+            return VO2SkipInfo(
+                title: "Check heart rate",
+                message: "Check your resting and max heart rate in Settings.",
+                needsSettings: true
+            )
+        case "Missing treadmill workload.":
+            return VO2SkipInfo(
+                title: "Needs GymKit treadmill",
+                message: "Apple Watch indoor runs alone don’t include belt speed or incline.",
+                needsSettings: false
+            )
+        case "Needs a recorded incline history.":
+            return VO2SkipInfo(
+                title: "Skipped for this run",
+                message: "Too much climb without second-by-second incline timing.",
+                needsSettings: false
+            )
+        case "Estimate depends too much on assumed incline.":
+            return VO2SkipInfo(
+                title: "Skipped for this run",
+                message: "Incline timing affects this estimate too much to show reliably.",
+                needsSettings: false
+            )
+        case "Missing treadmill incline.":
+            return VO2SkipInfo(
+                title: "Missing incline",
+                message: "Incline data is needed to estimate indoor VO₂ max.",
+                needsSettings: false
+            )
+        case "Insufficient speed resolution.":
+            return VO2SkipInfo(
+                title: "Insufficient speed data",
+                message: "Speed intervals were too long to model effort accurately.",
+                needsSettings: false
+            )
+        case "Inconsistent speed and distance.":
+            return VO2SkipInfo(
+                title: "Distance mismatch",
+                message: "Recorded speed intervals didn’t match total workout distance.",
+                needsSettings: false
+            )
+        case "Insufficient speed or heart rate coverage.":
+            return VO2SkipInfo(
+                title: "Incomplete coverage",
+                message: "Needs steady speed and heart rate across most of the run.",
+                needsSettings: false
+            )
+        case "Needs 4+ min", "Needs 3 min steady aerobic effort":
+            return VO2SkipInfo(
+                title: "Too short",
+                message: "Needs at least 4 minutes with 3 minutes of steady aerobic effort.",
+                needsSettings: false
+            )
+        case "HR outside range", "Estimate out of range":
+            return VO2SkipInfo(
+                title: "Skipped for this run",
+                message: "Heart rate stayed outside the reliable submaximal range.",
+                needsSettings: false
+            )
+        default:
+            return VO2SkipInfo(
+                title: "Skipped for this run",
+                message: reason,
+                needsSettings: false
+            )
+        }
     }
 
     private func secondaryMetricRows(_ analysis: WorkoutAnalysisSnapshot, run: MatchedRunSession, heroIDs: Set<String>) -> [MetricRow] {
         var rows: [MetricRow] = []
-        if run.isIndoorRun, let estimate = appStore.effectiveVO2Max(for: run.id).value {
-            rows.append(MetricRow(id: "vo2max", title: "VO₂ Max", value: number(estimate.vo2MaxMLKgMin),
-                                  unit: nil, subtitle: nil, accent: RunLabTheme.vo2))
+        if run.isIndoorRun {
+            let vo2 = appStore.effectiveVO2Max(for: run.id)
+            if let estimate = vo2.value {
+                rows.append(MetricRow(id: "vo2max", title: "VO₂ Max", value: number(estimate.vo2MaxMLKgMin),
+                                      unit: nil, subtitle: nil, accent: RunLabTheme.vo2))
+            } else if !run.isManualOnly, case .unavailable(let reason, _, _) = vo2 {
+                rows.append(MetricRow(id: "vo2max", title: "VO₂ Max", value: "—",
+                                      unit: nil, subtitle: nil, accent: .secondary,
+                                      unavailableInfo: Self.vo2SkipInfo(for: reason)))
+            }
         }
 
         if !heroIDs.contains("peak_hr"), let peak = analysis.peakHeartRateBPM, peak.isFinite, peak > 0 {
@@ -631,14 +724,61 @@ struct WorkoutDetailView: View {
         .runLabSurface()
     }
 
+    @ViewBuilder
     private func metricCardRow(_ row: MetricRow) -> some View {
         let layout = typeSize.isAccessibilitySize
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: RunLabSpacing.xs))
             : AnyLayout(HStackLayout(spacing: RunLabSpacing.md))
-        return layout {
+        let content = layout {
             VStack(alignment: .leading, spacing: 2) {
-                Text(row.title)
-                    .font(.subheadline.weight(.medium))
+                HStack(spacing: RunLabSpacing.xs) {
+                    Text(row.title)
+                        .font(.subheadline.weight(.medium))
+                    if let info = row.unavailableInfo {
+                        Button {
+                            showVO2Reason = true
+                        } label: {
+                            Image(systemName: "info.circle")
+                                .font(.footnote)
+                                .foregroundStyle(showVO2Reason ? RunLabTheme.vo2 : .secondary)
+                                .frame(minWidth: 32, minHeight: 32)
+                                .contentShape(Rectangle())
+                        }
+                        .padding(.vertical, -8)
+                        .padding(.horizontal, -6)
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Why \(row.title) was skipped")
+                        .popover(isPresented: $showVO2Reason, arrowEdge: .top) {
+                            VStack(alignment: .leading, spacing: RunLabSpacing.xs) {
+                                Text(info.title)
+                                    .font(.subheadline.weight(.semibold))
+                                    .foregroundStyle(.primary)
+                                Text(info.message)
+                                    .font(.footnote)
+                                    .foregroundStyle(.secondary)
+                                    .fixedSize(horizontal: false, vertical: true)
+                                if info.needsSettings, let openSettings {
+                                    Button {
+                                        showVO2Reason = false
+                                        openSettings()
+                                    } label: {
+                                        Text("Open Settings")
+                                            .font(.footnote.weight(.semibold))
+                                            .foregroundStyle(RunLabTheme.onTint)
+                                            .padding(.horizontal, RunLabSpacing.md)
+                                            .frame(minHeight: 34)
+                                            .background(RunLabTheme.tint, in: Capsule())
+                                    }
+                                    .buttonStyle(.plain)
+                                    .padding(.top, RunLabSpacing.xs)
+                                }
+                            }
+                            .padding(RunLabSpacing.md)
+                            .frame(maxWidth: 260, alignment: .leading)
+                            .presentationCompactAdaptation(.popover)
+                        }
+                    }
+                }
                 if let subtitle = row.subtitle {
                     Text(subtitle)
                         .font(.caption)
@@ -661,7 +801,11 @@ struct WorkoutDetailView: View {
         }
         .padding(.vertical, RunLabSpacing.md)
         .frame(minHeight: 44)
-        .accessibilityElement(children: .combine)
+        if row.unavailableInfo != nil {
+            content.accessibilityElement(children: .contain)
+        } else {
+            content.accessibilityElement(children: .combine)
+        }
     }
 
     private func formatSplitDistance(_ meters: Double, unit: UnitPreference) -> String {

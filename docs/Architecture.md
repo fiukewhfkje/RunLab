@@ -64,7 +64,7 @@ Every analyzer returns typed results wrapped with `MeasurementProvenance`, `Qual
 swift test --package-path Packages/RunLabCore --jobs 2
 ```
 
-The deterministic native test suite runs without a simulator (`178 tests in 23 suites`) and covers HealthKit sync coordination, Watch/iPhone deduplication, hidden-workout deletion/restore, manual workout export, observed max HR detection, local storage atomicity/quarantine and legacy session decoding, analytics edge cases, privacy-sanitized exports, ViewModel behavior, and 13 Python-to-Swift numerical parity vectors (`< 1e-6` tolerance from `dublin_math_parity_vectors.json`).
+The deterministic native test suite runs without a simulator (`194 tests in 23 suites`) and covers HealthKit sync coordination, Watch/iPhone deduplication, hidden-workout deletion/restore, manual workout export, observed max HR detection, local storage atomicity/quarantine and legacy session decoding, analytics edge cases, privacy-sanitized exports, ViewModel behavior, and 13 Python-to-Swift numerical parity vectors (`< 1e-6` tolerance from `dublin_math_parity_vectors.json`).
 
 Consumer release verification uses `ITSAppUsesNonExemptEncryption = NO` (`project.yml`) and `python3 scripts/check-release.py <path-to-app>`, checking strict code signature, privacy manifest/descriptions, HealthKit entitlements, zero Bluetooth, and absence of `CoreBluetooth.framework/`, `RecorderModePicker`, `TraceControl`, `SavedTraceLabel`, `T6 trace saved`, and other developer/personal labels. Hardware-level checks are tracked in [DeviceVerificationChecklist.md](DeviceVerificationChecklist.md) and [ReleaseChecklist.md](ReleaseChecklist.md).
 

@@ -302,6 +302,17 @@ struct LabDeepLink: Equatable {
     }
 }
 
+private struct OpenRunLabSettingsKey: EnvironmentKey {
+    static let defaultValue: (@MainActor @Sendable () -> Void)? = nil
+}
+
+extension EnvironmentValues {
+    var openRunLabSettings: (@MainActor @Sendable () -> Void)? {
+        get { self[OpenRunLabSettingsKey.self] }
+        set { self[OpenRunLabSettingsKey.self] = newValue }
+    }
+}
+
 extension View {
     func runLabSurface(elevated: Bool = false, cornerRadius: CGFloat = RunLabRadius.card) -> some View {
         modifier(RunLabSurfaceModifier(elevated: elevated, cornerRadius: cornerRadius))

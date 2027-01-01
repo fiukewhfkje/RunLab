@@ -56,20 +56,36 @@ public enum AppearancePreference: String, Codable, Sendable, CaseIterable, Hasha
 
 public struct UserPhysiologyProfile: Codable, Sendable, Equatable, Hashable {
     public var ageYears: Int?
+    public var isAgeManuallySet: Bool
     public var customMaxHeartRateBPM: Double?
     public var restingHeartRateBPM: Double?
     public var preferredTreadmillLabel: String?
 
     public init(
         ageYears: Int? = nil,
+        isAgeManuallySet: Bool = false,
         customMaxHeartRateBPM: Double? = nil,
         restingHeartRateBPM: Double? = nil,
         preferredTreadmillLabel: String? = nil
     ) {
         self.ageYears = ageYears
+        self.isAgeManuallySet = isAgeManuallySet
         self.customMaxHeartRateBPM = customMaxHeartRateBPM
         self.restingHeartRateBPM = restingHeartRateBPM
         self.preferredTreadmillLabel = preferredTreadmillLabel
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case ageYears, isAgeManuallySet, customMaxHeartRateBPM, restingHeartRateBPM, preferredTreadmillLabel
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        ageYears = try c.decodeIfPresent(Int.self, forKey: .ageYears)
+        isAgeManuallySet = try c.decodeIfPresent(Bool.self, forKey: .isAgeManuallySet) ?? false
+        customMaxHeartRateBPM = try c.decodeIfPresent(Double.self, forKey: .customMaxHeartRateBPM)
+        restingHeartRateBPM = try c.decodeIfPresent(Double.self, forKey: .restingHeartRateBPM)
+        preferredTreadmillLabel = try c.decodeIfPresent(String.self, forKey: .preferredTreadmillLabel)
     }
 
     /// Returns effective HRmax and whether it came from user override vs Tanaka (208 - 0.7 * age).

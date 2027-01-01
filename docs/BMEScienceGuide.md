@@ -390,7 +390,7 @@ Bluetooth treadmills broadcast raw little-endian bytes under **Fitness Machine S
 
 ## 8. Hardware Validation Roadmap & 30-Second Interview Points
 
-Everything above is **software-verified** (`Packages/RunLabCore` runs `178 tests in 23 suites`, including a 3-hour end-to-end stress test, concurrent actor storage stress tests, and 13 Python-to-Swift `< 1e-6` numerical parity vectors; 500-payload FTMS fuzzing ran in the archived `pre-bluetooth-removal` build) and **computationally benchmarked** on open lab data. **Physical consumer-hardware validation is the next phase** — never overclaim it as already finished!
+Everything above is **software-verified** (`Packages/RunLabCore` runs `194 tests in 23 suites`, including a 3-hour end-to-end stress test, concurrent actor storage stress tests, and 13 Python-to-Swift `< 1e-6` numerical parity vectors; 500-payload FTMS fuzzing ran in the archived `pre-bluetooth-removal` build) and **computationally benchmarked** on open lab data. **Physical consumer-hardware validation is the next phase** — never overclaim it as already finished!
 
 ### Next Phase: Live Hardware Pilot
 
