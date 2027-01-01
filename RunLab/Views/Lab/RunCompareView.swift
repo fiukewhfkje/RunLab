@@ -233,7 +233,7 @@ struct RunCompareView: View {
 
     private func runSelectorSection(sessionA: MatchedRunSession, sessionB: MatchedRunSession) -> some View {
         Group {
-            if dynamicTypeSize.isAccessibilitySize {
+            if dynamicTypeSize >= .xxLarge {
                 VStack(spacing: RunLabSpacing.sm) {
                     runSelectorCard(
                         slot: .a,
@@ -334,7 +334,8 @@ struct RunCompareView: View {
                             .fontDesign(.rounded)
                             .monospacedDigit()
                             .foregroundStyle(.secondary)
-                            .lineLimit(1)
+                            .lineLimit(dynamicTypeSize >= .xxLarge ? nil : 1)
+                            .minimumScaleFactor(0.75)
                     }
                 }
             }

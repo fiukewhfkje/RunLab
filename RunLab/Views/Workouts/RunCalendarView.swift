@@ -393,7 +393,7 @@ struct RunCalendarView<Row: View>: View {
                 }
             }
         }
-        .presentationDetents([.medium])
+        .presentationDetents([.medium, .large])
         .presentationDragIndicator(.visible)
     }
 

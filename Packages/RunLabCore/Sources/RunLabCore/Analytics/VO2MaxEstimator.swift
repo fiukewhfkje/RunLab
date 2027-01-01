@@ -278,6 +278,8 @@ public enum VO2MaxEstimator: Sendable {
     private static let kineticsTauOnSeconds = 38.0
     private static let kineticsTauOffSeconds = 50.0
     private static let driftCoreCapSeconds = 24.0 * 60.0
+    private static let terrainTransitionStartGrade = 0.03
+    private static let terrainTransitionEndGrade = tan(5.0 * .pi / 180.0)
 
     private static func minettiWalkCostJPerKgM(gradePercent: Double) -> Double {
         let i = min(0.30, max(-0.15, gradePercent / 100.0))
@@ -293,13 +295,18 @@ public enum VO2MaxEstimator: Sendable {
         return 3.5 + (0.1 * v) * (minettiWalkCostJPerKgM(gradePercent: grade) / 2.5)
     }
 
-    private static func runningCost(speed: Double, grade: Double) -> Double {
-        let v = speed * 60.0
-        if grade >= 0 {
-            let g = min(25.0, grade) / 100.0
-            return 3.5 + 0.2 * v + 0.9 * v * g
+    static func runningCost(speed: Double, grade: Double) -> Double {
+        let flat = 2.209 + 3.1633 * speed * 3.6
+        guard grade >= 0 else {
+            return 3.5 + (flat - 3.5) * FlatEquivalentPaceEngine.costRatio(inclinePercent: grade)
         }
-        return 3.5 + (0.2 * v) * FlatEquivalentPaceEngine.costRatio(inclinePercent: grade)
+        let g = min(25.0, grade) / 100.0
+        let t = min(1.0, max(0.0, (g - terrainTransitionStartGrade) / (terrainTransitionEndGrade - terrainTransitionStartGrade)))
+        let weight = t * t * (3.0 - 2.0 * t)
+        let v = speed * 60.0
+        let low = flat + 0.9 * v * g
+        let high = 3.5 + (flat - 3.5) * FlatEquivalentPaceEngine.costRatio(inclinePercent: grade)
+        return low + (high - low) * weight
     }
 
     /// Dual-gait metabolic demand (mL/kg/min) with Minetti downhill accuracy.
@@ -620,7 +627,7 @@ public enum VO2MaxEstimator: Sendable {
             }
             vo2Max = result.vo2Max
             slope = result.meanVO2R / (result.meanHRR * (target.bpm - rhr))
-            methodVersion = "vo2_dynamic_kinetics_v3"
+            methodVersion = "vo2_dynamic_kinetics_v4"
         } else {
             guard duration >= 300 else { return refused("Needs 5+ min") }
             guard let distance = data.distance ?? session.primaryDistanceMeters?.value,
@@ -638,7 +645,7 @@ public enum VO2MaxEstimator: Sendable {
             vo2Max = 3.5 + (cost - 3.5) / hrr
             guard (20.0...90.0).contains(vo2Max), vo2Max.isFinite else { return refused("Estimate out of range") }
             slope = (cost - 3.5) / (avgHR - rhr)
-            methodVersion = "vo2_steady_hrr_v2"
+            methodVersion = "vo2_steady_hrr_v3"
         }
 
         let standardError = 5.0

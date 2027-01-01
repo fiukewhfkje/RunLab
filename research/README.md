@@ -108,7 +108,7 @@ Run `python3 research/replay_dynamic.py --leger`. In a temporary build only, sub
 | Under 18, held | 10/10 | 4.91 | −0.31 | 6 |
 | Under 18, transition | 10/10 | 4.62 | +0.61 | 6 |
 
-The held adult comparison uses the same 141 tests, with a 24% reduction in average absolute error. The transition comparison has different return counts. The candidate was chosen after examining Dublin results, so the improvement needs replication elsewhere. The app still uses ACSM for these running costs.
+The held adult comparison uses the same 141 tests, with a 24% reduction in average absolute error. The transition comparison has different return counts. The candidate was chosen after examining Dublin results, so the improvement needs replication elsewhere. *(Historical snapshot: at the time of this replay the app still used ACSM; on 2027-01-01 dynamic running cost moved to Léger–Mercier + `terrain` uphill/downhill transition — see below and [`docs/Methods.md`](../docs/Methods.md).)*
 
 ### Independent running cost check
 
@@ -145,4 +145,4 @@ Additional group averages come from [Jones & Doust, Table 1](https://www.czech-k
 | Brill & Kram, 8.75% | 1.71 | 1.71 | 1.71 | 1.71 |
 | Brill & Kram, 17.63% | 8.06 | 8.06 | 8.06 | 2.62 |
 
-Keep the current beta equation. The direction of improvement varies across studies even on level ground. The terrain candidate warrants further study on steep runs with time-resolved incline. GymKit imports with only total ascent already stop at 1.5% average grade, below the delayed and terrain transitions. Switching these curves cannot recover missing hill timing. Validate on independent runners before selecting a replacement.
+*(Initial recommendation superseded 2027-01-01)*: After reviewing published ACSM overestimation evidence (including Léger & Mercier 1984 and the 2023 validation study) and running synthetic sensitivity simulations on the retained `grade ≤ 1.5%` and `≤ 5%` rule, RunLab switched the **dynamic** estimator (`vo2_dynamic_kinetics_v4` / `vo2_steady_hrr_v3`) to Léger–Mercier flat + the `terrain` smooth uphill transition (with continuous Minetti-ratio scaling for `grade < 0`). Progressive-stage tests remain ACSM. Note that `patch_estimator` in `research/running_cost.py` targets the pre-switch ACSM line and reflects the historical replay experiment. See [`docs/Methods.md`](../docs/Methods.md) and [`docs/InclineEvidence.md`](../docs/InclineEvidence.md).

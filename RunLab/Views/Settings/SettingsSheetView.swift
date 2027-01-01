@@ -21,6 +21,7 @@ struct SettingsSheetView: View {
     @State private var saveError: String?
     @State private var stepperSaveTask: Task<Void, Never>?
 
+    @State private var isConnectingHealth = false
     @State private var isShowingDeleteConfirmation = false
     @State private var deleteErrorMessage: String?
     @State private var showingProfileAlert = false
@@ -184,7 +185,7 @@ struct SettingsSheetView: View {
                         Button("Cancel") {
                             discardAndClose()
                         }
-                        .disabled(isSaving || appStore.isDeletingAll)
+                        .disabled(isSaving || isConnectingHealth || appStore.isDeletingAll)
                     }
                 }
                 ToolbarItem(placement: .confirmationAction) {
@@ -205,7 +206,7 @@ struct SettingsSheetView: View {
                                 .fontWeight(.semibold)
                         }
                     }
-                    .disabled(appStore.isDeletingAll || isSaving)
+                    .disabled(appStore.isDeletingAll || isSaving || isConnectingHealth)
                     .accessibilityLabel(isSaving ? "Saving…" : "Done")
                 }
             }
@@ -213,7 +214,7 @@ struct SettingsSheetView: View {
                 if previous != nil { saveProfile() }
             }
             .onSubmit { focusedField = nil }
-            .interactiveDismissDisabled(appStore.isDeletingAll || isSaving || !edits.isEmpty || saveError != nil)
+            .interactiveDismissDisabled(appStore.isDeletingAll || isSaving || isConnectingHealth || !edits.isEmpty || saveError != nil)
             .onDisappear {
                 stepperSaveTask?.cancel()
                 stepperSaveTask = nil
@@ -420,7 +421,27 @@ struct SettingsSheetView: View {
             }
 
             if healthAvailable && appStore.healthReadDeferred {
-                Button("Connect Apple Health") { Task { await onConnect() } }
+                Button {
+                    guard !isConnectingHealth, !appStore.isSyncingHealth else { return }
+                    isConnectingHealth = true
+                    Task {
+                        defer { isConnectingHealth = false }
+                        await onConnect()
+                    }
+                } label: {
+                    HStack {
+                        Text(isConnectingHealth ? "Opening Apple Health…" : "Connect Apple Health")
+                            .foregroundStyle(isConnectingHealth || appStore.isSyncingHealth ? .secondary : .primary)
+                        Spacer()
+                        if isConnectingHealth {
+                            ProgressView()
+                                .controlSize(.small)
+                                .accessibilityHidden(true)
+                        }
+                    }
+                }
+                .disabled(isConnectingHealth || appStore.isSyncingHealth)
+                .accessibilityHint("Opens Apple Health to choose what RunLab can read.")
             } else if healthAvailable {
                 Button {
                     Task { await appStore.syncHealthKit(forceFullRefresh: true) }

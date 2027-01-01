@@ -610,19 +610,20 @@ struct WorkoutsTabView: View {
             .accessibilityLabel("Mark as Outdoor")
         }
 
-        if typeSize.isAccessibilitySize {
-            VStack(alignment: .leading, spacing: RunLabSpacing.xs) {
-                Text(prompt)
-                    .font(.caption.weight(.medium))
-                    .foregroundStyle(.secondary)
-                buttons
-            }
-        } else {
+        ViewThatFits(in: .horizontal) {
             HStack(spacing: RunLabSpacing.sm) {
                 Text(prompt)
                     .font(.caption.weight(.medium))
                     .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: true, vertical: false)
                 Spacer(minLength: RunLabSpacing.xs)
+                buttons
+                    .fixedSize(horizontal: true, vertical: false)
+            }
+            VStack(alignment: .leading, spacing: RunLabSpacing.xs) {
+                Text(prompt)
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(.secondary)
                 buttons
             }
         }

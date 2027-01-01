@@ -15,15 +15,17 @@ public enum BiomechanicsAnalyzer: Sendable {
         let intervals = steps.map { TimeIntervalWindow(start: $0.start, end: $0.end) }
         let uncovered = SourceDeduplicator.subtractWindows(from: data.windows, removing: intervals)
         let covered = data.seconds - uncovered.reduce(0) { $0 + $1.duration }
-        let aligned = covered >= 0.7 * data.seconds && steps.allSatisfy { sample in
+        guard covered > 0, covered.isFinite else { return failure }
+        let boundariesAligned = steps.allSatisfy { sample in
             data.windows.contains { sample.start >= $0.start.addingTimeInterval(-15) && sample.end <= $0.end.addingTimeInterval(15) }
         }
+        let aligned = covered >= 0.95 * data.seconds && boundariesAligned
         let distance = data.treadmillDistance
-        return .available(value: .init(cadenceStepsPerMinute: count / data.seconds * 60,
+        return .available(value: .init(cadenceStepsPerMinute: count / covered * 60,
             averageStepLengthMeters: aligned ? distance.map { $0 / count } : nil, totalSteps: count,
             stepSourceName: source.sourceName), provenance: .derived,
             quality: session.isDemo ? .syntheticDemo : aligned ? .good : .partial, methodVersion: version,
-            note: aligned ? nil : "Step coverage is incomplete or crosses a boundary. Cadence is approximate and step length is withheld.")
+            note: aligned ? nil : "Step coverage is incomplete or crosses a boundary. Cadence reflects covered windows and step length is withheld.")
     }
 
     public static func singleSourceSteps(for workout: HealthKitWorkoutRecord, activeWindows: [TimeIntervalWindow],

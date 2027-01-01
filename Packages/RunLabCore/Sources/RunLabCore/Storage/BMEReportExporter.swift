@@ -342,7 +342,7 @@ public struct BMEReportExporter: Sendable {
         lines.append("1. **No calibrated lab reference:** Neither Apple Watch arm-swing distance nor home treadmill console/belt distance is a laboratory-calibrated gold standard; belt speed can drift under load.")
         lines.append("2. **Independent trial unit:** Repeatability must be evaluated across distinct runs/days, never by treating individual telemetry packets as independent samples.")
         lines.append("3. **Sensor mismatch:** Validation used Cosmed radio-telemetry HR and motorized lab treadmills; consumer optical wrist HR introduces additional motion and lag artifacts.")
-        lines.append("4. **Zero-incline reference only:** All Trinity College Dublin running tests used 0% grade. The ACSM grade term (`0.9vg`) and Minetti flat-equivalent model are not externally validated against gas exchange here.")
+        lines.append("4. **Zero-incline reference only:** All Trinity College Dublin running tests used 0% grade. The ACSM grade term (`0.9vg`), dynamic Léger–Mercier + terrain transition, and Minetti flat-equivalent model are not externally validated against gas exchange here.")
         lines.append("5. **Cohort generalizability & individual spread:** The benchmark cohort consists mainly of well-trained young adults (ages 18.5–44.0, n = 0 for age 45+); `< 18` agreement is weak. Even for the primary model, 95% LoA span 26.9 mL/kg/min and 44.7% of estimates miss by more than ±5 mL/kg/min.")
         lines.append("6. **Decoupled predictions & safety:** Indoor race predictions never consume estimated VO₂ max, and RunLab never writes synthetic or estimated values to Apple Health or prompts maximal exercise tests.")
         lines.append("")

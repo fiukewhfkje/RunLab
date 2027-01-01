@@ -33,7 +33,7 @@ RunLab separates pure computational logic from Apple hardware APIs via a cross-p
 | **Removed heuristic race predictor** | Removed `RaceTimePredictor` (archived in Git history) | Avoided shipping inconsistent submaximal Riegel effort-reserve predictions from indoor-only jogs while ignoring outdoor runs |
 | **Local isolation & privacy** | `LocalSessionStore` uses atomic writes, `isExcludedFromBackup`, `completeUnlessOpen`, and `.syntheticDemo` quarantine; `scripts/check-release.py` verifies `ITSAppUsesNonExemptEncryption = NO` and absence of `CoreBluetooth` / `SavedTraceLabel` / `T6 trace saved` | Demo Mode runs stay strictly in memory; `ExportPrivacySanitizer` scrubs MACs, UUIDs, and serials |
 
-**Software Verification:** `swift test --package-path Packages/RunLabCore --jobs 2` prints **`178 tests in 23 suites`** without a simulator, including:
+**Software Verification:** `swift test --package-path Packages/RunLabCore --jobs 2` prints **`193 tests in 23 suites`** without a simulator, including:
 - **3-hour end-to-end matched-run stress test** (full analysis + strict-width CSV export)
 - **30-operation concurrent actor storage stress test** (race-free persistence & backup exclusion)
 - **13 Python-to-Swift numerical parity vectors** (`10` VO₂ stage lists + `3` HR-deflection curves, tolerance `< 1e-6`)

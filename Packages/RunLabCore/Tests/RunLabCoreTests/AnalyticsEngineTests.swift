@@ -113,13 +113,18 @@ struct AnalyticsEngineTests {
         }
     }
 
-    @Test(arguments: [(4.8, 145.0, 44.7295), (6.5, 165.0, 48.6970)])
+    @Test(arguments: [(4.8, 145.0, 40.5593), (6.5, 165.0, 44.7181)])
     func singleRunWatchDistance(mph: Double, bpm: Double, expected: Double) throws {
         var session = run(600, hr: { _ in bpm })
         session.treadmillSession = nil
         session.healthKitWorkout?.watchTotalDistanceMeters = mph * 0.44704 * 600
         let teen = UserPhysiologyProfile(ageYears: 17)
-        let result = try #require(VO2MaxEstimator.estimateSingleRun(session: session, profile: teen).value)
+        let estimate = VO2MaxEstimator.estimateSingleRun(session: session, profile: teen)
+        guard case .available(let result, _, _, let methodVersion, _) = estimate else {
+            Issue.record("Expected available estimate")
+            return
+        }
+        #expect(methodVersion == "vo2_steady_hrr_v3")
         #expect(abs(result.vo2MaxMLKgMin - expected) < 0.001)
         #expect(result.isTeenExploratory)
 
@@ -135,8 +140,13 @@ struct AnalyticsEngineTests {
         var session = run(960, speed: { (running($0) ? 5.5 : 3) * 0.44704 },
                           hr: { running($0) ? 150 : ($0 < 180 ? 130 : 170) })
         let teen = UserPhysiologyProfile(ageYears: 17)
-        let belt = try #require(VO2MaxEstimator.estimateSingleRun(session: session, profile: teen).value)
-        #expect(abs(belt.vo2MaxMLKgMin - 48.1176) < 0.6)
+        let beltEstimate = VO2MaxEstimator.estimateSingleRun(session: session, profile: teen)
+        guard case .available(let belt, _, _, let methodVersion, _) = beltEstimate else {
+            Issue.record("Expected available belt estimate")
+            return
+        }
+        #expect(methodVersion == "vo2_dynamic_kinetics_v4")
+        #expect(abs(belt.vo2MaxMLKgMin - 43.8894) < 0.6)
 
         session.healthKitWorkout?.watchTotalDistanceMeters = session.treadmillSession?.totalDistanceMeters
         session.treadmillSession = nil
@@ -160,7 +170,7 @@ struct AnalyticsEngineTests {
         }
         #expect(estimate(145, seconds: 175) == nil)
         let value = try #require(estimate(145, seconds: 180))
-        #expect(abs(value.vo2MaxMLKgMin - 41.9282) < 0.5)
+        #expect(abs(value.vo2MaxMLKgMin - 37.9009) < 0.5)
         #expect(estimate(107, seconds: 180) == nil)
         #expect(estimate(191, seconds: 180) == nil)
     }
@@ -195,10 +205,8 @@ struct AnalyticsEngineTests {
                         let walkCost = max(1.2, ((((280.5 * i - 58.7) * i - 76.8) * i + 51.9) * i + 19.6) * i + 2.5)
                         targetVO2 = 3.5 + 0.1 * v * (walkCost / 2.5)
                     }
-                } else if p.grade >= 0 {
-                    targetVO2 = 3.5 + 0.2 * v + 0.9 * v * (p.grade / 100.0)
                 } else {
-                    targetVO2 = 3.5 + 0.2 * v * FlatEquivalentPaceEngine.costRatio(inclinePercent: p.grade)
+                    targetVO2 = VO2MaxEstimator.runningCost(speed: p.speed, grade: p.grade)
                 }
                 let achievable = min(trueVO2Max, targetVO2)
                 let tau = achievable >= vo2Eff ? 38.0 : 52.0
@@ -335,7 +343,7 @@ struct AnalyticsEngineTests {
 
         for t in 0..<1380 {
             let isPaused = (600..<780).contains(t)
-            let rawCost = isPaused ? 3.5 : (3.5 + 0.2 * (speed * 60.0))
+            let rawCost = isPaused ? 3.5 : VO2MaxEstimator.runningCost(speed: speed, grade: 0)
             let tau = rawCost >= vo2Eff ? 38.0 : 50.0
             vo2Eff += (rawCost - vo2Eff) * (1.0 - exp(-1.0 / tau))
             let vo2r = max(0, (vo2Eff - 3.5) / (trueVO2Max - 3.5))
@@ -388,8 +396,8 @@ struct AnalyticsEngineTests {
         #expect(watchSession.activeDurationSeconds == 1200)
         // Average speed uses active time (1200s), NOT wall-clock (1380s)
         #expect(abs((watchSnap.averageSpeedMetersPerSecond ?? 0) - speed) < 0.01)
-        // Paused low HR (~95-115 bpm) excluded from Avg HR
-        #expect((watchSnap.averageHeartRateBPM ?? 0) > 155)
+        // Paused low HR (~87 bpm mean; ~141 bpm combined) excluded from active Avg HR (~150 bpm)
+        #expect((watchSnap.averageHeartRateBPM ?? 0) > 148)
         // Trace marks pause band cleanly as gap with nil HR
         #expect(watchSnap.synchronizedTrace[690].isGap)
         #expect(watchSnap.synchronizedTrace[690].heartRateBPM == nil)
@@ -429,6 +437,49 @@ struct AnalyticsEngineTests {
         }
         for speed in [0, 2, Double.nan, .infinity] {
             #expect(!ACSMMetabolicModel.evaluate(speedMetersPerSecond: speed, inclinePercent: 0).isAvailable)
+        }
+    }
+
+    @Test func dynamicRunningCostUsesTerrainTransitionAndContinuousDownhill() {
+        let endPercent = tan(5.0 * .pi / 180.0) * 100.0
+        for speed in [1.55, 1.8, 2.5, 3.0, 4.0, 5.0] {
+            let flat = 2.209 + 3.1633 * speed * 3.6
+            #expect(abs(VO2MaxEstimator.runningCost(speed: speed, grade: 0) - flat) < 1e-9)
+            #expect(abs(VO2MaxEstimator.runningCost(speed: speed, grade: -1e-6) - flat) < 1e-4)
+            #expect(abs(VO2MaxEstimator.runningCost(speed: speed, grade: 1e-6) - flat) < 1e-4)
+
+            let at1 = VO2MaxEstimator.runningCost(speed: speed, grade: 1.0)
+            #expect(abs(at1 - (flat + 0.9 * speed * 60.0 * 0.01)) < 1e-9)
+
+            let at3 = VO2MaxEstimator.runningCost(speed: speed, grade: 3.0)
+            #expect(abs(at3 - (flat + 0.9 * speed * 60.0 * 0.03)) < 1e-9)
+
+            let tMid = 0.5
+            let midPercent = 3.0 + tMid * (endPercent - 3.0)
+            let weightMid = tMid * tMid * (3.0 - 2.0 * tMid)
+            let lowMid = flat + 0.9 * speed * 60.0 * (midPercent / 100.0)
+            let highMid = 3.5 + (flat - 3.5) * FlatEquivalentPaceEngine.costRatio(inclinePercent: midPercent)
+            let expectedMid = lowMid + (highMid - lowMid) * weightMid
+            #expect(abs(VO2MaxEstimator.runningCost(speed: speed, grade: midPercent) - expectedMid) < 1e-9)
+
+            for steep in [endPercent, 10.0, 15.0, 25.0, 30.0] {
+                let expected = 3.5 + (flat - 3.5) * FlatEquivalentPaceEngine.costRatio(inclinePercent: steep)
+                #expect(abs(VO2MaxEstimator.runningCost(speed: speed, grade: steep) - expected) < 1e-9)
+            }
+
+            for downhill in [-15.0, -10.0, -5.0, -1.0] {
+                let expected = 3.5 + (flat - 3.5) * FlatEquivalentPaceEngine.costRatio(inclinePercent: downhill)
+                #expect(abs(VO2MaxEstimator.runningCost(speed: speed, grade: downhill) - expected) < 1e-9)
+            }
+
+            var previous = VO2MaxEstimator.runningCost(speed: speed, grade: -15.0)
+            for step in -1499...3000 {
+                let current = VO2MaxEstimator.runningCost(speed: speed, grade: Double(step) / 100.0)
+                #expect(current.isFinite)
+                #expect(current >= previous - 1e-12)
+                #expect(current - previous < 0.07)
+                previous = current
+            }
         }
     }
 
@@ -599,6 +650,19 @@ struct AnalyticsEngineTests {
         #expect(BiomechanicsAnalyzer.analyze(session: session).value?.averageStepLengthMeters == nil)
         session.healthKitWorkout?.stepCountSamples = []
         #expect(!BiomechanicsAnalyzer.analyze(session: session).isAvailable)
+    }
+
+    @Test func biomechanicsPartialCoverageUsesCoveredDurationAndWithholdsStepLength() throws {
+        var session = run(300)
+        let watch = try #require(session.healthKitWorkout?.source)
+        session.healthKitWorkout?.stepCountSamples = [
+            .init(start: date, end: date.addingTimeInterval(240), value: 640, source: watch)
+        ]
+        let availability = BiomechanicsAnalyzer.analyze(session: session)
+        let value = try #require(availability.value)
+        #expect(availability.quality == .partial)
+        #expect(abs(value.cadenceStepsPerMinute - 160) < 1e-6)
+        #expect(value.averageStepLengthMeters == nil)
     }
 
     @Test func deviceAgreement() throws {

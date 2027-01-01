@@ -392,7 +392,7 @@ struct OverviewTabView: View {
             sectionHeading("Running Trends")
 
             if hasVO2 && hasVolume {
-                if dynamicTypeSize.isAccessibilitySize {
+                if dynamicTypeSize >= .xxLarge {
                     VStack(spacing: RunLabSpacing.md) {
                         if let reading = latestVO2Reading(indoor: indoor, outdoor: outdoor) {
                             vo2MaxBentoCard(reading: reading, fillsHeight: false, showsUnit: true)

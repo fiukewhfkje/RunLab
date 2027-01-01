@@ -423,6 +423,124 @@ struct ManualWorkoutExportTests {
         #expect(!app2.healthReadDeferred)
         #expect(app2.lastHealthSyncAt != nil)
     }
+
+    @MainActor
+    @Test func concurrentHealthReloadDoesNotDropOrUnlinkNewManualExport() async throws {
+        let exportedID = UUID()
+        let store = StagedLoadSessionStore()
+        let health = ManualExportHealthService(exportedWorkoutIDs: [exportedID])
+        let app = RunLabAppStore(store: store, healthService: health, nowProvider: { [fixedNow] in fixedNow })
+        await app.bootstrap()
+
+        await store.pauseLoad(onCall: 2)
+        let syncTask = Task {
+            await app.syncHealthKit()
+        }
+        await store.waitForPausedLoad()
+
+        let saved = try await app.saveManualConsoleEntry(
+            title: "Concurrent Export Run",
+            startDate: fixedNow.addingTimeInterval(-1800),
+            durationSeconds: 1800,
+            entry: makeEntry()
+        )
+        #expect(saved.exportedWorkoutID == exportedID)
+
+        await store.resumePausedLoad()
+        await syncTask.value
+
+        #expect(app.session(byID: saved.id)?.exportedWorkoutID == exportedID)
+        #expect(app.realSessions.count == 1)
+        #expect(await health.savedWorkouts.count == 1)
+    }
+
+    @MainActor
+    @Test func retryManualWorkoutHealthExportRejectsInvalidPersistedWorkout() async throws {
+        let invalidStart = fixedNow
+        let invalidRecord = TreadmillSessionRecord(
+            startDate: invalidStart,
+            endDate: invalidStart,
+            captureMode: .manualConsole,
+            manualEntry: makeEntry(distanceMeters: 5000)
+        )
+        let invalidSession = MatchedRunSession(
+            title: "Invalid Persisted Manual",
+            treadmillSession: invalidRecord
+        )
+        let store = MockSessionStore(sessions: [invalidSession])
+        let health = ManualExportHealthService()
+        let app = RunLabAppStore(store: store, healthService: health, nowProvider: { [fixedNow] in fixedNow })
+        await app.bootstrap()
+
+        await #expect(throws: ManualHealthWriteError.invalidWorkout) {
+            _ = try await app.retryManualWorkoutHealthExport(sessionID: invalidSession.id)
+        }
+        #expect(await health.savedWorkouts.isEmpty)
+        #expect(app.session(byID: invalidSession.id)?.exportedWorkoutID == nil)
+    }
+}
+
+private actor StagedLoadSessionStore: SessionStoreProtocol {
+    private var sessions: [UUID: MatchedRunSession] = [:]
+    private var preferences = AppPreferences()
+    private var anchor: Data?
+    private var hiddenIDs: Set<UUID> = []
+    private var vo2Samples: [OutdoorVO2MaxSample] = []
+    private var pauseOnLoadCall: Int?
+    private var loadCallCount = 0
+    private var hasPausedOnce = false
+    private var loadPausedWaiters: [CheckedContinuation<Void, Never>] = []
+    private var resumeWaiter: CheckedContinuation<Void, Never>?
+
+    func pauseLoad(onCall: Int) {
+        loadCallCount = 0
+        hasPausedOnce = false
+        pauseOnLoadCall = onCall
+    }
+
+    func waitForPausedLoad() async {
+        if hasPausedOnce { return }
+        await withCheckedContinuation { loadPausedWaiters.append($0) }
+    }
+
+    func resumePausedLoad() {
+        resumeWaiter?.resume()
+        resumeWaiter = nil
+    }
+
+    func loadAllSessions() async throws -> [MatchedRunSession] {
+        let snapshot = Array(sessions.values)
+        loadCallCount += 1
+        if pauseOnLoadCall == loadCallCount {
+            pauseOnLoadCall = nil
+            hasPausedOnce = true
+            for waiter in loadPausedWaiters { waiter.resume() }
+            loadPausedWaiters.removeAll()
+            await withCheckedContinuation { resumeWaiter = $0 }
+        }
+        return snapshot
+    }
+
+    func saveSession(_ session: MatchedRunSession) async throws {
+        sessions[session.id] = session
+    }
+
+    func deleteSession(id: UUID) async throws {
+        sessions.removeValue(forKey: id)
+    }
+
+    func deleteAllRealSessions() async throws {
+        sessions = sessions.filter { $0.value.isDemo }
+    }
+
+    func loadPreferences() async throws -> AppPreferences { preferences }
+    func savePreferences(_ preferences: AppPreferences) async throws { self.preferences = preferences }
+    func loadHealthKitAnchor() async throws -> Data? { anchor }
+    func saveHealthKitAnchor(_ data: Data?) async throws { anchor = data }
+    func loadHiddenHealthKitWorkoutIDs() async throws -> Set<UUID> { hiddenIDs }
+    func saveHiddenHealthKitWorkoutIDs(_ ids: Set<UUID>) async throws { hiddenIDs = ids }
+    func loadOutdoorVO2Samples() async throws -> [OutdoorVO2MaxSample] { vo2Samples }
+    func saveOutdoorVO2Samples(_ samples: [OutdoorVO2MaxSample]) async throws { vo2Samples = samples }
 }
 
 private actor ManualExportHealthService: HealthKitServiceProtocol {

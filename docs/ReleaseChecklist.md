@@ -25,8 +25,14 @@ Archive only the public RunLab.xcodeproj. RunLabPersonal.xcodeproj compiles in l
 
 A clean simulator build opened onboarding and the iOS Health sheet with 13 read topics. The system read sheet's bottom button was partly clipped on iOS 27 in the simulator. After selecting only Workouts, the app opened Overview. Saving a 1-mile, 12-minute manual run opened a separate two-topic write sheet. Denial left the workout visible locally. No real Health data was used. An earlier simulator build crashed during onboarding while its source was changing. The clean build with native icon sizing launched twice.
 
+A follow-up audit pass the same day shipped:
+- Dynamic running oxygen cost switched to Léger–Mercier flat + smooth `terrain` uphill/downhill transition (`vo2_dynamic_kinetics_v4` / `vo2_steady_hrr_v3`); `grade ≤ 1.5%` and `≤ 5%` sensitivity gate retained after synthetic simulation (`1,073` dynamic runs, [Methods](Methods.md), [InclineEvidence](InclineEvidence.md)).
+- HealthKit/store concurrency hardening: per-`syncID` coalescing for manual saves, `HKError.errorNoData` handling on deletion, `realDataRevision` reload retry protection, `didHide` delete-failure rollback guard, deferred-read restore guard, `realSessions` isolation, and consistent `.failed` auth state.
+- UI/UX & accessibility fixes across 9 views (including `RunShareCardView` scaling below `422 pt`, onboarding error scroll/VoiceOver announcement, Settings connect loading/dismiss guard, manual save `Cancel` lock, and Dynamic Type stacking) plus dark-mode `heartRate` pill contrast (`4.65:1`).
+- Biomechanics partial-coverage fix: cadence uses covered step duration and step length requires `≥ 95%` aligned coverage.
+
 Before inviting testers, check these paths on a clean physical test device. Avoid replacing the personal recorder without a backup.
 
-- Decline read access. If the request fails, choose **Continue Without Importing**, relaunch, then connect through Settings. The new recovery control has automated store coverage but still needs an end-to-end check.
+- Decline read access. If the request fails, verify the error scrolls into view and choose **Continue Without Importing**, relaunch, then connect through Settings (confirm loading/dismiss guard).
 - Check that Apple's buttons fit. Allow write access to both types and verify one saved workout with the right distance in Health. Repeat after denying one type, restoring permission and choosing **Save to Apple Health** on the local workout. Confirm one copy after relaunch and sync.
 - Run the physical checks above and validate a distribution archive under the intended team. No TestFlight submission has been made by this audit.

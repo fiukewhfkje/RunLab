@@ -914,18 +914,28 @@ struct RunShareCardPoster: View {
 }
 
 struct RunShareCardSheet: View {
+    private struct PosterHeightKey: PreferenceKey {
+        static let defaultValue: CGFloat = 0
+        static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
+            let next = nextValue()
+            if next > 0 { value = next }
+        }
+    }
+
     let session: MatchedRunSession
     let analysis: WorkoutAnalysisSnapshot
     let units: UnitPreference
     var effectiveVO2Max: MetricAvailability<VO2MaxEstimate>? = nil
 
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var renderedURL: URL?
     #if canImport(UIKit)
     @State private var renderedUIImage: UIImage?
     #endif
     @State private var renderFailed = false
     @State private var isRendering = false
+    @State private var posterHeight: CGFloat?
 
     private var cardPoster: RunShareCardPoster {
         RunShareCardPoster(session: session, analysis: analysis, units: units, effectiveVO2Max: effectiveVO2Max)
@@ -933,18 +943,37 @@ struct RunShareCardSheet: View {
 
     var body: some View {
         NavigationStack {
-            ScrollView {
-                cardPoster
-                    .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
-                    .overlay {
-                        RoundedRectangle(cornerRadius: 24, style: .continuous)
-                            .strokeBorder(RunShareCardPalette.hairline, lineWidth: 1)
-                    }
-                    .shadow(color: Color.black.opacity(0.32), radius: 18, x: 0, y: 10)
-                    .padding(RunLabSpacing.lg)
-                    .frame(maxWidth: .infinity)
-                    .accessibilityElement(children: .ignore)
-                    .accessibilityLabel("Summary card preview for \(session.displayTitle)")
+            GeometryReader { geometry in
+                let availableWidth = max(1, geometry.size.width - RunLabSpacing.lg * 2)
+                let previewScale = min(1.0, availableWidth / 390.0)
+                ScrollView {
+                    cardPoster
+                        .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+                        .overlay {
+                            RoundedRectangle(cornerRadius: 24, style: .continuous)
+                                .strokeBorder(RunShareCardPalette.hairline, lineWidth: 1)
+                        }
+                        .shadow(color: Color.black.opacity(0.32), radius: 18, x: 0, y: 10)
+                        .background(
+                            GeometryReader { proxy in
+                                Color.clear.preference(key: PosterHeightKey.self, value: proxy.size.height)
+                            }
+                        )
+                        .fixedSize()
+                        .scaleEffect(previewScale, anchor: .top)
+                        .frame(
+                            width: 390 * previewScale,
+                            height: posterHeight.map { $0 * previewScale },
+                            alignment: .top
+                        )
+                        .onPreferenceChange(PosterHeightKey.self) { height in
+                            if height > 0 { posterHeight = height }
+                        }
+                        .padding(RunLabSpacing.lg)
+                        .frame(maxWidth: .infinity)
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityLabel("Summary card preview for \(session.displayTitle)")
+                }
             }
             .background(RunLabTheme.canvasBackground.ignoresSafeArea())
             .safeAreaInset(edge: .bottom) {
@@ -982,15 +1011,21 @@ struct RunShareCardSheet: View {
                             .buttonStyle(RunLabPrimaryButtonStyle())
                             #endif
                         } else if renderFailed {
-                            HStack(spacing: RunLabSpacing.md) {
+                            let layout = dynamicTypeSize.isAccessibilitySize
+                                ? AnyLayout(VStackLayout(alignment: .leading, spacing: RunLabSpacing.sm))
+                                : AnyLayout(HStackLayout(spacing: RunLabSpacing.md))
+                            layout {
                                 Label("Couldn’t render image", systemImage: "exclamationmark.triangle")
                                     .font(.subheadline.weight(.medium))
                                     .foregroundStyle(RunLabTheme.warning)
-                                Spacer()
+                                if !dynamicTypeSize.isAccessibilitySize {
+                                    Spacer()
+                                }
                                 Button("Retry") {
                                     renderSharePNG()
                                 }
                                 .buttonStyle(RunLabSecondaryButtonStyle())
+                                .frame(maxWidth: dynamicTypeSize.isAccessibilitySize ? .infinity : nil)
                                 .accessibilityLabel("Retry rendering summary card")
                             }
                         } else {

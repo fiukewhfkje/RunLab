@@ -57,7 +57,7 @@ enum RunLabTheme {
     // MARK: - Telemetry Channel Palette
 
     static let heartRate = adaptiveColor(
-        dark: rgb(0xFF, 0x4D, 0x6D),
+        dark: rgb(0xFF, 0x57, 0x75),
         light: rgb(0xBE, 0x12, 0x3C)
     )
 

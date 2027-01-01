@@ -306,6 +306,190 @@ struct HiddenWorkoutDeletionRestoreTests {
         #expect(try await store.loadHiddenHealthKitWorkoutIDs() == expected)
         #expect(app.hiddenHealthKitWorkoutCount == expected.count)
     }
+
+    @MainActor
+    @Test func restoreRefusesWhileHealthReadIsDeferredWithoutClearingHiddenIDs() async throws {
+        let hiddenID = UUID()
+        let store = MockSessionStore(hiddenHealthKitWorkoutIDs: [hiddenID])
+        let health = HookedHealthService(delta: HealthSyncDelta())
+        let app = RunLabAppStore(store: store, healthService: health)
+        await app.bootstrap()
+        app.deferHealthRead()
+
+        await #expect(throws: LocalStoreError.self) {
+            try await app.restoreHiddenHealthKitWorkouts()
+        }
+        #expect(try await store.loadHiddenHealthKitWorkoutIDs() == [hiddenID])
+        #expect(app.hiddenHealthKitWorkoutCount == 1)
+    }
+
+    @MainActor
+    @Test func failedDeletePreservesPreexistingHiddenIDAndReloadsVisibleSession() async throws {
+        let now = Date(timeIntervalSince1970: 1_767_000_000)
+        let workout = HealthKitWorkoutRecord(
+            startDate: now.addingTimeInterval(-1800),
+            endDate: now
+        )
+        let session = MatchedRunSession(healthKitWorkout: workout)
+        let preHiddenID = UUID()
+        let store = DeleteRollbackTestStore(
+            sessions: [session],
+            hiddenIDs: [preHiddenID]
+        )
+        let app = RunLabAppStore(
+            store: store,
+            healthService: HookedHealthService(delta: HealthSyncDelta()),
+            nowProvider: { now }
+        )
+        await app.bootstrap()
+        // Simulate workout.id already being hidden before deleteSession runs.
+        await store.addHiddenID(workout.id)
+        await store.setFailNextDelete(true)
+
+        await #expect(throws: LocalStoreError.self) {
+            try await app.deleteSession(id: session.id)
+        }
+        #expect(try await store.loadHiddenHealthKitWorkoutIDs() == [preHiddenID, workout.id])
+        #expect(app.hiddenHealthKitWorkoutCount == 2)
+    }
+
+    @MainActor
+    @Test func concurrentHealthReloadDoesNotResurrectDeletedManualSession() async throws {
+        let now = Date(timeIntervalSince1970: 1_767_000_000)
+        let manual = MatchedRunSession(
+            title: "Manual Run",
+            treadmillSession: TreadmillSessionRecord(
+                startDate: now.addingTimeInterval(-1800),
+                endDate: now,
+                captureMode: .manualConsole,
+                manualEntry: ManualConsoleEntry(totalDistanceMeters: 5000, enteredAt: now)
+            )
+        )
+        let store = DeleteRollbackTestStore(sessions: [manual])
+        let app = RunLabAppStore(
+            store: store,
+            healthService: HookedHealthService(delta: HealthSyncDelta()),
+            nowProvider: { now }
+        )
+        await app.bootstrap()
+
+        await store.pauseLoad(onCall: 2)
+        let syncTask = Task {
+            await app.syncHealthKit()
+        }
+        await store.waitForPausedLoad()
+
+        try await app.deleteSession(id: manual.id)
+        #expect(app.realSessions.isEmpty)
+
+        await store.resumePausedLoad()
+        await syncTask.value
+
+        #expect(app.realSessions.isEmpty)
+        #expect(try await store.loadAllSessions().isEmpty)
+    }
+
+    @MainActor
+    @Test func saveRecordedTreadmillSessionReturnsRealSessionAcrossDemoToggle() async throws {
+        let now = Date(timeIntervalSince1970: 1_767_000_000)
+        let record = TreadmillSessionRecord(
+            startDate: now.addingTimeInterval(-1200),
+            endDate: now,
+            captureMode: .ftmsLive,
+            totalDistanceMeters: 3000
+        )
+        let store = MockSessionStore()
+        let app = RunLabAppStore(
+            store: store,
+            healthService: HookedHealthService(delta: HealthSyncDelta()),
+            nowProvider: { now }
+        )
+        await app.bootstrap()
+        await store.onSave { [weak app] in
+            await app?.toggleDemoMode(true)
+        }
+
+        let saved = try await app.saveRecordedTreadmillSession(record)
+        #expect(app.isDemoMode)
+        #expect(!saved.isDemo)
+        #expect(saved.treadmillSession?.id == record.id)
+        #expect(app.realSessions.contains { $0.treadmillSession?.id == record.id })
+    }
+}
+
+private actor DeleteRollbackTestStore: SessionStoreProtocol {
+    private var sessions: [UUID: MatchedRunSession] = [:]
+    private var preferences = AppPreferences()
+    private var anchor: Data?
+    private var hiddenIDs: Set<UUID> = []
+    private var vo2Samples: [OutdoorVO2MaxSample] = []
+    private var failNextDelete = false
+    private var pauseOnLoadCall: Int?
+    private var loadCallCount = 0
+    private var hasPausedOnce = false
+    private var loadPausedWaiters: [CheckedContinuation<Void, Never>] = []
+    private var resumeWaiter: CheckedContinuation<Void, Never>?
+
+    init(sessions: [MatchedRunSession] = [], hiddenIDs: Set<UUID> = []) {
+        for session in sessions { self.sessions[session.id] = session }
+        self.hiddenIDs = hiddenIDs
+    }
+
+    func setFailNextDelete(_ value: Bool) { failNextDelete = value }
+    func addHiddenID(_ id: UUID) { hiddenIDs.insert(id) }
+    func pauseLoad(onCall: Int) {
+        loadCallCount = 0
+        hasPausedOnce = false
+        pauseOnLoadCall = onCall
+    }
+
+    func waitForPausedLoad() async {
+        if hasPausedOnce { return }
+        await withCheckedContinuation { loadPausedWaiters.append($0) }
+    }
+
+    func resumePausedLoad() {
+        resumeWaiter?.resume()
+        resumeWaiter = nil
+    }
+
+    func loadAllSessions() async throws -> [MatchedRunSession] {
+        let snapshot = Array(sessions.values)
+        loadCallCount += 1
+        if pauseOnLoadCall == loadCallCount {
+            pauseOnLoadCall = nil
+            hasPausedOnce = true
+            for waiter in loadPausedWaiters { waiter.resume() }
+            loadPausedWaiters.removeAll()
+            await withCheckedContinuation { resumeWaiter = $0 }
+        }
+        return snapshot
+    }
+
+    func saveSession(_ session: MatchedRunSession) async throws {
+        sessions[session.id] = session
+    }
+
+    func deleteSession(id: UUID) async throws {
+        if failNextDelete {
+            failNextDelete = false
+            throw LocalStoreError.writeFailed("Delete failed")
+        }
+        sessions.removeValue(forKey: id)
+    }
+
+    func deleteAllRealSessions() async throws {
+        sessions = sessions.filter { $0.value.isDemo }
+    }
+
+    func loadPreferences() async throws -> AppPreferences { preferences }
+    func savePreferences(_ preferences: AppPreferences) async throws { self.preferences = preferences }
+    func loadHealthKitAnchor() async throws -> Data? { anchor }
+    func saveHealthKitAnchor(_ data: Data?) async throws { anchor = data }
+    func loadHiddenHealthKitWorkoutIDs() async throws -> Set<UUID> { hiddenIDs }
+    func saveHiddenHealthKitWorkoutIDs(_ ids: Set<UUID>) async throws { hiddenIDs = ids }
+    func loadOutdoorVO2Samples() async throws -> [OutdoorVO2MaxSample] { vo2Samples }
+    func saveOutdoorVO2Samples(_ samples: [OutdoorVO2MaxSample]) async throws { vo2Samples = samples }
 }
 
 private actor HookedHealthService: HealthKitServiceProtocol {

@@ -287,6 +287,7 @@ struct ManualConsoleEntrySheet: View {
                             dismiss()
                         }
                     }
+                    .disabled(saving)
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button(action: save) {
@@ -349,7 +350,7 @@ struct ManualConsoleEntrySheet: View {
 
     @ViewBuilder
     private var durationRows: some View {
-        if dynamicTypeSize.isAccessibilitySize {
+        if dynamicTypeSize >= .xxLarge {
             field("Minutes", placeholder: "0", text: $minutes, keyboard: .numberPad, focus: .minutes)
             field("Seconds", placeholder: "00", text: $seconds, keyboard: .numberPad, focus: .seconds)
         } else {

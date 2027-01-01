@@ -13,6 +13,7 @@ public actor HealthKitService: HealthKitServiceProtocol {
     private static let manualPrefix = "com.ashtonchang.RunLab.manual-workout."
     private var readAuthTask: Task<HealthAuthorizationState, Never>?
     private var writeAuthTask: Task<Void, any Error>?
+    private var inFlightManualSaves: [String: Task<UUID, any Error>] = [:]
 
     public init(healthStore: HKHealthStore = HKHealthStore()) {
         self.healthStore = healthStore
@@ -213,11 +214,28 @@ public actor HealthKitService: HealthKitServiceProtocol {
               entry.totalDistanceMeters > 0 else { throw ManualHealthWriteError.invalidWorkout }
         try await ensureManualWritePermissions()
         let syncID = Self.manualPrefix + session.id.uuidString
+        if let existing = inFlightManualSaves[syncID] {
+            return try await existing.value
+        }
+        let task = Task<UUID, any Error> {
+            defer { self.inFlightManualSaves[syncID] = nil }
+            return try await self.performManualWorkoutSave(record: record, entry: entry, isRun: session.isRun, syncID: syncID)
+        }
+        inFlightManualSaves[syncID] = task
+        return try await task.value
+    }
+
+    private func performManualWorkoutSave(
+        record: TreadmillSessionRecord,
+        entry: ManualConsoleEntry,
+        isRun: Bool,
+        syncID: String
+    ) async throws -> UUID {
         if let existingID = try await findExistingManualWorkoutID(syncID: syncID) {
             return existingID
         }
         let configuration = HKWorkoutConfiguration()
-        configuration.activityType = session.isRun ? .running : .walking
+        configuration.activityType = isRun ? .running : .walking
         configuration.locationType = entry.isOutdoor ? .outdoor : .indoor
         let builder = HKWorkoutBuilder(healthStore: healthStore, configuration: configuration, device: nil)
         let distance = HKQuantitySample(
@@ -251,16 +269,33 @@ public actor HealthKitService: HealthKitServiceProtocol {
 
     public func deleteManualWorkout(id: UUID) async throws {
         try requireManualPermissions()
-        let workouts = try await executeWorkoutSampleQuery(predicate: HKQuery.predicateForObjects(with: [id]))
+        let workouts: [HKWorkout]
+        do {
+            workouts = try await executeWorkoutSampleQuery(predicate: HKQuery.predicateForObjects(with: [id]))
+        } catch {
+            if let hkError = error as? HKError, hkError.code == .errorNoData {
+                return
+            }
+            throw error
+        }
         guard let workout = workouts.first(where: { $0.uuid == id }) else { return }
         guard Self.isRunLabExport(workout),
               let syncID = workout.metadata?[HKMetadataKeySyncIdentifier] as? String
         else { throw ManualHealthWriteError.unownedWorkout }
-        let distances = try await executeQuantitySampleQuery(
-            quantityType: HKQuantityType(.distanceWalkingRunning),
-            predicate: HKQuery.predicateForObjects(from: workout),
-            limit: HKObjectQueryNoLimit, sortDescriptors: nil
-        )
+        let distances: [HKQuantitySample]
+        do {
+            distances = try await executeQuantitySampleQuery(
+                quantityType: HKQuantityType(.distanceWalkingRunning),
+                predicate: HKQuery.predicateForObjects(from: workout),
+                limit: HKObjectQueryNoLimit, sortDescriptors: nil
+            )
+        } catch {
+            if let hkError = error as? HKError, hkError.code == .errorNoData {
+                distances = []
+            } else {
+                throw error
+            }
+        }
         let owned = distances.filter {
             $0.sourceRevision.source == HKSource.default() &&
             ($0.metadata?[HKMetadataKeySyncIdentifier] as? String) == syncID + ".distance"

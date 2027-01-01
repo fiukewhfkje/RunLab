@@ -81,12 +81,23 @@ struct TrendsAndComparisonSectionView: View {
             if hasDistance || hasClimb {
                 let climb = hasClimb && (showClimb || !hasDistance)
                 VStack(alignment: .leading, spacing: RunLabSpacing.md) {
-                    HStack(alignment: .center, spacing: RunLabSpacing.sm) {
-                        Text(climb ? "Running Climb" : "Running Distance")
-                            .runLabSectionHeading()
-                        Spacer(minLength: RunLabSpacing.xs)
-                        if hasDistance && hasClimb {
-                            metricSwitchPill(showClimb: $showClimb)
+                    ViewThatFits(in: .horizontal) {
+                        HStack(alignment: .center, spacing: RunLabSpacing.sm) {
+                            Text(climb ? "Running Climb" : "Running Distance")
+                                .runLabSectionHeading()
+                                .fixedSize(horizontal: true, vertical: false)
+                            Spacer(minLength: RunLabSpacing.xs)
+                            if hasDistance && hasClimb {
+                                metricSwitchPill(showClimb: $showClimb)
+                                    .fixedSize(horizontal: true, vertical: false)
+                            }
+                        }
+                        VStack(alignment: .leading, spacing: RunLabSpacing.sm) {
+                            Text(climb ? "Running Climb" : "Running Distance")
+                                .runLabSectionHeading()
+                            if hasDistance && hasClimb {
+                                metricSwitchPill(showClimb: $showClimb)
+                            }
                         }
                     }
 
