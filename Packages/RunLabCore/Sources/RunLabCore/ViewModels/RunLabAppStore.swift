@@ -4,6 +4,10 @@ import OSLog
 
 private let syncLogger = Logger(subsystem: "com.ashtonchang.RunLab", category: "Sync")
 
+public enum ManualSaveError: Error {
+    case healthLinkNotSaved
+}
+
 public enum AppNoticeTone: String, Sendable, Equatable {
     case info
     case syncing
@@ -189,6 +193,7 @@ public final class RunLabAppStore {
         csvExporter.sweepOrphanedTemporaryExports()
         do {
             preferences = try await store.loadPreferences()
+            loadedPreferences = true
             try await reloadRealData()
             if !realSessions.isEmpty || hiddenHealthKitWorkoutCount > 0 {
                 await dismissHealthAccessHint()
@@ -242,7 +247,9 @@ public final class RunLabAppStore {
     @ObservationIgnored private var pendingHealthSync = false
     @ObservationIgnored private var pendingFullRefresh = false
     @ObservationIgnored private var restoredWorkoutIDs: Set<UUID>?
-    @ObservationIgnored private var isRestoring = false
+    public private(set) var isRestoring = false
+    public private(set) var isDeletingAll = false
+    @ObservationIgnored private var deletionWaiters: [CheckedContinuation<Void, Never>] = []
     @ObservationIgnored private var hiddenIDMutationTail: Task<Void, Never>?
 
     public func markHealthAuthorizationAlreadyRequested() {
@@ -271,6 +278,7 @@ public final class RunLabAppStore {
     }
 
     public func syncHealthKit(forceFullRefresh: Bool = false) async {
+        while isDeletingAll { await withCheckedContinuation { deletionWaiters.append($0) } }
         guard healthService.isHealthDataAvailable else {
             healthAuthState = .notAvailableOnDevice
             return
@@ -292,11 +300,11 @@ public final class RunLabAppStore {
             pendingHealthSync = false
             pendingFullRefresh = false
             let succeeded = await runHealthSync(forceFullRefresh: fullRefresh)
-            if fullRefresh && isRestoring {
-                restoredWorkoutIDs = succeeded ? Set<UUID>(reconciliationNotices.compactMap { notice in
+            if fullRefresh && isRestoring && succeeded {
+                restoredWorkoutIDs = (restoredWorkoutIDs ?? []).union(reconciliationNotices.compactMap { notice -> UUID? in
                     guard notice.kind == .workoutAdded || notice.kind == .workoutUpdated else { return nil }
                     return notice.workoutID
-                }) : nil
+                })
             }
             fullRefresh = pendingFullRefresh
         } while pendingHealthSync
@@ -313,6 +321,7 @@ public final class RunLabAppStore {
                 healthService: healthService,
                 store: store,
                 forceFullRefresh: effectiveFullRefresh,
+                persistDetectedProfile: false,
                 now: nowProvider()
             )
             step = "reload"
@@ -363,16 +372,21 @@ public final class RunLabAppStore {
         }
     }
 
+    private var loadedPreferences = false
     @ObservationIgnored private var preferenceSaveTail: Task<Bool, Never>?
 
     private func savePreferences(_ change: @escaping @MainActor (inout AppPreferences) -> Void) async -> Bool {
         let previous = preferenceSaveTail
         let task = Task { @MainActor in
             _ = await previous?.value
-            var updated = preferences
-            change(&updated)
-            guard updated != preferences else { return true }
             do {
+                if !loadedPreferences {
+                    preferences = try await store.loadPreferences()
+                    loadedPreferences = true
+                }
+                var updated = preferences
+                change(&updated)
+                guard updated != preferences else { return true }
                 try await store.savePreferences(updated)
                 preferences = updated
                 return true
@@ -408,8 +422,13 @@ public final class RunLabAppStore {
     }
 
     public func updateProfile(_ profile: UserPhysiologyProfile) async {
-        guard await savePreferences({ $0.profile = profile }) else { return }
+        _ = await editProfile { $0 = profile }
+    }
+
+    public func editProfile(_ edit: @escaping @MainActor (inout UserPhysiologyProfile) -> Void) async -> Bool {
+        guard await savePreferences({ edit(&$0.profile) }) else { return false }
         await recomputeAnalytics()
+        return true
     }
 
     public func dismissStatusNotice() {
@@ -451,6 +470,17 @@ public final class RunLabAppStore {
             if let treadmill = existing.treadmillSession, treadmill.manualEntry == nil {
                 throw LocalStoreError.writeFailed("Manual totals cannot replace recorded telemetry.")
             }
+            if let previous = existing.treadmillSession {
+                treadmillRecord.id = previous.id
+                if existing.isManualOnly {
+                    treadmillRecord.endDate = previous.endDate
+                    treadmillRecord.startDate = previous.endDate.addingTimeInterval(-clampedDuration)
+                }
+            }
+            if let watch = existing.healthKitWorkout {
+                treadmillRecord.startDate = watch.startDate
+                treadmillRecord.endDate = watch.endDate
+            }
             treadmillRecord.activity = existing.activity
             existing.treadmillSession = treadmillRecord
             existing.title = title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? existing.activityTitle : title
@@ -478,7 +508,7 @@ public final class RunLabAppStore {
             )
         }
 
-        guard pendingManualWrites.insert(updated.id).inserted else {
+        guard !isDeletingAll, pendingManualWrites.insert(updated.id).inserted else {
             throw LocalStoreError.writeFailed("This workout is still saving.")
         }
         defer { pendingManualWrites.remove(updated.id) }
@@ -493,7 +523,7 @@ public final class RunLabAppStore {
         do {
             try await store.saveSession(updated)
         } catch {
-            statusNotice = AppStatusNotice(tone: .error, message: "Apple Health saved the workout, but RunLab couldn’t save the link.", detail: "Manage the copy in Apple Health.")
+            throw ManualSaveError.healthLinkNotSaved
         }
         if let index = realSessions.firstIndex(where: { $0.id == updated.id }) {
             realSessions[index] = updated
@@ -501,11 +531,18 @@ public final class RunLabAppStore {
         return updated
     }
 
+    @ObservationIgnored private var pendingRecordings: Set<UUID> = []
+
     public func saveRecordedTreadmillSession(
         _ record: TreadmillSessionRecord,
         title: String = "Treadmill Session",
         notes: String? = nil
     ) async throws -> MatchedRunSession {
+        guard !isDeletingAll else { throw LocalStoreError.writeFailed("Workouts are being deleted.") }
+        guard pendingRecordings.insert(record.id).inserted else {
+            throw LocalStoreError.writeFailed("This workout is still saving.")
+        }
+        defer { pendingRecordings.remove(record.id) }
         if record.captureMode == .syntheticDemo && !isDemoMode {
             throw LocalStoreError.demoSessionRejected
         }
@@ -590,18 +627,21 @@ public final class RunLabAppStore {
 
     private func mergeSession(workoutSessionID: UUID, treadmillSessionID: UUID,
                               clockOffsetSeconds: TimeInterval, userConfirmed: Bool) async throws -> MatchedRunSession {
-        guard let workoutSession = session(byID: workoutSessionID),
+        let merging = Set([workoutSessionID, treadmillSessionID])
+        guard !isDeletingAll, pendingManualWrites.isDisjoint(with: merging),
+              let workoutSession = session(byID: workoutSessionID),
               workoutSession.isIndoorFootWorkout, workoutSession.treadmillSession == nil,
               let workout = workoutSession.healthKitWorkout,
               let treadmillSessionWrapper = session(byID: treadmillSessionID),
               treadmillSessionWrapper.canMatchAsTreadmill,
-              !pendingManualWrites.contains(treadmillSessionID),
               workoutSession.isDemo == treadmillSessionWrapper.isDemo,
               let treadmill = treadmillSessionWrapper.treadmillSession
         else {
             throw LocalStoreError.writeFailed("Matching sessions could not be found.")
         }
 
+        pendingManualWrites.formUnion(merging)
+        defer { pendingManualWrites.subtract(merging) }
         let now = nowProvider()
         var merged = SessionMatcher.confirmMatch(
             workout: workout,
@@ -635,6 +675,10 @@ public final class RunLabAppStore {
     public func confirmAmbiguousIndoorWorkout(sessionID: UUID, isIndoor: Bool) async throws {
         guard var existing = session(byID: sessionID), var hk = existing.healthKitWorkout else { return }
         guard hk.indoorClassification == .ambiguousNeedsReview, existing.activity.supportsTreadmill else { return }
+        guard !isDeletingAll, pendingManualWrites.insert(sessionID).inserted else {
+            throw LocalStoreError.writeFailed("This workout is still saving.")
+        }
+        defer { pendingManualWrites.remove(sessionID) }
         hk.indoorClassification = isIndoor ? .confirmedIndoor : .confirmedOutdoor
         existing.healthKitWorkout = hk
         if existing.title.contains("Needs Indoor Review") { existing.title = existing.activityTitle }
@@ -644,7 +688,7 @@ public final class RunLabAppStore {
 
     public func deleteSession(id: UUID, alsoDeleteFromHealth: Bool = false) async throws {
         let demo = isDemoMode
-        guard pendingManualWrites.insert(id).inserted else {
+        guard !isDeletingAll, pendingManualWrites.insert(id).inserted else {
             throw LocalStoreError.writeFailed("This workout is still saving.")
         }
         defer { pendingManualWrites.remove(id) }
@@ -659,15 +703,14 @@ public final class RunLabAppStore {
         if demo {
             demoSessions.removeAll { $0.id == id }
         } else {
-            if hideHealthKitWorkout,
-               let workoutID = realSessions.first(where: { $0.id == id })?.healthKitWorkout?.id {
+            let workoutID = hideHealthKitWorkout ? realSessions.first(where: { $0.id == id })?.healthKitWorkout?.id : nil
+            if let workoutID {
                 try await updateHiddenHealthKitWorkoutIDs { $0.insert(workoutID) }
             }
             do {
                 try await store.deleteSession(id: id)
             } catch {
-                if hideHealthKitWorkout,
-                   let workoutID = realSessions.first(where: { $0.id == id })?.healthKitWorkout?.id {
+                if let workoutID {
                     try await updateHiddenHealthKitWorkoutIDs { $0.remove(workoutID) }
                 }
                 throw error
@@ -679,10 +722,16 @@ public final class RunLabAppStore {
     }
 
     public func deleteAllRealSessions() async throws {
-        guard pendingManualWrites.isEmpty else {
-            throw LocalStoreError.writeFailed("Wait for the current workout to finish saving.")
+        guard !isSyncingHealth, !isDeletingAll, !isRestoring,
+              pendingManualWrites.isEmpty, pendingRecordings.isEmpty else {
+            throw LocalStoreError.writeFailed("Wait for the current workout changes to finish.")
         }
-        if isSyncingHealth { await withCheckedContinuation { syncWaiters.append($0) } }
+        isDeletingAll = true
+        defer {
+            isDeletingAll = false
+            for waiter in deletionWaiters { waiter.resume() }
+            deletionWaiters.removeAll()
+        }
         let alreadyHidden = try await store.loadHiddenHealthKitWorkoutIDs()
         let diskSessions = try await store.loadAllSessions()
         let workoutIDs = Set(
@@ -729,8 +778,8 @@ public final class RunLabAppStore {
             return
         }
 
-        guard !isRestoring else {
-            throw LocalStoreError.writeFailed("A restore is already in progress.")
+        guard !isRestoring, !isDeletingAll else {
+            throw LocalStoreError.writeFailed("Workout changes are already in progress.")
         }
         isRestoring = true
         defer {

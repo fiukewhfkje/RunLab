@@ -404,6 +404,7 @@ public enum HealthSyncCoordinator: Sendable {
         healthService: any HealthKitServiceProtocol,
         store: any SessionStoreProtocol,
         forceFullRefresh: Bool = false,
+        persistDetectedProfile: Bool = true,
         now: Date = Date()
     ) async throws -> HealthSyncExecutionSummary {
         let anchor = try await store.loadHealthKitAnchor()
@@ -500,7 +501,7 @@ public enum HealthSyncCoordinator: Sendable {
             try await store.saveOutdoorVO2Samples(merged)
         }
 
-        if delta.detectedAgeYears != nil || delta.detectedRestingHeartRateBPM != nil {
+        if persistDetectedProfile, delta.detectedAgeYears != nil || delta.detectedRestingHeartRateBPM != nil {
             var preferences = try await store.loadPreferences()
             let previous = preferences.profile
             preferences.profile.fillMissingMeasurements(age: delta.detectedAgeYears, restingHR: delta.detectedRestingHeartRateBPM)

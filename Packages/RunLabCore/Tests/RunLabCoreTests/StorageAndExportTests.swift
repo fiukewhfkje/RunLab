@@ -187,6 +187,26 @@ struct LocalSessionStoreTests {
         #expect(try await store.loadAllSessions().isEmpty)
     }
 
+    @Test func unreadableFilesStayInPlace() async throws {
+        let root = makeTempStoreDirectory()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = LocalSessionStore(rootDirectory: root)
+        for name in ["preferences.json", "outdoor_vo2.json", "hidden_healthkit_workouts.json", "sessions/unreadable.json"] {
+            let url = root.appendingPathComponent(name)
+            try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+            await #expect(throws: (any Error).self) {
+                switch name {
+                case "preferences.json": _ = try await store.loadPreferences()
+                case "outdoor_vo2.json": _ = try await store.loadOutdoorVO2Samples()
+                case "hidden_healthkit_workouts.json": _ = try await store.loadHiddenHealthKitWorkoutIDs()
+                default: _ = try await store.loadAllSessions()
+                }
+            }
+            #expect(FileManager.default.fileExists(atPath: url.path))
+        }
+        #expect(await store.storageSummary().quarantineCount == 0)
+    }
+
     @Test("Quarantines corrupted JSON and demo-flagged files without crashing")
     func corruptionAndDemoFileQuarantine() async throws {
         let root = makeTempStoreDirectory()
@@ -202,6 +222,9 @@ struct LocalSessionStoreTests {
 
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
+        var badDate = try #require(JSONSerialization.jsonObject(with: encoder.encode(valid)) as? [String: Any])
+        badDate["createdAt"] = "bad-date"
+        try JSONSerialization.data(withJSONObject: badDate).write(to: sessionsDir.appendingPathComponent("bad-date.json"))
         let rogueDemo = makeSampleRealSession(title: "Rogue Demo", isDemo: true)
         let rogueURL = sessionsDir.appendingPathComponent("\(rogueDemo.id.uuidString.lowercased()).json")
         try encoder.encode(rogueDemo).write(to: rogueURL)
@@ -211,12 +234,13 @@ struct LocalSessionStoreTests {
         #expect(loaded[0].id == valid.id)
 
         let warnings = await store.lastLoadWarnings
-        #expect(warnings.count == 2)
+        #expect(warnings.count == 3)
         #expect(!warnings.joined().contains("140"))
+        #expect(!warnings.joined().contains(rogueURL.lastPathComponent))
 
         let summary = await store.storageSummary()
         #expect(summary.sessionCount == 1)
-        #expect(summary.quarantineCount == 2)
+        #expect(summary.quarantineCount == 3)
     }
 
     @Test("Persists preferences, HealthKit anchor, and outdoor VO2 samples atomically")

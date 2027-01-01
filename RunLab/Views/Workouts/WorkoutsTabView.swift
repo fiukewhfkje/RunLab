@@ -113,7 +113,9 @@ struct WorkoutsTabView: View {
                 ManualConsoleEntrySheet(appStore: appStore, existingSessionID: nil)
             }
             .onChange(of: resetToken) { _, _ in
-                if !path.isEmpty { path = [] }
+                path = []
+                filter = .all
+                calendar = false
             }
             .onChange(of: sessions.count) { _, newCount in
                 if newCount < 2 && calendar { calendar = false }
@@ -288,12 +290,12 @@ struct WorkoutsTabView: View {
                 Text(month, format: .dateTime.month(.wide).year())
                     .font(.subheadline.weight(.semibold))
                     .fontDesign(.rounded)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Color.primary)
                 Text(summaryText)
                     .font(.caption.weight(.medium))
                     .fontDesign(.rounded)
                     .monospacedDigit()
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Color.secondary)
             }
             .textCase(nil)
         } else {
@@ -301,13 +303,13 @@ struct WorkoutsTabView: View {
                 Text(month, format: .dateTime.month(.wide).year())
                     .font(.subheadline.weight(.semibold))
                     .fontDesign(.rounded)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Color.primary)
                 Spacer(minLength: RunLabSpacing.xs)
                 Text(summaryText)
                     .font(.caption.weight(.medium))
                     .fontDesign(.rounded)
                     .monospacedDigit()
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Color.secondary)
             }
             .textCase(nil)
         }
@@ -419,7 +421,7 @@ struct WorkoutsTabView: View {
         .padding(.horizontal, RunLabSpacing.lg)
         .padding(.vertical, RunLabSpacing.md)
         .contentShape(Rectangle())
-        .opacity(isPending ? 0.6 : (isMatching ? 1.0 : 0.50))
+        .opacity(isPending ? 0.6 : 1.0)
         .disabled(isPending)
         .contextMenu {
             Button("Delete", systemImage: "trash", role: .destructive) {

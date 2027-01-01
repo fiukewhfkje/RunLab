@@ -652,7 +652,12 @@ actor MockSessionStore: SessionStoreProtocol {
         Array(sessions.values)
     }
 
+    private var rejectLinkedWrites = false
+
+    func rejectHealthLinks() { rejectLinkedWrites = true }
+
     func saveSession(_ session: MatchedRunSession) async throws {
+        if rejectLinkedWrites, session.exportedWorkoutID != nil { throw LocalStoreError.writeFailed("Link failed") }
         await beforeSave?()
         sessions[session.id] = session
     }
@@ -665,8 +670,16 @@ actor MockSessionStore: SessionStoreProtocol {
         sessions = sessions.filter { $0.value.isDemo }
     }
 
+    private var failPreferenceRead = false
+
+    func failNextPreferenceRead() { failPreferenceRead = true }
+
     func loadPreferences() async throws -> AppPreferences {
-        preferences
+        if failPreferenceRead {
+            failPreferenceRead = false
+            throw CocoaError(.fileReadNoPermission)
+        }
+        return preferences
     }
 
     func savePreferences(_ preferences: AppPreferences) async throws {

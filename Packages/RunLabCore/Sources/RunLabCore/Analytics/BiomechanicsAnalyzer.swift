@@ -8,17 +8,8 @@ public enum BiomechanicsAnalyzer: Sendable {
             guidance: "Check active duration and Watch step intervals.", methodVersion: version)
         guard let workout = session.healthKitWorkout, data.seconds > 0,
               data.seconds.isFinite else { return failure }
-        let samples = workout.stepCountSamples.filter { sample in
-            sample.source != nil && sample.value > 0 && sample.value.isFinite &&
-            data.windows.contains { $0.intersects(.init(start: sample.start, end: sample.end)) }
-        }
-        let sources = Dictionary(grouping: samples) { $0.source! }
-        func rank(_ source: SampleSourceMetadata) -> Int {
-            (source.isWatch ? 4 : 0) + (source == workout.source ? 2 : source.bundleIdentifier == workout.source.bundleIdentifier ? 1 : 0)
-        }
-        guard let best = sources.keys.map(rank).max() else { return failure }
-        let selected = sources.keys.filter { rank($0) == best }
-        guard selected.count == 1, let source = selected.first, let steps = sources[source] else { return failure }
+        let steps = singleSourceSteps(for: workout, activeWindows: data.windows, pauses: data.pauses)
+        guard let source = steps.first?.source else { return failure }
         let count = steps.reduce(0) { $0 + $1.value }
         guard count.isFinite else { return failure }
         let intervals = steps.map { TimeIntervalWindow(start: $0.start, end: $0.end) }
@@ -33,5 +24,30 @@ public enum BiomechanicsAnalyzer: Sendable {
             stepSourceName: source.sourceName), provenance: .derived,
             quality: session.isDemo ? .syntheticDemo : aligned ? .good : .partial, methodVersion: version,
             note: aligned ? nil : "Step coverage is incomplete or crosses a boundary. Cadence is approximate and step length is withheld.")
+    }
+
+    public static func singleSourceSteps(for workout: HealthKitWorkoutRecord, activeWindows: [TimeIntervalWindow],
+                                         pauses: [TimeIntervalWindow]) -> [QuantityIntervalSample] {
+        let samples = workout.stepCountSamples.filter { sample in
+            sample.source != nil && sample.value > 0 && sample.value.isFinite &&
+            activeWindows.contains { $0.intersects(.init(start: sample.start, end: sample.end)) }
+        }
+        let sources = Dictionary(grouping: samples) { $0.source! }
+        func rank(_ source: SampleSourceMetadata) -> Int {
+            (source.isWatch ? 4 : 0) + (source == workout.source ? 2 : source.bundleIdentifier == workout.source.bundleIdentifier ? 1 : 0)
+        }
+        guard let best = sources.keys.map(rank).max() else { return [] }
+        let selected = sources.keys.filter { rank($0) == best }
+        guard selected.count == 1, let source = selected.first, let steps = sources[source] else { return [] }
+        let sorted = steps.sorted { $0.start == $1.start ? $0.end < $1.end : $0.start < $1.start }
+        let unique = SourceDeduplicator.nonOverlapping(sorted, cumulative: true)
+        guard !pauses.isEmpty else { return unique }
+        return unique.flatMap { sample -> [QuantityIntervalSample] in
+            guard sample.duration > 0 else { return [sample] }
+            let window = TimeIntervalWindow(start: sample.start, end: sample.end)
+            return SourceDeduplicator.subtractWindows(from: [window], removing: pauses).map {
+                QuantityIntervalSample(start: $0.start, end: $0.end, value: sample.value * ($0.duration / sample.duration), source: source)
+            }
+        }
     }
 }

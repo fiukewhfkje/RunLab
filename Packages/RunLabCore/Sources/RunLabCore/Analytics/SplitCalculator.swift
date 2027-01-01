@@ -422,6 +422,31 @@ public enum SplitCalculator: Sendable {
         return nil
     }
 
+    public static func watchDistanceIntervals(_ watch: HealthKitWorkoutRecord, pauses: [TimeIntervalWindow]) -> [QuantityIntervalSample] {
+        let active = SourceDeduplicator.subtractWindows(from: [watch.window], removing: pauses)
+        return extractWatchDistanceSpans(samples: watch.watchDistanceSamples, preferredSource: watch.source,
+                                         workoutWindow: watch.window, activeWindows: active).map {
+            QuantityIntervalSample(start: $0.start, end: $0.end, value: $0.meters)
+        }
+    }
+
+    public static func watchSegmentMetrics(_ watch: HealthKitWorkoutRecord, activeWindows: [TimeIntervalWindow]) -> (meters: Double?, speed: Double?) {
+        let duration = activeWindows.reduce(0.0) { $0 + $1.duration }
+        guard duration > 0 else { return (nil, nil) }
+        func coveredMeters(_ spans: [DistanceSpan]) -> Double? {
+            guard spans.reduce(0.0, { $0 + $1.duration }) >= duration - 0.000001 else { return nil }
+            let meters = spans.reduce(0.0) { $0 + $1.meters }
+            return meters.isFinite && meters > 0 ? meters : nil
+        }
+        let distances = extractWatchDistanceSpans(samples: watch.watchDistanceSamples, preferredSource: watch.source,
+                                                   workoutWindow: watch.window, activeWindows: activeWindows)
+        if let meters = coveredMeters(distances) { return (meters, meters / duration) }
+        guard (watch.activity ?? .running) == .running else { return (nil, nil) }
+        let speeds = extractWatchSpeedSpans(samples: watch.watchRunningSpeedSamples, preferredSource: watch.source,
+                                            workoutWindow: watch.window, activeWindows: activeWindows)
+        return (nil, coveredMeters(speeds).map { $0 / duration })
+    }
+
     private static func extractWatchDistanceSpans(
         samples: [QuantityIntervalSample],
         preferredSource: SampleSourceMetadata,

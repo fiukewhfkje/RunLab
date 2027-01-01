@@ -35,6 +35,7 @@ struct ManualConsoleEntrySheet: View {
     @State private var saving = false
     @State private var failure: String?
     @State private var healthFailure: String?
+    @State private var linkFailed = false
     @State private var loaded = false
     @State private var initialSnapshot: Snapshot?
     @State private var prefilledDistanceMeters: Double?
@@ -69,12 +70,10 @@ struct ManualConsoleEntrySheet: View {
     }
 
     private var fieldOrder: [Field] {
-        if !showsInclineField {
-            return [.distance, .minutes, .seconds, .notes]
-        }
-        return focusIncline
-            ? [.grade, .distance, .minutes, .seconds, .notes]
-            : [.distance, .minutes, .seconds, .grade, .notes]
+        var fields: [Field] = [.distance]
+        if isStandaloneManual { fields += [.minutes, .seconds] }
+        if showsInclineField { fields.insert(.grade, at: focusIncline ? 0 : fields.count) }
+        return fields + [.notes]
     }
 
     private func moveFocus(by delta: Int) {
@@ -160,7 +159,8 @@ struct ManualConsoleEntrySheet: View {
         let trimmedMinutes = minutes.trimmingCharacters(in: .whitespaces)
         let trimmedSeconds = seconds.trimmingCharacters(in: .whitespaces)
         let trimmedDistance = distance.trimmingCharacters(in: .whitespaces)
-        if !trimmedMinutes.isEmpty || !trimmedSeconds.isEmpty {
+        if !isStandaloneManual, duration == nil { return "Moving time is unavailable." }
+        if isStandaloneManual, !trimmedMinutes.isEmpty || !trimmedSeconds.isEmpty {
             guard let m = parsedMinutes else { return "Invalid minutes" }
             guard let s = parsedSeconds else { return "Enter 0–59 seconds." }
             let total = Double(m) * 60 + Double(s)
@@ -179,16 +179,22 @@ struct ManualConsoleEntrySheet: View {
     private var entry: ManualConsoleEntry? {
         guard duration != nil, let meters = distanceMeters, parsedIncline.valid else { return nil }
         let outdoor = isStandaloneManual && isOutdoor
+        if !outdoor, var previous = existing?.treadmillSession?.manualEntry, !previous.isOutdoor {
+            if previous.totalDistanceMeters != meters || previous.averageInclinePercent != parsedIncline.value ||
+                duration != prefilledDurationSeconds {
+                previous.isConfirmedConstantWorkload = false
+                previous.constantSpeedMetersPerSecond = nil
+                previous.enteredAt = Date()
+            }
+            previous.totalDistanceMeters = meters
+            previous.averageInclinePercent = parsedIncline.value
+            return previous
+        }
         let label = appStore.activeProfile.preferredTreadmillLabel
         return ManualConsoleEntry(
             totalDistanceMeters: meters,
-            averageInclinePercent: outdoor ? nil : parsedIncline.value,
-            constantSpeedMetersPerSecond: nil,
-            isConfirmedConstantWorkload: false,
-            machineLabel: outdoor ? nil : (label?.isEmpty == false ? label : nil),
-            calibrationNotes: nil,
-            fanOn: nil,
-            railUseNoted: nil,
+            averageInclinePercent: parsedIncline.value,
+            machineLabel: outdoor || label?.isEmpty != false ? nil : label,
             outdoor: outdoor ? true : nil
         )
     }
@@ -226,7 +232,11 @@ struct ManualConsoleEntrySheet: View {
 
                 Section {
                     field("Distance (\(units.distanceUnitShort))", placeholder: "0.00", text: $distance, keyboard: .decimalPad, focus: .distance)
-                    durationRows
+                    if isStandaloneManual {
+                        durationRows
+                    } else if let duration {
+                        LabeledContent("Moving Time", value: RunLabFormatting.formatDuration(seconds: duration))
+                    }
                     if showsInclineField && !focusIncline {
                         field("Incline (%)", placeholder: "0.0", text: $grade, keyboard: .numbersAndPunctuation, focus: .grade)
                     }
@@ -285,17 +295,13 @@ struct ManualConsoleEntrySheet: View {
             .interactiveDismissDisabled(saving || hasUnsavedChanges)
             .onAppear(perform: load)
             .onChange(of: isOutdoor) { _, outdoor in
-                if outdoor {
-                    if focusedField == .grade { focusedField = nil }
-                    grade = ""
-                    prefilledInclinePercent = nil
-                }
+                if outdoor && focusedField == .grade { focusedField = nil }
             }
             .confirmationDialog("Discard Changes?", isPresented: $confirmDiscard, titleVisibility: .visible) {
                 Button("Discard Changes", role: .destructive) { dismiss() }
                 Button("Keep Editing", role: .cancel) {}
             }
-            .alert("Saved in RunLab Only", isPresented: .init(
+            .alert(linkFailed ? "Workout Saved" : "Saved in RunLab Only", isPresented: .init(
                 get: { healthFailure != nil }, set: { if !$0 { healthFailure = nil } }
             )) {
                 Button("Done") { dismiss() }
@@ -372,11 +378,12 @@ struct ManualConsoleEntrySheet: View {
             activity = run.activity
             isOutdoor = run.isManualOnly && treadmill?.manualEntry?.isOutdoor == true
             start = min(Date(), treadmill?.startDate ?? run.startDate)
-            let exactDuration = treadmill?.window.duration ?? run.activeDurationSeconds
-            if exactDuration.isFinite, (60...604800).contains(exactDuration) {
+            let exactDuration = run.activeDurationSeconds
+            if exactDuration.isFinite, exactDuration > 0, exactDuration <= 604800,
+               !run.isManualOnly || exactDuration >= 60 {
                 prefilledDurationSeconds = exactDuration
             }
-            let total = Int(exactDuration.rounded())
+            let total = Int((prefilledDurationSeconds ?? 0).rounded())
             minutes = String(total / 60)
             let remainder = total % 60
             seconds = remainder == 0 ? "" : String(format: "%02d", remainder)
@@ -409,7 +416,7 @@ struct ManualConsoleEntrySheet: View {
     }
 
     private func save() {
-        guard !saving, let entry, let duration else { return }
+        guard !saving, healthFailure == nil, !linkFailed, let entry, let duration else { return }
         if existingSessionID != nil && existing == nil {
             failure = "This workout is no longer available."
             return
@@ -439,6 +446,9 @@ struct ManualConsoleEntrySheet: View {
                     return
                 }
                 dismiss()
+            } catch ManualSaveError.healthLinkNotSaved {
+                linkFailed = true
+                healthFailure = "Both apps saved the workout, but RunLab couldn’t link them. Delete the Health copy separately if needed."
             } catch {
                 failure = error.localizedDescription
             }

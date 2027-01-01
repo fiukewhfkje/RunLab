@@ -141,7 +141,6 @@ struct RootTabView: View {
         .sheet(isPresented: $showingSettings) {
             SettingsSheetView(
                 appStore: appStore,
-                localStore: localStore,
                 healthService: healthService,
                 onOpenHealth: openHealth
             )

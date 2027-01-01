@@ -11,7 +11,7 @@ struct OnboardingSheetView: View {
     @State private var requestFailed = false
 
     private var buttonTitle: String {
-        if !healthService.isHealthDataAvailable || requestFailed { return "Try Again" }
+        if requestFailed { return "Try Again" }
         return needsWrites ? "Open Health" : "Connect Apple Health"
     }
 
@@ -55,33 +55,35 @@ struct OnboardingSheetView: View {
             .scrollBounceBehavior(.basedOnSize)
         }
         .safeAreaInset(edge: .bottom) {
-            Button {
-                if needsWrites && healthService.isHealthDataAvailable {
-                    RunLabTheme.openAppleHealth()
-                    return
-                }
-                isRequesting = true
-                Task {
-                    defer { isRequesting = false }
-                    switch try? await healthService.requestReadAuthorization() {
-                    case .requested, .notAvailableOnDevice:
-                        requestFailed = false
-                        await onRequestFinished()
-                    default:
-                        requestFailed = true
+            if healthService.isHealthDataAvailable {
+                Button {
+                    if needsWrites {
+                        RunLabTheme.openAppleHealth()
+                        return
                     }
+                    isRequesting = true
+                    Task {
+                        defer { isRequesting = false }
+                        switch try? await healthService.requestReadAuthorization() {
+                        case .requested, .notAvailableOnDevice:
+                            requestFailed = false
+                            await onRequestFinished()
+                        default:
+                            requestFailed = true
+                        }
+                    }
+                } label: {
+                    HStack(spacing: RunLabSpacing.sm) {
+                        if isRequesting { ProgressView().tint(RunLabTheme.onTint) }
+                        Text(buttonTitle)
+                    }
+                    .frame(maxWidth: .infinity)
                 }
-            } label: {
-                HStack(spacing: RunLabSpacing.sm) {
-                    if isRequesting { ProgressView().tint(RunLabTheme.onTint) }
-                    Text(buttonTitle)
-                }
-                .frame(maxWidth: .infinity)
+                .buttonStyle(RunLabPrimaryButtonStyle())
+                .disabled(isRequesting)
+                .padding(RunLabSpacing.xl)
+                .background(RunLabTheme.canvasBackground)
             }
-            .buttonStyle(RunLabPrimaryButtonStyle())
-            .disabled(isRequesting)
-            .padding(RunLabSpacing.xl)
-            .background(RunLabTheme.canvasBackground)
         }
         .background(RunLabTheme.canvasBackground.ignoresSafeArea())
     }

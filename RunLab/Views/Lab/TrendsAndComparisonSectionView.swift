@@ -105,7 +105,7 @@ struct TrendsAndComparisonSectionView: View {
                     RecoveryHistory(points: recovery)
                 }
             }
-            if recovery.count < 2 && !hasDistance && !hasClimb && (!appStore.runningSessions.isEmpty || (indoor.isEmpty && outdoor.isEmpty)) {
+            if recovery.count < 2 && !hasDistance && !hasClimb && indoor.isEmpty && outdoor.isEmpty {
                 ContentUnavailableView(
                     "No Trends Yet",
                     systemImage: "chart.xyaxis.line",
@@ -806,14 +806,14 @@ private struct VO2TrendCardContent: View {
         ZStack(alignment: .topLeading) {
             if activePoint == nil, let latest = points.last {
                 let date = latest.date.formatted(.dateTime.month(.abbreviated).day().year())
-                LabReadout("Latest · \(date)", value: String(format: "%.1f", latest.value))
+                LabReadout("\(latest.source) · \(date)", value: String(format: "%.1f mL/kg/min", latest.value))
                     .foregroundStyle(latest.color)
             }
 
             if let point = activePoint {
                 HStack(alignment: .center, spacing: RunLabSpacing.sm) {
                     let dateText = point.date.formatted(.dateTime.month(.abbreviated).day().year())
-                    LabReadout("\(point.source) · \(dateText)", value: String(format: "%.1f", point.value))
+                    LabReadout("\(point.source) · \(dateText)", value: String(format: "%.1f mL/kg/min", point.value))
                         .foregroundStyle(point.color)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .contentShape(Rectangle())
@@ -997,10 +997,11 @@ private struct VO2HistoryChart: View {
             ForEach(points) { point in
                 LineMark(
                     x: .value("Date", point.date),
-                    y: .value("VO2", point.value)
+                    y: .value("VO2", point.value),
+                    series: .value("Source", point.source)
                 )
                 .interpolationMethod(.linear)
-                .foregroundStyle(Color.primary.opacity(0.28))
+                .foregroundStyle(point.color.opacity(0.5))
                 .lineStyle(StrokeStyle(lineWidth: 1.5, lineCap: .round, lineJoin: .round))
             }
 
@@ -1224,6 +1225,15 @@ private struct RecoveryHistory: View {
                 }
             }
             .frame(height: 150)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("One-minute heart rate recovery")
+            .accessibilityValue("\(point.date.formatted(date: .abbreviated, time: .omitted)), \(Int(point.value.rounded())) bpm")
+            .accessibilityAdjustableAction { direction in
+                guard let index = points.firstIndex(where: { $0.id == point.id }) else { return }
+                let next = index + (direction == .increment ? 1 : -1)
+                if points.indices.contains(next) { selection = points[next].date }
+            }
+            .accessibilityAction(named: "Show latest") { selection = nil }
             Text("Apple Health’s estimate of how far your heart rate dropped in one minute. Compare runs with similar cooldowns.")
                 .font(.footnote)
                 .foregroundStyle(.secondary)

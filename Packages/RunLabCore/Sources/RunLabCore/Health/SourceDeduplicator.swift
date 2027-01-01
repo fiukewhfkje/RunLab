@@ -49,6 +49,43 @@ public enum SourceDeduplicator: Sendable {
     /// 1. Exact Watch source matching `preferredSource.bundleIdentifier` with `isWatch == true`.
     /// 2. Single Watch source (`isWatch == true`) with the highest merged coverage inside `workoutWindow`.
     /// 3. Single non-Watch source with the highest merged coverage inside `workoutWindow`.
+    static func nonOverlapping(_ sorted: [QuantityIntervalSample], cumulative: Bool) -> [QuantityIntervalSample] {
+        var through = Date.distantPast
+        var lastInstant: Date?
+        return sorted.compactMap { sample in
+            if sample.duration == 0 {
+                guard sample.start >= through, sample.start != lastInstant else { return nil }
+                lastInstant = sample.start
+                return sample
+            }
+            guard sample.end > through else { return nil }
+            var clipped = sample
+            clipped.start = max(through, sample.start)
+            if cumulative { clipped.value *= clipped.duration / sample.duration }
+            through = sample.end
+            return clipped
+        }
+    }
+
+    public static func runningSpeedIntervals(_ watch: HealthKitWorkoutRecord, pauses: [TimeIntervalWindow]) -> [QuantityIntervalSample] {
+        let valid = watch.watchRunningSpeedSamples.filter {
+            $0.value.isFinite && $0.value > 0.1 && $0.value <= 12 && $0.end >= watch.startDate && $0.start <= watch.endDate
+        }
+        let selected = selectSingleSourceSamples(valid, preferredSource: watch.source, workoutWindow: watch.window)
+        let active = subtractWindows(from: [watch.window], removing: pauses)
+        return nonOverlapping(selected.selectedSamples, cumulative: false).flatMap { sample -> [QuantityIntervalSample] in
+            if sample.duration == 0 {
+                return active.contains { $0.start <= sample.start && sample.start < $0.end } ? [sample] : []
+            }
+            return active.compactMap { window in
+                let start = max(sample.start, window.start)
+                let end = min(sample.end, window.end)
+                guard end > start else { return nil }
+                return QuantityIntervalSample(start: start, end: end, value: sample.value, source: sample.source)
+            }
+        }
+    }
+
     public static func selectSingleSourceSamples(
         _ samples: [QuantityIntervalSample],
         preferredSource: SampleSourceMetadata,

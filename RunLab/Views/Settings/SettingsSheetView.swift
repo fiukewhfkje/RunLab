@@ -4,7 +4,6 @@ import SwiftUI
 struct SettingsSheetView: View {
     @Bindable var appStore: RunLabAppStore
 
-    let localStore: LocalSessionStore
     let healthService: HealthKitService
     let onOpenHealth: () -> Void
     private var healthAvailable: Bool { healthService.isHealthDataAvailable }
@@ -118,34 +117,38 @@ struct SettingsSheetView: View {
         }
         guard profile != appStore.preferences.profile || saveError != nil else {
             edits.removeAll()
-            if closeAfterSave { dismiss() }
+            if closeAfterSave {
+                closeAfterSave = false
+                if !appStore.isDeletingAll { dismiss() }
+            }
             return
         }
 
         let submitted = edits
         isSaving = true
         Task {
-            await appStore.updateProfile(profile)
-            do {
-                let saved = try await localStore.loadPreferences()
-                guard saved.profile == profile else {
-                    throw LocalStoreError.writeFailed("Profile changes weren’t saved.")
-                }
+            let saved = await appStore.editProfile { current in
+                if submitted[.age] != nil { current.ageYears = profile.ageYears }
+                if submitted[.maximum] != nil { current.customMaxHeartRateBPM = profile.customMaxHeartRateBPM }
+            }
+            if saved {
                 saveError = nil
                 for (field, text) in submitted where edits[field] == text {
                     edits[field] = nil
                 }
                 isSaving = false
                 if closeAfterSave || savePending { saveProfile() }
-            } catch {
+            } else {
                 isSaving = false
                 closeAfterSave = false
-                saveError = error.localizedDescription
+                saveError = "Profile changes weren’t saved."
             }
         }
     }
 
     private func discardAndClose() {
+        guard !appStore.isDeletingAll else { return }
+        closeAfterSave = false
         stepperSaveTask?.cancel()
         stepperSaveTask = nil
         edits.removeAll()
@@ -162,6 +165,7 @@ struct SettingsSheetView: View {
                 appleHealthSection
                 storageSection
             }
+            .disabled(appStore.isDeletingAll)
             .scrollDismissesKeyboard(.interactively)
             .navigationTitle("Settings")
             #if os(iOS)
@@ -179,6 +183,7 @@ struct SettingsSheetView: View {
                         Button("Cancel") {
                             discardAndClose()
                         }
+                        .disabled(isSaving || appStore.isDeletingAll)
                     }
                 }
                 ToolbarItem(placement: .confirmationAction) {
@@ -191,13 +196,14 @@ struct SettingsSheetView: View {
                         }
                     }
                     .fontWeight(.semibold)
+                    .disabled(appStore.isDeletingAll)
                 }
             }
             .onChange(of: focusedField) { previous, _ in
                 if previous != nil { saveProfile() }
             }
             .onSubmit { focusedField = nil }
-            .interactiveDismissDisabled(isSaving || !edits.isEmpty || saveError != nil)
+            .interactiveDismissDisabled(appStore.isDeletingAll || isSaving || !edits.isEmpty || saveError != nil)
             .onDisappear {
                 stepperSaveTask?.cancel()
                 stepperSaveTask = nil
@@ -209,6 +215,7 @@ struct SettingsSheetView: View {
                 titleVisibility: .visible
             ) {
                 Button("Delete All Saved Workouts", role: .destructive) {
+                    guard !isSaving, !closeAfterSave else { return }
                     Task {
                         do {
                             try await appStore.deleteAllRealSessions()
@@ -431,13 +438,13 @@ struct SettingsSheetView: View {
                                     .foregroundStyle(.secondary)
                             }
                             Spacer()
-                            if appStore.isSyncingHealth {
+                            if appStore.isRestoring {
                                 ProgressView().controlSize(.small)
                             }
                         }
                     }
-                    .disabled(appStore.isSyncingHealth)
-                    .accessibilityValue(appStore.isSyncingHealth ? "Restoring" : "")
+                    .disabled(appStore.isSyncingHealth || appStore.isRestoring)
+                    .accessibilityValue(appStore.isRestoring ? "Restoring" : "")
                 }
             }
 
@@ -446,7 +453,7 @@ struct SettingsSheetView: View {
             } label: {
                 Label("Delete All Saved Workouts", systemImage: "trash")
             }
-            .disabled(appStore.realSessions.isEmpty)
+            .disabled(isSaving || closeAfterSave || appStore.realSessions.isEmpty || appStore.isDeletingAll || appStore.isRestoring || appStore.isSyncingHealth)
         }
     }
 }

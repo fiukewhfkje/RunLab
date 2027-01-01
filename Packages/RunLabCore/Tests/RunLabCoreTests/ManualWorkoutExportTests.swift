@@ -92,6 +92,23 @@ struct ManualWorkoutExportTests {
     }
 
     @MainActor
+    @Test func linkFailureReportsBothSavesWithoutRetryingExport() async throws {
+        let store = MockSessionStore()
+        await store.rejectHealthLinks()
+        let health = ManualExportHealthService(exportedWorkoutIDs: [UUID()])
+        let app = RunLabAppStore(store: store, healthService: health)
+        await app.bootstrap()
+        do {
+            _ = try await app.saveManualConsoleEntry(title: "Run", startDate: fixedNow, durationSeconds: 1800, entry: makeEntry())
+            Issue.record("Expected a link error")
+        } catch ManualSaveError.healthLinkNotSaved {}
+        #expect(await health.savedWorkouts.count == 1)
+        let sessions = try await store.loadAllSessions()
+        #expect(sessions.count == 1)
+        #expect(sessions.first?.exportedWorkoutID == nil)
+    }
+
+    @MainActor
     @Test func failedExportKeepsLocalSessionWithNilExportedID() async throws {
         let store = MockSessionStore()
         let health = ManualExportHealthService(saveError: LocalStoreError.writeFailed("Health write denied"))
@@ -131,9 +148,11 @@ struct ManualWorkoutExportTests {
         var entry = makeEntry(distanceMeters: 4550, inclinePercent: nil)
         entry.isOutdoor = true
         let edit = try await app.saveManualConsoleEntry(
-            forSessionID: saved.id, title: "", startDate: fixedNow, durationSeconds: 1800,
+            forSessionID: saved.id, title: "", startDate: fixedNow, durationSeconds: 2400,
             entry: entry
         )
+        #expect(edit.endDate == saved.endDate)
+        #expect(edit.startDate == saved.endDate.addingTimeInterval(-2400))
         #expect(edit.exportedWorkoutID == link)
         #expect(edit.displayTitle == "Outdoor Run")
         #expect(await health.savedWorkouts.count == 1)

@@ -65,29 +65,6 @@ enum WorkoutTelemetryFormatting {
         return mode == .speed ? "\(parts.number) \(parts.unit)" : "\(parts.number)\(parts.unit)"
     }
 
-    static func singleSourceSteps(
-        for workout: HealthKitWorkoutRecord,
-        activeWindows: [TimeIntervalWindow]? = nil
-    ) -> [QuantityIntervalSample] {
-        let valid = workout.stepCountSamples.filter { sample in
-            guard sample.source != nil, sample.value.isFinite, sample.value > 0, sample.duration > 0 else {
-                return false
-            }
-            if let activeWindows {
-                let win = TimeIntervalWindow(start: sample.start, end: sample.end)
-                return activeWindows.contains { $0.intersects(win) }
-            }
-            return true
-        }
-        let sources = Dictionary(grouping: valid) { $0.source! }
-        func rank(_ source: SampleSourceMetadata) -> Int {
-            (source.isWatch ? 4 : 0) + (source == workout.source ? 2 : source.bundleIdentifier == workout.source.bundleIdentifier ? 1 : 0)
-        }
-        guard let best = sources.keys.map(rank).max() else { return [] }
-        let selected = sources.keys.filter { rank($0) == best }
-        guard selected.count == 1, let source = selected.first else { return [] }
-        return (sources[source] ?? []).sorted { $0.start < $1.start }
-    }
 
     static func mergedWindows(_ windows: [TimeIntervalWindow]) -> [TimeIntervalWindow] {
         let sorted = windows.filter { $0.duration > 0 }.sorted { $0.start < $1.start }
@@ -131,7 +108,7 @@ enum WorkoutTelemetryFormatting {
         var raw = session.healthKitWorkout?.pauseIntervals ?? []
         if let tm = session.treadmillSession {
             let shift = session.matchMetadata?.clockOffsetSeconds ?? 0
-            raw.append(contentsOf: tm.interruptionIntervals.map {
+            raw.append(contentsOf: (tm.manualPauseIntervals ?? []).map {
                 TimeIntervalWindow(start: $0.start.addingTimeInterval(shift), end: $0.end.addingTimeInterval(shift))
             })
         }
@@ -150,22 +127,9 @@ enum WorkoutTelemetryFormatting {
         analysis: WorkoutAnalysisSnapshot?
     ) -> (totalSteps: Double, cadenceSPM: Double?)? {
         guard session.activity.isFootActivity else { return nil }
-        if let bio = analysis?.biomechanics.value {
-            let cadence = (bio.cadenceStepsPerMinute.isFinite && bio.cadenceStepsPerMinute >= 20 && bio.cadenceStepsPerMinute <= 260)
-                ? bio.cadenceStepsPerMinute
-                : nil
-            return (bio.totalSteps, cadence)
-        }
-        guard let watch = session.healthKitWorkout else { return nil }
-        let steps = singleSourceSteps(for: watch)
-        guard !steps.isEmpty else { return nil }
-        let total = steps.reduce(0) { $0 + $1.value }
-        guard total.isFinite, total > 0 else { return nil }
-        let duration = session.activeDurationSeconds
-        guard duration > 0 else { return (total, nil) }
-        let rawCadence = total / duration * 60.0
-        let cadence = (rawCadence.isFinite && rawCadence >= 20 && rawCadence <= 260) ? rawCadence : nil
-        return (total, cadence)
+        guard let bio = (analysis?.biomechanics ?? BiomechanicsAnalyzer.analyze(session: session)).value else { return nil }
+        let cadence = (20...260).contains(bio.cadenceStepsPerMinute) ? bio.cadenceStepsPerMinute : nil
+        return (bio.totalSteps, cadence)
     }
 
     static func watchSpeedSamples(
@@ -220,22 +184,16 @@ enum WorkoutTelemetryFormatting {
             guard !watch.watchDistanceSamples.isEmpty else { return ([], 30) }
             var rawValid: [(start: Double, end: Double, meters: Double, activeDuration: Double)] = []
             var durations: [Double] = []
-            for sample in watch.watchDistanceSamples {
+            for sample in SplitCalculator.watchDistanceIntervals(watch, pauses: pauses) {
                 let dt = sample.duration
                 guard dt > 0, sample.value.isFinite, sample.value >= 0 else { continue }
-                let win = TimeIntervalWindow(start: sample.start, end: sample.end)
-                let activeSlices = subtractWindows(from: [win], removing: pauses)
-                let activeDt = activeSlices.reduce(0.0) { $0 + $1.duration }
-                let pausedFraction = 1.0 - (activeDt / dt)
-                guard pausedFraction < 0.8, activeDt > 0 else { continue }
-                let mps = min(maxPlausibleSpeed, sample.value / activeDt)
+                let mps = min(maxPlausibleSpeed, sample.value / dt)
                 guard mps.isFinite, mps > 0.1 else { continue }
-                guard let largestSlice = activeSlices.max(by: { $0.duration < $1.duration }) else { continue }
-                let s = max(0, largestSlice.start.timeIntervalSince(origin))
-                let e = min(end, largestSlice.end.timeIntervalSince(origin))
+                let s = max(0, sample.start.timeIntervalSince(origin))
+                let e = min(end, sample.end.timeIntervalSince(origin))
                 guard e > s else { continue }
-                rawValid.append((s, e, sample.value, activeDt))
-                durations.append(activeDt)
+                rawValid.append((s, e, sample.value, dt))
+                durations.append(dt)
             }
             guard !rawValid.isEmpty else { return ([], 30) }
             let sortedDurations = durations.sorted()
@@ -305,23 +263,10 @@ enum WorkoutTelemetryFormatting {
 
         if session.isRun && !watch.watchRunningSpeedSamples.isEmpty {
             var rawDurations: [Double] = []
-            let raw = watch.watchRunningSpeedSamples.compactMap { sample -> (second: Double, speedMPS: Double)? in
-                guard sample.value.isFinite, sample.value > 0.1, sample.value <= maxPlausibleSpeed else { return nil }
-                let dt = sample.duration
-                let sec: Double
-                if dt > 0 {
-                    let win = TimeIntervalWindow(start: sample.start, end: sample.end)
-                    let activeSlices = subtractWindows(from: [win], removing: pauses)
-                    let activeDt = activeSlices.reduce(0.0) { $0 + $1.duration }
-                    guard (1.0 - activeDt / dt) < 0.8,
-                          let largestSlice = activeSlices.max(by: { $0.duration < $1.duration }) else { return nil }
-                    sec = largestSlice.start.addingTimeInterval(largestSlice.duration / 2).timeIntervalSince(origin)
-                    rawDurations.append(activeDt)
-                } else {
-                    let insidePause = pauses.contains { $0.start <= sample.start && sample.start < $0.end }
-                    guard !insidePause else { return nil }
-                    sec = sample.start.timeIntervalSince(origin)
-                }
+            let speedIntervals = SourceDeduplicator.runningSpeedIntervals(watch, pauses: pauses)
+            let raw = speedIntervals.compactMap { sample -> (second: Double, speedMPS: Double)? in
+                let sec = sample.start.addingTimeInterval(sample.duration / 2).timeIntervalSince(origin)
+                if sample.duration > 0 { rawDurations.append(sample.duration) }
                 guard sec >= 0, sec <= end else { return nil }
                 return (sec, sample.value)
             }.sorted { $0.second < $1.second }
@@ -391,22 +336,18 @@ enum WorkoutTelemetryFormatting {
         guard session.activity.isFootActivity, let watch = session.healthKitWorkout else { return ([], 30) }
         let pauses = mergedPauseIntervals(for: session)
         let pauseRanges = pauses.map { $0.start.timeIntervalSince(origin)...$0.end.timeIntervalSince(origin) }
-        let steps = singleSourceSteps(for: watch)
+        let active = subtractWindows(from: [watch.window], removing: pauses)
+        let steps = BiomechanicsAnalyzer.singleSourceSteps(for: watch, activeWindows: active, pauses: pauses)
         var rawValid: [(start: Double, end: Double, steps: Double, activeDuration: Double)] = []
         var durations: [Double] = []
         for sample in steps {
             let dt = sample.duration
             guard dt > 0, sample.value.isFinite, sample.value > 0 else { continue }
-            let win = TimeIntervalWindow(start: sample.start, end: sample.end)
-            let activeSlices = subtractWindows(from: [win], removing: pauses)
-            let activeDt = activeSlices.reduce(0.0) { $0 + $1.duration }
-            guard (1.0 - activeDt / dt) < 0.8, activeDt > 0,
-                  let largestSlice = activeSlices.max(by: { $0.duration < $1.duration }) else { continue }
-            let s = max(0, largestSlice.start.timeIntervalSince(origin))
-            let e = min(end, largestSlice.end.timeIntervalSince(origin))
+            let s = max(0, sample.start.timeIntervalSince(origin))
+            let e = min(end, sample.end.timeIntervalSince(origin))
             guard e > s else { continue }
-            rawValid.append((s, e, sample.value, activeDt))
-            durations.append(activeDt)
+            rawValid.append((s, e, sample.value * ((e - s) / dt), e - s))
+            durations.append(e - s)
         }
         guard !rawValid.isEmpty else { return ([], 30) }
 
@@ -513,9 +454,7 @@ enum WorkoutTelemetryFormatting {
             if points.count >= 2 { return points }
         }
         if let watch = session.healthKitWorkout, !watch.watchDistanceSamples.isEmpty {
-            let sorted = watch.watchDistanceSamples
-                .filter { $0.value.isFinite && $0.value > 0 && $0.duration > 0 }
-                .sorted { $0.end < $1.end }
+            let sorted = SplitCalculator.watchDistanceIntervals(watch, pauses: mergedPauseIntervals(for: session))
             var total = 0.0
             var points: [(second: Double, meters: Double)] = [(0, 0)]
             for sample in sorted {
@@ -1107,10 +1046,11 @@ struct SynchronizedChartsView: View {
             return bpm
         }()
         let rawSampleMeanHR: Double? = {
-            guard let samples = session?.healthKitWorkout?.heartRateSamples, !samples.isEmpty else { return nil }
+            guard let watch = session?.healthKitWorkout else { return nil }
+            let samples = watch.heartRateSamples
             var sum = 0.0
             var count = 0
-            for sample in samples where sample.bpm.isFinite && sample.bpm > 0 {
+            for sample in samples where sample.timestamp >= watch.startDate && sample.timestamp < watch.endDate && sample.bpm.isFinite && sample.bpm > 0 {
                 let insidePause = resolvedPauseWindows.contains { $0.start <= sample.timestamp && sample.timestamp < $0.end }
                 guard !insidePause else { continue }
                 sum += sample.bpm
@@ -1138,8 +1078,9 @@ struct SynchronizedChartsView: View {
             averageSpeedMPS = dist / session.activeDurationSeconds
         } else if spdCount > 0 {
             averageSpeedMPS = spdSum / Double(spdCount)
-        } else if speedFromWatchFallback && !speedMPSFallback.samples.isEmpty {
-            averageSpeedMPS = speedMPSFallback.samples.reduce(0) { $0 + $1.value } / Double(speedMPSFallback.samples.count)
+        } else if speedFromWatchFallback, let watch = session?.healthKitWorkout {
+            let active = WorkoutTelemetryFormatting.subtractWindows(from: [watch.window], removing: resolvedPauseWindows)
+            averageSpeedMPS = SplitCalculator.watchSegmentMetrics(watch, activeWindows: active).speed
         } else {
             averageSpeedMPS = nil
         }
@@ -1715,6 +1656,8 @@ struct SynchronizedChartsView: View {
         let activeSecond = scrubbedSecond ?? selected?.elapsedSeconds ?? 0
         let scrubPoint = isScrubbing ? selected : nil
         let scrubY = isScrubbing ? selectedValue(activeSecond, scrubPoint) : nil
+        let spokenValue = scrubY.map { $0.formatted(.number.precision(.fractionLength(rangeFractionDigits))) + unitSuffix } ?? "No data"
+        let spokenReading = isPaused(at: activeSecond, point: scrubPoint) ? "Paused" : spokenValue
         let capsuleWidth: CGFloat = {
             if data.samples.count <= 20 || data.effectiveBins < 45 { return 3.2 }
             if data.effectiveBins < 68 { return 2.7 }
@@ -1912,6 +1855,7 @@ struct SynchronizedChartsView: View {
         .frame(height: height)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(summaryLabel)
+        .accessibilityValue(isScrubbing ? "\(RunLabFormatting.formatDuration(seconds: activeSecond)), \(spokenReading)" : "")
         .accessibilityAdjustableAction(adjustScrub)
     }
 }

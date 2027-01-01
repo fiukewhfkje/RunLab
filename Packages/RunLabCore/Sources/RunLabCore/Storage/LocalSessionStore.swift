@@ -71,7 +71,10 @@ public actor LocalSessionStore: SessionStoreProtocol {
     private static let storedDates = JSONDecoder.DateDecodingStrategy.custom { decoder in
         let text = try decoder.singleValueContainer().decode(String.self)
         let style = Date.ISO8601FormatStyle(includingFractionalSeconds: text.contains("."))
-        return try style.parse(text)
+        guard let date = try? style.parse(text) else {
+            throw DecodingError.dataCorrupted(.init(codingPath: decoder.codingPath, debugDescription: "Invalid stored date."))
+        }
+        return date
     }
 
     private let encoder: JSONEncoder
@@ -132,8 +135,8 @@ public actor LocalSessionStore: SessionStoreProtocol {
 
         enum FileLoadResult: Sendable {
             case loaded(MatchedRunSession)
-            case demo(URL, String)
-            case corrupted(URL, String)
+            case demo(URL)
+            case corrupted(URL)
         }
 
         let maxConcurrency = 6
@@ -148,19 +151,16 @@ public actor LocalSessionStore: SessionStoreProtocol {
                 let fileURL = jsonURLs[nextIndex]
                 nextIndex += 1
                 group.addTask {
-                    let filename = fileURL.lastPathComponent
                     do {
                         let localDecoder = JSONDecoder()
                         localDecoder.dateDecodingStrategy = Self.storedDates
                         let session = try Self.readSession(at: fileURL, decoder: localDecoder)
                         if session.isDemo || session.treadmillSession?.captureMode == .syntheticDemo {
-                            return .demo(fileURL, filename)
+                            return .demo(fileURL)
                         }
                         return .loaded(session)
-                    } catch let error as CocoaError where error.code == .fileReadNoPermission {
-                        throw error
-                    } catch {
-                        return .corrupted(fileURL, filename)
+                    } catch is DecodingError {
+                        return .corrupted(fileURL)
                     }
                 }
             }
@@ -173,12 +173,12 @@ public actor LocalSessionStore: SessionStoreProtocol {
                 switch result {
                 case .loaded(let session):
                     sessions.append(session)
-                case .demo(let fileURL, let filename):
+                case .demo(let fileURL):
                     quarantineFile(at: fileURL)
-                    lastLoadWarnings.append("Quarantined demo-flagged session file: \(filename)")
-                case .corrupted(let fileURL, let filename):
+                    lastLoadWarnings.append("Quarantined demo-flagged session file.")
+                case .corrupted(let fileURL):
                     quarantineFile(at: fileURL)
-                    lastLoadWarnings.append("Quarantined corrupted session file: \(filename)")
+                    lastLoadWarnings.append("Quarantined corrupted session file.")
                 }
                 enqueueNext()
             }
@@ -237,14 +237,12 @@ public actor LocalSessionStore: SessionStoreProtocol {
     }
 
     public func loadPreferences() async throws -> AppPreferences {
-        let fm = FileManager.default
-        guard fm.fileExists(atPath: preferencesURL.path) else {
-            return AppPreferences()
-        }
         do {
             let data = try Data(contentsOf: preferencesURL)
             return try decoder.decode(AppPreferences.self, from: data)
-        } catch {
+        } catch let error as CocoaError where error.code == .fileReadNoSuchFile {
+            return AppPreferences()
+        } catch is DecodingError {
             quarantineFile(at: preferencesURL)
             lastLoadWarnings.append("Quarantined corrupted preferences file.")
             return AppPreferences()
@@ -286,9 +284,7 @@ public actor LocalSessionStore: SessionStoreProtocol {
             let data = try Data(contentsOf: hiddenHealthKitWorkoutsURL)
             let ids = try decoder.decode([UUID].self, from: data)
             return Set(ids)
-        } catch let error as CocoaError where error.code == .fileReadNoPermission {
-            throw error
-        } catch {
+        } catch is DecodingError {
             quarantineFile(at: hiddenHealthKitWorkoutsURL)
             lastLoadWarnings.append("Quarantined corrupted hidden workouts file.")
             return []
@@ -317,7 +313,7 @@ public actor LocalSessionStore: SessionStoreProtocol {
         do {
             let data = try Data(contentsOf: outdoorVO2URL)
             return try decoder.decode([OutdoorVO2MaxSample].self, from: data)
-        } catch {
+        } catch is DecodingError {
             quarantineFile(at: outdoorVO2URL)
             lastLoadWarnings.append("Quarantined corrupted outdoor VO2 cache file.")
             return []

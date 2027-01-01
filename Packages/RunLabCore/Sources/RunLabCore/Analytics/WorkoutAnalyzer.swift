@@ -258,9 +258,8 @@ public enum WorkoutAnalyzer: Sendable {
         let start = startElapsedSeconds.isFinite ? min(limit, max(0, startElapsedSeconds)) : 0
         let end = endElapsedSeconds.isFinite ? max(start, min(limit, endElapsedSeconds)) : start
         let window = TimeIntervalWindow(start: origin.addingTimeInterval(start), end: origin.addingTimeInterval(end))
-        let duration = SourceDeduplicator.subtractWindows(
-            from: [window], removing: session.healthKitWorkout?.pauseIntervals ?? []
-        ).reduce(0.0) { $0 + $1.duration }
+        let active = SourceDeduplicator.subtractWindows(from: [window], removing: data.pauses)
+        let duration = active.reduce(0.0) { $0 + $1.duration }
         var meters = 0.0, speedTime = 0.0, gradeTime = 0.0, gradeSum = 0.0, flat = 0.0
         for span in data.spans where span.end > window.start && span.start < window.end {
             let slice = TimeIntervalWindow(start: max(span.start, window.start), end: min(span.end, window.end))
@@ -297,9 +296,12 @@ public enum WorkoutAnalyzer: Sendable {
         let ratio = duration > 0 ? min(1, covered / duration) : 0
         let hr = peak != nil ? weightedHR / covered : nil
         let speed = duration > 0 && speedTime >= duration - 0.000001 && speedTime > 0 ? meters / duration : nil
+        let watchMetrics = hasSpeed ? nil : session.healthKitWorkout.map {
+            SplitCalculator.watchSegmentMetrics($0, activeWindows: active)
+        }
         let efficiency = hr.flatMap { bpm in speed.map { $0 * 60 / bpm } }
         return .init(startOffsetSeconds: start, endOffsetSeconds: end, durationSeconds: duration,
-                     distanceMeters: speed == nil ? nil : meters, averageSpeedMetersPerSecond: speed,
+                     distanceMeters: speed == nil ? watchMetrics?.meters : meters, averageSpeedMetersPerSecond: speed ?? watchMetrics?.speed,
                      averageInclinePercent: gradeTime > 0 ? gradeSum / gradeTime : nil,
                      flatEquivalentDurationSeconds: session.isIndoorRun && speed != nil && gradeTime >= duration - 0.000001 ? flat : nil,
                      averageHeartRateBPM: hr, peakHeartRateBPM: peak,
@@ -312,7 +314,7 @@ public enum WorkoutAnalyzer: Sendable {
         let start = session.healthKitWorkout?.startDate ?? session.startDate
         let duration = (session.healthKitWorkout?.endDate ?? session.endDate).timeIntervalSince(start)
         guard duration > 0, duration <= 604800 else { return [] }
-        let pauses = SourceDeduplicator.mergedWindows(session.healthKitWorkout?.pauseIntervals ?? [])
+        let pauses = data.pauses
         var index = 0, window = 0, pause = 0
         return (0..<Int(ceil(duration))).map { id in
             let time = start.addingTimeInterval(Double(id))

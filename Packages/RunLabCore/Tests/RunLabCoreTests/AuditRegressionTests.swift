@@ -22,6 +22,94 @@ struct AuditRegressionTests {
         }
     }
 
+    @Test func watchSegmentExcludesPausesDuplicatesAndUnrecordedDistance() {
+        let start = fixtures.date
+        let end = start.addingTimeInterval(60)
+        var watch = HealthKitWorkoutRecord(startDate: start, endDate: end)
+        watch.pauseIntervals = [.init(start: start.addingTimeInterval(20), end: start.addingTimeInterval(30))]
+        let sample = QuantityIntervalSample(start: start, end: end, value: 180)
+        watch.watchDistanceSamples = [sample, sample]
+        func segment(_ workout: HealthKitWorkoutRecord) -> SegmentAnalysisResult {
+            WorkoutAnalyzer.analyzeSegment(session: .init(healthKitWorkout: workout), startElapsedSeconds: 0, endElapsedSeconds: 60)
+        }
+        #expect(segment(watch).distanceMeters == 150)
+        let intervals = SplitCalculator.watchDistanceIntervals(watch, pauses: watch.pauseIntervals)
+        #expect(intervals.map(\.value) == [60, 90])
+        watch.watchDistanceSamples = [.init(start: start, end: start.addingTimeInterval(40), value: 120)]
+        #expect(segment(watch).distanceMeters == nil)
+        #expect(segment(watch).averageSpeedMetersPerSecond == nil)
+        watch.watchRunningSpeedSamples = [.init(start: start, end: end, value: 3)]
+        watch.watchRunningSpeedSamples += watch.watchRunningSpeedSamples
+        let speeds = SourceDeduplicator.runningSpeedIntervals(watch, pauses: watch.pauseIntervals)
+        #expect(speeds.map(\.value) == [3, 3])
+        #expect(speeds.map(\.duration) == [20, 30])
+        #expect(segment(watch).averageSpeedMetersPerSecond == 3)
+        #expect(segment(watch).distanceMeters == nil)
+    }
+
+    @Test func traceDistinguishesManualPausesAndDropouts() {
+        var run = fixtures.run(90)
+        let start = fixtures.date
+        run.treadmillSession?.manualPauseIntervals = [.init(start: start, end: start.addingTimeInterval(10))]
+        run.treadmillSession?.interruptionIntervals = [.init(start: start.addingTimeInterval(30), end: start.addingTimeInterval(40))]
+        let trace = WorkoutAnalyzer.synchronizedTrace(session: run)
+        #expect(trace[5].qualityFlag == .paused)
+        #expect(trace[35].qualityFlag == .gap)
+        #expect(trace[45].qualityFlag == .good)
+    }
+
+    @MainActor @Test func deleteAllCannotRaceRecordingSave() async throws {
+        let store = MockSessionStore()
+        let app = RunLabAppStore(store: store, healthService: MockHealthKitService(delta: .init()))
+        await app.bootstrap()
+        await store.onSave { [weak app] in
+            do {
+                try await app?.deleteAllRealSessions()
+                Issue.record("Delete All started during a recording save")
+            } catch LocalStoreError.writeFailed {
+            } catch {
+                Issue.record(error)
+            }
+        }
+        let record = try #require(fixtures.run(90).treadmillSession)
+        let saved = try await app.saveRecordedTreadmillSession(record)
+        #expect(app.session(byID: saved.id) != nil)
+        try await app.deleteAllRealSessions()
+        #expect(app.realSessions.isEmpty)
+        #expect(try await store.loadAllSessions().isEmpty)
+    }
+
+    @MainActor @Test func settingsSurviveTransientReadFailureAtLaunch() async throws {
+        let store = MockSessionStore()
+        var preferences = AppPreferences()
+        preferences.profile.ageYears = 42
+        try await store.savePreferences(preferences)
+        await store.failNextPreferenceRead()
+        let app = RunLabAppStore(store: store, healthService: MockHealthKitService(delta: .init()))
+        await app.bootstrap()
+        let changed = await app.editProfile { $0.customMaxHeartRateBPM = 188 }
+        #expect(changed)
+        await app.updateUnits(.metric)
+        let saved = try await store.loadPreferences()
+        #expect(saved.profile.ageYears == 42)
+        #expect(saved.profile.customMaxHeartRateBPM == 188)
+        #expect(saved.units == .metric)
+    }
+
+    @MainActor @Test func inclineEntryPreservesPausedWatchWindow() async throws {
+        var watch = try #require(fixtures.run(600).healthKitWorkout)
+        watch.pauseIntervals = [.init(start: watch.startDate, end: watch.startDate.addingTimeInterval(320))]
+        watch.activeDurationSeconds = 280
+        let run = MatchedRunSession(healthKitWorkout: watch)
+        let app = RunLabAppStore(store: MockSessionStore(sessions: [run]), healthService: MockHealthKitService(delta: .init()))
+        await app.bootstrap()
+        let saved = try await app.saveManualConsoleEntry(forSessionID: run.id, title: "Incline", startDate: watch.startDate,
+                                                        durationSeconds: 280, entry: .init(totalDistanceMeters: 850, averageInclinePercent: 2))
+        #expect(saved.treadmillSession?.endDate == watch.endDate)
+        #expect(saved.matchMetadata?.matchedMovingIntervals.last?.end == watch.endDate)
+        #expect(saved.activeDurationSeconds == 280)
+    }
+
     @Test func segmentFractionalEdgesAndGaps() throws {
         var session = fixtures.run(600, speed: { $0 < 300 ? 2 : 4 }, grade: { _ in 2 }, hr: { $0 < 300 ? 140 : 160 })
         let result = WorkoutAnalyzer.analyzeSegment(session: session, startElapsedSeconds: 149.5, endElapsedSeconds: 450.5)
@@ -62,6 +150,23 @@ struct AuditRegressionTests {
         #expect(!CardiacDriftAnalyzer.analyze(session: gap).isAvailable)
     }
 
+    @Test func cadenceExcludesPausedAndOverlappingSteps() throws {
+        var run = fixtures.run(120)
+        let source = try #require(run.healthKitWorkout?.source)
+        let start = run.startDate
+        let pause = TimeIntervalWindow(start: start.addingTimeInterval(40), end: start.addingTimeInterval(60))
+        run.healthKitWorkout?.pauseIntervals = [pause]
+        run.healthKitWorkout?.activeDurationSeconds = 100
+        run.healthKitWorkout?.stepCountSamples = [
+            .init(start: start, end: start.addingTimeInterval(50), value: 125, source: source),
+            .init(start: pause.start, end: pause.end, value: 50, source: source),
+            .init(start: pause.end, end: start.addingTimeInterval(120), value: 150, source: source)
+        ]
+        let result = try #require(BiomechanicsAnalyzer.analyze(session: run).value)
+        #expect(result.totalSteps == 250)
+        #expect(result.cadenceStepsPerMinute == 150)
+    }
+
     @Test func sparseStepsAndMistimedRecovery() throws {
         var run = fixtures.run(360, speed: { (60..<135).contains($0) || (210..<270).contains($0) ? 3 : 2 })
         let watch = try #require(run.healthKitWorkout?.source)
@@ -71,6 +176,7 @@ struct AuditRegressionTests {
         }
         let steps = try #require(BiomechanicsAnalyzer.analyze(session: run).value)
         #expect(steps.averageStepLengthMeters == nil)
+        #expect(steps.totalSteps == 575)
         run.healthKitWorkout?.heartRateSamples.removeAll { $0.timestamp == fixtures.date.addingTimeInterval(165) }
         run.healthKitWorkout?.heartRateSamples.append(.init(timestamp: fixtures.date.addingTimeInterval(161), bpm: 135))
         let first = try #require(IntervalDetector.detect(session: run).value?.intervals.first)

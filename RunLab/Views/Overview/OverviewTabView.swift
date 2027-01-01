@@ -125,6 +125,7 @@ struct OverviewTabView: View {
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(RunLabSpacing.lg)
                 .runLabSurface()
             }
 
@@ -405,7 +406,7 @@ struct OverviewTabView: View {
             let dateText = latestReading.date?.formatted(.dateTime.month(.abbreviated).day())
             let sourceName = latestReading.isIndoor ? "RunLab" : "Apple Health"
             let accessibilityParts = [
-                "Latest VO2 Max \(valueText)",
+                "Latest VO2 Max \(valueText) milliliters per kilogram per minute",
                 sourceName,
                 dateText
             ].compactMap { $0 }
@@ -426,7 +427,7 @@ struct OverviewTabView: View {
                     .minimumScaleFactor(0.75)
 
                 if let dateText {
-                    Text(dateText)
+                    Text("\(sourceName) · \(dateText)")
                         .font(.caption.weight(.medium))
                         .fontDesign(.rounded)
                         .monospacedDigit()
@@ -546,7 +547,7 @@ struct OverviewTabView: View {
         if case .available(let predictionSet, _, let quality, _, _) = appStore.racePredictions {
             VStack(alignment: .leading, spacing: RunLabSpacing.sm) {
                 sectionHeaderLink(
-                    "Race Times",
+                    "Race Estimates",
                     actionLabel: "Details",
                     hint: "Shows time ranges and anchor run."
                 ) {

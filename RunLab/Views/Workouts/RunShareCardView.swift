@@ -852,9 +852,9 @@ struct RunShareCardPoster: View {
                     if let vo2 {
                         HStack(spacing: 8) {
                             HStack(spacing: 5) {
-                                Text("VO₂ Max")
+                                Text("Est. VO₂ Max")
                                     .font(.system(size: 11, weight: .bold))
-                                Text(vo2.vo2MaxMLKgMin.formatted(.number.precision(.fractionLength(1))))
+                                Text("\(vo2.vo2MaxMLKgMin.formatted(.number.precision(.fractionLength(1)))) mL/kg/min")
                                     .font(.system(size: 11, weight: .bold, design: .rounded))
                             }
                             .foregroundStyle(RunShareCardPalette.vo2)

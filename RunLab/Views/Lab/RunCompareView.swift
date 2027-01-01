@@ -374,7 +374,7 @@ struct RunCompareView: View {
                     .font(.caption.weight(.bold))
                     .foregroundStyle(RunLabTheme.tint)
             }
-            .frame(width: 36, height: 44)
+            .frame(width: 44, height: 44)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -779,17 +779,17 @@ private struct RunSelectionSheet: View {
                 .accessibilityHidden(true)
 
             VStack(alignment: .leading, spacing: 3) {
-                HStack(spacing: RunLabSpacing.xs) {
-                    Text(session.displayTitle)
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(.primary)
-
-                    Text("·")
-                        .foregroundStyle(.tertiary)
-
-                    Text(dateText)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: RunLabSpacing.xs) {
+                        Text(session.displayTitle).font(.subheadline.weight(.semibold))
+                        Text("·").foregroundStyle(.tertiary)
+                        Text(dateText).font(.caption).foregroundStyle(.secondary)
+                    }
+                    .fixedSize()
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(session.displayTitle).font(.subheadline.weight(.semibold))
+                        Text(dateText).font(.caption).foregroundStyle(.secondary)
+                    }
                 }
 
                 if !statsSummary.isEmpty {
@@ -1456,12 +1456,28 @@ private struct OverlayChartCard: View {
                 .frame(height: 204)
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(accessibilitySummary)
-                .accessibilityHint("Tap or drag horizontally to compare values along the run.")
+                .accessibilityValue(comparisonValue(rawA, rawB))
+                .accessibilityAdjustableAction { direction in
+                    let start = selectedPercent ?? (direction == .increment ? 0 : 100)
+                    selectedPercent = min(100, max(0, start + (direction == .increment ? 1 : -1)))
+                    isPinnedByTap = true
+                }
+                .accessibilityAction(named: "Show averages") {
+                    selectedPercent = nil
+                    isPinnedByTap = false
+                }
             }
         }
         .padding(RunLabSpacing.lg)
         .frame(maxWidth: .infinity, alignment: .leading)
         .runLabSurface()
+    }
+
+    private func comparisonValue(_ a: Double?, _ b: Double?) -> String {
+        guard let selectedPercent else { return "" }
+        let first = a.map { Self.format($0, unit: unit) } ?? "No data"
+        let second = b.map { Self.format($0, unit: unit) } ?? "No data"
+        return "\(Int(selectedPercent.rounded())) percent. A \(first), B \(second)"
     }
 
     private func updateSelection(at x: CGFloat, proxy: ChartProxy, pinned: Bool) {

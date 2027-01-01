@@ -688,7 +688,7 @@ struct SegmentInspectorView: View {
             )
         ]
 
-        if session.activity.usesDistance, let distance = result.distanceMeters ?? segmentFallbackDistance(result) {
+        if session.activity.usesDistance, let distance = result.distanceMeters {
             tiles.append(
                 MetricTile(
                     id: "distance",
@@ -700,7 +700,7 @@ struct SegmentInspectorView: View {
             )
         }
 
-        if session.activity.usesDistance, let speed = result.averageSpeedMetersPerSecond ?? segmentFallbackSpeed(result) {
+        if session.activity.usesDistance, let speed = result.averageSpeedMetersPerSecond {
             let mode = WorkoutTelemetryFormatting.speedDisplayMode(for: session.activity)
             let formatted = WorkoutTelemetryFormatting.formatSpeedOrPace(metersPerSecond: speed, activity: session.activity, units: units)
             tiles.append(
@@ -797,65 +797,6 @@ struct SegmentInspectorView: View {
         }
     }
 
-    private func segmentFallbackDistance(_ result: SegmentAnalysisResult) -> Double? {
-        guard let watch = session.healthKitWorkout,
-              !watch.watchDistanceSamples.isEmpty,
-              result.durationSeconds > 0 else { return nil }
-        let origin = watch.startDate
-        let segWindow = TimeIntervalWindow(
-            start: origin.addingTimeInterval(result.startOffsetSeconds),
-            end: origin.addingTimeInterval(result.endOffsetSeconds)
-        )
-        let pauses = WorkoutTelemetryFormatting.mergedPauseIntervals(for: session)
-        let activeWindows = WorkoutTelemetryFormatting.subtractWindows(from: [segWindow], removing: pauses)
-        var meters = 0.0
-        var covered = 0.0
-        for sample in watch.watchDistanceSamples {
-            let dt = sample.duration
-            guard dt > 0, sample.value.isFinite, sample.value >= 0 else { continue }
-            let sampleWin = TimeIntervalWindow(start: sample.start, end: sample.end)
-            for active in activeWindows where active.intersects(sampleWin) {
-                let overlap = active.overlapDuration(with: sampleWin)
-                if overlap > 0 {
-                    meters += sample.value * (overlap / dt)
-                    covered += overlap
-                }
-            }
-        }
-        guard covered >= result.durationSeconds * 0.5, meters > 0, meters.isFinite else { return nil }
-        return meters * (result.durationSeconds / covered)
-    }
-
-    private func segmentFallbackSpeed(_ result: SegmentAnalysisResult) -> Double? {
-        guard result.durationSeconds > 0 else { return nil }
-        if let meters = segmentFallbackDistance(result) {
-            let mps = meters / result.durationSeconds
-            return mps.isFinite && mps > 0.1 ? mps : nil
-        }
-        guard session.isRun, let watch = session.healthKitWorkout, !watch.watchRunningSpeedSamples.isEmpty else {
-            return nil
-        }
-        let origin = watch.startDate
-        let segWindow = TimeIntervalWindow(
-            start: origin.addingTimeInterval(result.startOffsetSeconds),
-            end: origin.addingTimeInterval(result.endOffsetSeconds)
-        )
-        var weightedSpeed = 0.0
-        var totalWeight = 0.0
-        for sample in watch.watchRunningSpeedSamples {
-            let dt = sample.duration
-            guard dt > 0, sample.value.isFinite, sample.value > 0.1 else { continue }
-            let overlap = TimeIntervalWindow(start: sample.start, end: sample.end).overlapDuration(with: segWindow)
-            if overlap > 0 {
-                weightedSpeed += sample.value * overlap
-                totalWeight += overlap
-            }
-        }
-        guard totalWeight >= result.durationSeconds * 0.5, totalWeight > 0 else { return nil }
-        let mps = weightedSpeed / totalWeight
-        return mps.isFinite && mps > 0.1 ? mps : nil
-    }
-
     private func segmentStepMetrics(_ result: SegmentAnalysisResult) -> (steps: Double, cadenceSPM: Double?)? {
         guard session.activity.isFootActivity, let watch = session.healthKitWorkout else { return nil }
         let origin = watch.startDate
@@ -865,19 +806,21 @@ struct SegmentInspectorView: View {
         )
         let pauses = WorkoutTelemetryFormatting.mergedPauseIntervals(for: session)
         let activeWindows = WorkoutTelemetryFormatting.subtractWindows(from: [segWindow], removing: pauses)
-        let samples = WorkoutTelemetryFormatting.singleSourceSteps(for: watch, activeWindows: activeWindows)
+        let samples = BiomechanicsAnalyzer.singleSourceSteps(for: watch, activeWindows: activeWindows, pauses: pauses)
         guard !samples.isEmpty else { return nil }
         var totalSteps = 0.0
+        var covered = 0.0
         for sample in samples {
             let dt = sample.duration
             guard dt > 0 else { continue }
             let sampleWin = TimeIntervalWindow(start: sample.start, end: sample.end)
             let overlap = activeWindows.reduce(0.0) { $0 + $1.overlapDuration(with: sampleWin) }
             if overlap > 0 {
+                covered += overlap
                 totalSteps += sample.value * (overlap / dt)
             }
         }
-        guard totalSteps.isFinite, totalSteps >= 1 else { return nil }
+        guard covered >= result.durationSeconds - 0.000001, totalSteps.isFinite, totalSteps >= 1 else { return nil }
         let cadence = result.durationSeconds > 0 ? totalSteps / result.durationSeconds * 60.0 : nil
         let validCadence = cadence.flatMap { ($0.isFinite && $0 >= 20 && $0 <= 260) ? $0 : nil }
         return (totalSteps, validCadence)

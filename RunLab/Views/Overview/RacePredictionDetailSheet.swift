@@ -11,6 +11,13 @@ struct RacePredictionDetailSheet: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @ScaledMetric(relativeTo: .caption) private var paceColumnWidth: CGFloat = 56
 
+    private var anchorSummary: String {
+        let distance = RunLabFormatting.formatDistance(meters: predictionSet.anchorDistanceMeters, units: units)
+        let effort = predictionSet.anchorEffortFraction.formatted(.percent.precision(.fractionLength(0)))
+        let time = predictionSet.usesFlatEquivalentAnchor ? "flat-equivalent" : "recorded"
+        return "\(distance) at \(effort) of estimated max HR, using \(time) time."
+    }
+
     var body: some View {
         NavigationStack {
             List {
@@ -34,7 +41,7 @@ struct RacePredictionDetailSheet: View {
 
                 Section("Anchor Run") {
                     VStack(alignment: .leading, spacing: RunLabSpacing.xs) {
-                        Text(predictionSet.anchorDescription)
+                        Text(anchorSummary)
                             .font(.subheadline.weight(.medium))
                             .foregroundStyle(.primary)
                         Text(predictionSet.anchorDate.formatted(date: .abbreviated, time: .shortened))
