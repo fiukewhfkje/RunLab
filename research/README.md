@@ -109,3 +109,18 @@ Run `python3 research/replay_dynamic.py --leger`. In a temporary build only, sub
 | Under 18, transition | 10/10 | 4.62 | +0.61 | 6 |
 
 The held adult comparison uses the same 141 tests, with a 24% reduction in average absolute error. The transition comparison has different return counts. The candidate was chosen after examining Dublin results, so the improvement needs replication elsewhere. The app still uses ACSM for these running costs.
+
+### Independent running cost check
+
+Run `python3 research/check_running_cost.py`. [Brill and Kram (2020), CC BY 4.0](https://zenodo.org/records/4397482) measured oxygen use around the walk–run transition. Compare only running trials at or above RunLab's unambiguous running threshold (1.8 m/s). Convert angles to fractional grades and cap at 25% as in the app. Both equations use the same uphill term. No coefficients were fitted.
+
+| Incline | Runners | Trials | Current absolute error | Alternate absolute error |
+|---|---:|---:|---:|---:|
+| Level | 10 | 30 | 3.86 | 1.69 |
+| 5° (8.75% grade) | 10 | 29 | 1.71 | 2.74 |
+| 10° | 9 | 15 | 8.06 | 10.48 |
+| 15° | 1 | 1 | 16.09 | 18.48 |
+
+Errors are trial means in mL/kg/min for oxygen use at the recorded workload. The ten trained male runners contributed multiple trials. Flat speeds were 1.9–2.3 m/s. This checks one part of the model, with no measured maximum or mild inclines between level and 8.75%. It gives no switching threshold for GymKit. Keep both sides of any incline sensitivity check on the same base equation. Switching formulas only at exactly zero would count the equation change itself as an incline effect.
+
+The same script checks [Lanferdini et al. (2020), supplemental workbook](https://doi.org/10.3389/fphys.2020.00979.s001), CC BY 4.0. All 20 participant records have both fixed-speed oxygen measurements. The exact grade was unclear in the [protocol](https://doi.org/10.3389/fphys.2020.00979), so we tested two assumptions. At 12 km/h current vs alternate errors were 3.72 vs 1.99 assuming level and 4.94 vs 2.80 assuming 1%. At 16 km/h they were 4.91 vs 2.44 and 7.03 vs 3.68 respectively. These are the same observations under two assumptions. The file includes peak oxygen uptake but lacks corresponding steady-stage heart rates for the app's full calculation.
