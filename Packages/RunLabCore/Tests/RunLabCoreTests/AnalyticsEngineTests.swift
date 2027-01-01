@@ -44,6 +44,47 @@ struct AnalyticsEngineTests {
         return .init(healthKitWorkout: watch, treadmillSession: belt)
     }
 
+    @Test func displayedWorkloadRequiresEvidenceForEachMetric() throws {
+        var session = run()
+        func snapshot() -> WorkoutAnalysisSnapshot {
+            WorkoutAnalyzer.analyze(session: session, profile: profile, includeTrace: false)
+        }
+        #expect(snapshot().vo2Max.isAvailable)
+        session.treadmillSession = nil
+        session.healthKitWorkout?.watchTotalDistanceMeters = 3600
+        session.healthKitWorkout?.watchDistanceSamples = stride(from: 0, to: 1200, by: 5).map { t in
+            QuantityIntervalSample(start: date.addingTimeInterval(Double(t)),
+                                   end: date.addingTimeInterval(Double(t + 5)), value: 15)
+        }
+        #expect(VO2MaxEstimator.estimateSingleRun(session: session, profile: profile).isAvailable)
+        #expect(!snapshot().vo2Max.isAvailable)
+        #expect(snapshot().averageHeartRateBPM == 150)
+        session.healthKitWorkout?.elevationAscendedMeters = 72
+        #expect(!snapshot().flatEquivalent.isAvailable)
+        session.healthKitWorkout?.fitnessMachineDurationSeconds = 300
+        #expect(!snapshot().flatEquivalent.isAvailable)
+        session.healthKitWorkout?.fitnessMachineDurationSeconds = 1200
+        #expect(snapshot().flatEquivalent.isAvailable)
+        #expect(!snapshot().vo2Max.isAvailable)
+        session.healthKitWorkout?.elevationAscendedMeters = nil
+        #expect(!snapshot().vo2Max.isAvailable)
+        #expect(!snapshot().flatEquivalent.isAvailable)
+        session.healthKitWorkout?.elevationAscendedMeters = 0
+        #expect(snapshot().vo2Max.isAvailable)
+        let original = session
+        session.healthKitWorkout?.watchDistanceSamples.removeLast(60)
+        session.healthKitWorkout?.watchTotalDistanceMeters = 2700
+        #expect(!snapshot().vo2Max.isAvailable)
+        session = original
+        session.healthKitWorkout?.watchTotalDistanceMeters = 2548
+        #expect(!snapshot().vo2Max.isAvailable)
+        session.healthKitWorkout?.watchTotalDistanceMeters = 3600
+        session.healthKitWorkout?.heartRateSamples = []
+        #expect(!snapshot().vo2Max.isAvailable)
+        session.healthKitWorkout?.elevationAscendedMeters = 72
+        #expect(snapshot().flatEquivalent.isAvailable)
+    }
+
     func manual() -> MatchedRunSession {
         var session = run(1800)
         session.treadmillSession?.samples = []

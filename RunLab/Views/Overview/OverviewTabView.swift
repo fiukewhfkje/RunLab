@@ -63,7 +63,7 @@ struct OverviewTabView: View {
             .navigationBarTitleDisplayMode(.large)
             #endif
             .navigationDestination(for: UUID.self) { id in
-                WorkoutDetailView(appStore: appStore, sessionID: id, onOpenSettings: onOpenSettings)
+                WorkoutDetailView(appStore: appStore, sessionID: id)
             }
             .toolbar {
                 toolbarContent
@@ -157,7 +157,7 @@ struct OverviewTabView: View {
             latestWorkoutSection(for: latest)
         }
 
-        if appStore.activeSessions.contains(where: \.isRun) || !appStore.activeOutdoorVO2Samples.isEmpty {
+        if hasTrendsContent {
             trendsSection
         }
 
@@ -207,7 +207,7 @@ struct OverviewTabView: View {
                             .accessibilityHidden(true)
                     }
 
-                    if let distance = session.displayDistance {
+                    if let distance = session.displayDistance, distance.value.isFinite, distance.value > 0 {
                         Text(WorkoutTelemetryFormatting.formatDistance(meters: distance.value, activity: session.activity, units: units))
                             .font(.system(size: heroDistanceSize, weight: .bold, design: .rounded))
                             .monospacedDigit()
@@ -225,9 +225,9 @@ struct OverviewTabView: View {
 
                     latestCompactMetrics(session: session, analysis: analysis)
 
-                    if case .available(let result, _, _, _, _)? = analysis?.flatEquivalent {
+                    if let flat = availableFlatEquivalent(from: analysis) {
                         Divider()
-                        flatEquivalentFooter(result: result)
+                        flatEquivalentFooter(result: flat.result, flatPace: flat.paceText)
                     }
                 }
                 .padding(RunLabSpacing.lg)
@@ -242,23 +242,43 @@ struct OverviewTabView: View {
         }
     }
 
-    private func flatEquivalentFooter(result: FlatEquivalentResult) -> some View {
+    private func availableFlatEquivalent(
+        from analysis: WorkoutAnalysisSnapshot?
+    ) -> (result: FlatEquivalentResult, quality: QualityFlag, paceText: String)? {
+        guard case .available(let result, _, let quality, _, _)? = analysis?.flatEquivalent,
+              result.equivalentFlatSpeedMetersPerSecond.isFinite,
+              result.equivalentFlatSpeedMetersPerSecond > 0.1 else {
+            return nil
+        }
         let flatPace = RunLabFormatting.formatPace(
             metersPerSecond: result.equivalentFlatSpeedMetersPerSecond,
             units: units
         )
+        guard flatPace != "—" else { return nil }
+        return (result, quality, flatPace)
+    }
+
+    private func positiveElevationText(for result: FlatEquivalentResult) -> String? {
+        guard result.equivalentElevationGainMeters.isFinite,
+              RunLabFormatting.elevationValue(meters: result.equivalentElevationGainMeters, units: units).rounded() > 0 else {
+            return nil
+        }
+        return RunLabFormatting.formatElevation(
+            meters: result.equivalentElevationGainMeters,
+            units: units
+        )
+    }
+
+    private func flatEquivalentFooter(result: FlatEquivalentResult, flatPace: String) -> some View {
         let paceDeltaSeconds = flatPaceDeltaSeconds(for: result)
-        let deltaText = paceDeltaSeconds.map { formatPaceDelta($0) }
+        let deltaText = paceDeltaSeconds.flatMap { formatPaceDelta($0) }
         let deltaColor: Color = {
             guard let delta = paceDeltaSeconds else { return .secondary }
             if delta <= -0.5 { return RunLabTheme.positiveDelta }
             if delta >= 0.5 { return RunLabTheme.warning }
             return .secondary
         }()
-        let elevation = RunLabFormatting.formatElevation(
-            meters: result.equivalentElevationGainMeters,
-            units: units
-        )
+        let elevation = positiveElevationText(for: result)
 
         return adaptiveRow {
             HStack(alignment: .firstTextBaseline, spacing: RunLabSpacing.sm) {
@@ -291,12 +311,14 @@ struct OverviewTabView: View {
                 Spacer(minLength: RunLabSpacing.xs)
             }
 
-            Text("+\(elevation)")
-                .font(.caption.weight(.medium))
-                .fontDesign(.rounded)
-                .monospacedDigit()
-                .foregroundStyle(.secondary)
-                .fixedSize()
+            if let elevation {
+                Text("+\(elevation)")
+                    .font(.caption.weight(.medium))
+                    .fontDesign(.rounded)
+                    .monospacedDigit()
+                    .foregroundStyle(.secondary)
+                    .fixedSize()
+            }
         }
     }
 
@@ -324,7 +346,9 @@ struct OverviewTabView: View {
 
     private var resolvedVO2Max: ResolvedVO2Max? {
         for session in appStore.indoorRuns {
-            if let single = appStore.effectiveVO2Max(for: session.id).value {
+            if let single = appStore.effectiveVO2Max(for: session.id).value,
+               single.vo2MaxMLKgMin.isFinite,
+               single.vo2MaxMLKgMin > 0 {
                 return ResolvedVO2Max(
                     estimate: single,
                     date: session.startDate
@@ -334,77 +358,109 @@ struct OverviewTabView: View {
         return nil
     }
 
+    private var latestOutdoorVO2Sample: OutdoorVO2MaxSample? {
+        appStore.activeOutdoorVO2Samples.first {
+            $0.vo2MaxMLKgMin.isFinite && $0.vo2MaxMLKgMin > 0
+        }
+    }
+
+    private var hasVolumeTrend: Bool {
+        let stats = appStore.runningStats
+        return stats.totalRuns > 0
+            && stats.totalDistanceMeters.isFinite
+            && stats.totalDistanceMeters > 0
+    }
+
+    private var hasTrendsContent: Bool {
+        resolvedVO2Max != nil || latestOutdoorVO2Sample != nil || hasVolumeTrend
+    }
+
     private var trendsSection: some View {
         let indoor = resolvedVO2Max
-        let outdoor = appStore.activeOutdoorVO2Samples.first
-        let showsVO2MaxCard = indoor != nil || outdoor != nil || (!appStore.indoorRuns.isEmpty && appStore.activeProfile.resolvedMaxHeartRate() == nil)
+        let outdoor = latestOutdoorVO2Sample
+        let hasVO2 = indoor != nil || outdoor != nil
+        let hasVolume = hasVolumeTrend
 
         return VStack(alignment: .leading, spacing: RunLabSpacing.sm) {
             sectionHeading("Running Trends")
 
-            if showsVO2MaxCard {
+            if hasVO2 && hasVolume {
                 if dynamicTypeSize.isAccessibilitySize {
                     VStack(spacing: RunLabSpacing.md) {
-                        vo2MaxBentoCard(indoor: indoor, outdoor: outdoor)
-                        volumeBentoCard
+                        if let reading = latestVO2Reading(indoor: indoor, outdoor: outdoor) {
+                            vo2MaxBentoCard(reading: reading, fillsHeight: false, showsUnit: true)
+                        }
+                        volumeBentoCard(fillsHeight: false)
                     }
                 } else {
                     Grid(horizontalSpacing: RunLabSpacing.md, verticalSpacing: RunLabSpacing.md) {
                         GridRow {
-                            vo2MaxBentoCard(indoor: indoor, outdoor: outdoor)
-                                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                            volumeBentoCard
+                            if let reading = latestVO2Reading(indoor: indoor, outdoor: outdoor) {
+                                vo2MaxBentoCard(reading: reading, fillsHeight: true, showsUnit: false)
+                                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                            }
+                            volumeBentoCard(fillsHeight: true)
                                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                         }
                     }
                 }
-            } else {
-                volumeBentoCard
+            } else if let reading = latestVO2Reading(indoor: indoor, outdoor: outdoor) {
+                vo2MaxBentoCard(reading: reading, fillsHeight: false, showsUnit: true)
+            } else if hasVolume {
+                volumeBentoCard(fillsHeight: false)
             }
         }
     }
 
-    @ViewBuilder
-    private func vo2MaxBentoCard(indoor: ResolvedVO2Max?, outdoor: OutdoorVO2MaxSample?) -> some View {
-        let latestReading: (value: Double, date: Date?, isIndoor: Bool)? = {
-            switch (indoor, outdoor) {
-            case let (inReading?, outReading?):
-                if let inDate = inReading.date {
-                    if inDate >= outReading.date {
-                        return (inReading.estimate.vo2MaxMLKgMin, inDate, true)
-                    } else {
-                        return (outReading.vo2MaxMLKgMin, outReading.date, false)
-                    }
+    private func latestVO2Reading(
+        indoor: ResolvedVO2Max?,
+        outdoor: OutdoorVO2MaxSample?
+    ) -> (value: Double, date: Date?, isIndoor: Bool)? {
+        switch (indoor, outdoor) {
+        case let (inReading?, outReading?):
+            if let inDate = inReading.date {
+                if inDate >= outReading.date {
+                    return (inReading.estimate.vo2MaxMLKgMin, inDate, true)
+                } else {
+                    return (outReading.vo2MaxMLKgMin, outReading.date, false)
                 }
-                return (inReading.estimate.vo2MaxMLKgMin, nil, true)
-            case let (inReading?, nil):
-                return (inReading.estimate.vo2MaxMLKgMin, inReading.date, true)
-            case let (nil, outReading?):
-                return (outReading.vo2MaxMLKgMin, outReading.date, false)
-            case (nil, nil):
-                return nil
             }
-        }()
+            return (inReading.estimate.vo2MaxMLKgMin, nil, true)
+        case let (inReading?, nil):
+            return (inReading.estimate.vo2MaxMLKgMin, inReading.date, true)
+        case let (nil, outReading?):
+            return (outReading.vo2MaxMLKgMin, outReading.date, false)
+        case (nil, nil):
+            return nil
+        }
+    }
 
-        if let latestReading {
-            let valueText = String(format: "%.1f", latestReading.value)
-            let accent = latestReading.isIndoor ? RunLabTheme.vo2 : RunLabTheme.provenanceWatch
-            let dateText = latestReading.date?.formatted(.dateTime.month(.abbreviated).day())
-            let sourceName = latestReading.isIndoor ? "RunLab" : "Apple Health"
-            let accessibilityParts = [
-                "Latest VO2 Max \(valueText) milliliters per kilogram per minute",
-                sourceName,
-                dateText
-            ].compactMap { $0 }
+    private func vo2MaxBentoCard(
+        reading: (value: Double, date: Date?, isIndoor: Bool),
+        fillsHeight: Bool,
+        showsUnit: Bool
+    ) -> some View {
+        let valueText = String(format: "%.1f", reading.value)
+        let accent = reading.isIndoor ? RunLabTheme.vo2 : RunLabTheme.provenanceWatch
+        let dateText = reading.date?.formatted(.dateTime.month(.abbreviated).day())
+        let sourceName = reading.isIndoor ? "RunLab" : "Apple Health"
+        let subtitle = [sourceName, dateText].compactMap { $0 }.joined(separator: " · ")
+        let accessibilityParts = [
+            "Latest VO2 Max \(valueText) milliliters per kilogram per minute",
+            sourceName,
+            dateText
+        ].compactMap { $0 }
 
-            bentoCardButton(
-                icon: "waveform.path.ecg",
-                iconColor: accent,
-                title: "Latest VO₂ Max",
-                action: { onOpenLab(.trends, .vo2Max) },
-                accessibilityLabel: accessibilityParts.joined(separator: ", "),
-                accessibilityHint: "Opens Trends in Progress."
-            ) {
+        return bentoCardButton(
+            icon: "waveform.path.ecg",
+            iconColor: accent,
+            title: "Latest VO₂ Max",
+            fillsHeight: fillsHeight,
+            action: { onOpenLab(.trends, .vo2Max) },
+            accessibilityLabel: accessibilityParts.joined(separator: ", "),
+            accessibilityHint: "Opens Trends in Progress."
+        ) {
+            HStack(alignment: .firstTextBaseline, spacing: RunLabSpacing.xs) {
                 Text(valueText)
                     .font(.system(size: bentoNumberSize, weight: .bold, design: .rounded))
                     .monospacedDigit()
@@ -412,40 +468,26 @@ struct OverviewTabView: View {
                     .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
                     .minimumScaleFactor(0.75)
 
-                if let dateText {
-                    Text("\(sourceName) · \(dateText)")
+                if showsUnit {
+                    Text("mL/kg/min")
                         .font(.caption.weight(.medium))
                         .fontDesign(.rounded)
-                        .monospacedDigit()
                         .foregroundStyle(.secondary)
-                        .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
-                        .minimumScaleFactor(0.85)
+                        .fixedSize()
                 }
             }
-        } else {
-            bentoCardButton(
-                icon: "waveform.path.ecg",
-                iconColor: RunLabTheme.vo2,
-                title: "Latest VO₂ Max",
-                action: onOpenSettings,
-                accessibilityLabel: "Latest VO2 Max. Set age in Settings.",
-                accessibilityHint: "Opens Settings to set age."
-            ) {
-                Text("Set Age")
-                    .font(.title2.weight(.bold))
-                    .fontDesign(.rounded)
-                    .foregroundStyle(RunLabTheme.tint)
-                    .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
-                    .minimumScaleFactor(0.8)
 
-                Text("Needs age")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
+            Text(subtitle)
+                .font(.caption.weight(.medium))
+                .fontDesign(.rounded)
+                .monospacedDigit()
+                .foregroundStyle(.secondary)
+                .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
+                .minimumScaleFactor(0.85)
         }
     }
 
-    private var volumeBentoCard: some View {
+    private func volumeBentoCard(fillsHeight: Bool) -> some View {
         let stats = appStore.runningStats
         let title = "Total Distance"
         let value = RunLabFormatting.formatDistance(meters: stats.totalDistanceMeters, units: units)
@@ -456,6 +498,7 @@ struct OverviewTabView: View {
             icon: "chart.bar.fill",
             iconColor: RunLabTheme.speed,
             title: title,
+            fillsHeight: fillsHeight,
             action: { onOpenLab(.trends, .runningDistance) },
             accessibilityLabel: accessibilitySummary,
             accessibilityHint: "Opens Trends in Progress."
@@ -481,6 +524,7 @@ struct OverviewTabView: View {
         icon: String,
         iconColor: Color,
         title: String,
+        fillsHeight: Bool = true,
         action: @escaping () -> Void,
         accessibilityLabel: String,
         accessibilityHint: String,
@@ -512,10 +556,12 @@ struct OverviewTabView: View {
                     content()
                 }
 
-                Spacer(minLength: 0)
+                if fillsHeight {
+                    Spacer(minLength: 0)
+                }
             }
             .padding(RunLabSpacing.lg)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .frame(maxWidth: .infinity, maxHeight: fillsHeight ? .infinity : nil, alignment: .topLeading)
             .runLabSurface()
             .contentShape(RoundedRectangle(cornerRadius: RunLabRadius.card, style: .continuous))
         }
@@ -556,7 +602,11 @@ struct OverviewTabView: View {
 
     private func recentWorkoutRow(_ session: MatchedRunSession) -> some View {
         let analysis = appStore.analysisBySessionID[session.id]
-        let distance = session.displayDistance.map { WorkoutTelemetryFormatting.formatDistance(meters: $0.value, activity: session.activity, units: units) }
+        let distance = session.displayDistance.flatMap {
+            $0.value.isFinite && $0.value > 0
+                ? WorkoutTelemetryFormatting.formatDistance(meters: $0.value, activity: session.activity, units: units)
+                : nil
+        }
         let duration = RunLabFormatting.formatWorkoutTime(session.activeDurationSeconds)
         let summary = workoutMetrics(for: session, analysis: analysis, includeTime: false)
             .map(\.value)
@@ -642,8 +692,8 @@ struct OverviewTabView: View {
         return delta.isFinite ? delta : nil
     }
 
-    private func formatPaceDelta(_ seconds: TimeInterval) -> String {
-        guard seconds.isFinite else { return "—" }
+    private func formatPaceDelta(_ seconds: TimeInterval) -> String? {
+        guard seconds.isFinite else { return nil }
         return abs(seconds) < 0.5
             ? "0:00\(units.paceUnitShort)"
             : "\(RunLabFormatting.formatSignedDurationDelta(seconds: seconds))\(units.paceUnitShort)"
@@ -661,7 +711,7 @@ struct OverviewTabView: View {
         includeTime: Bool = true
     ) -> [WorkoutMetric] {
         var metrics: [WorkoutMetric] = []
-        if let distance = session.displayDistance {
+        if let distance = session.displayDistance, distance.value.isFinite, distance.value > 0 {
             let duration = session.activeDurationSeconds
             if includeTime {
                 let time = RunLabFormatting.formatDuration(seconds: duration)
@@ -752,20 +802,19 @@ struct OverviewTabView: View {
         analysis: WorkoutAnalysisSnapshot?
     ) -> String {
         var parts = ["Latest workout", workoutAccessibilityLabel(session: session, analysis: analysis)]
-        if case .available(let result, _, let quality, _, _)? = analysis?.flatEquivalent {
-            let flatPace = RunLabFormatting.formatPace(
-                metersPerSecond: result.equivalentFlatSpeedMetersPerSecond,
-                units: units
-            )
-            let delta = flatPaceDeltaSeconds(for: result).map { formatPaceDelta($0) }
-            let elevation = RunLabFormatting.formatElevation(meters: result.equivalentElevationGainMeters, units: units)
+        if let flat = availableFlatEquivalent(from: analysis) {
+            let delta = flatPaceDeltaSeconds(for: flat.result).flatMap { formatPaceDelta($0) }
+            let elevation = positiveElevationText(for: flat.result)
+            var flatParts = ["Flat pace \(flat.paceText)"]
             if let delta {
-                parts.append("Flat pace \(flatPace), delta \(delta), climb plus \(elevation)")
-            } else {
-                parts.append("Flat pace \(flatPace), climb plus \(elevation)")
+                flatParts.append("delta \(delta)")
             }
-            if quality.showsWarningPill {
-                parts.append("Quality: \(quality.displayLabel)")
+            if let elevation {
+                flatParts.append("climb plus \(elevation)")
+            }
+            parts.append(flatParts.joined(separator: ", "))
+            if flat.quality.showsWarningPill {
+                parts.append("Quality: \(flat.quality.displayLabel)")
             }
         }
         return parts.joined(separator: ". ")
@@ -784,7 +833,7 @@ struct OverviewTabView: View {
             parts.append(traceCoverage.accessibilityText)
         }
         #endif
-        if let distance = session.displayDistance {
+        if let distance = session.displayDistance, distance.value.isFinite, distance.value > 0 {
             parts.append(
                 "\(WorkoutTelemetryFormatting.formatDistance(meters: distance.value, activity: session.activity, units: units)), source \(distance.provenance.displayName)"
             )

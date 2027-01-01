@@ -106,7 +106,7 @@ struct WorkoutsTabView: View {
             .navigationTitle("Workouts")
             .navigationBarTitleDisplayMode(.large)
             .navigationDestination(for: UUID.self) { id in
-                WorkoutDetailView(appStore: appStore, sessionID: id, onOpenSettings: onOpenSettings)
+                WorkoutDetailView(appStore: appStore, sessionID: id)
             }
             .toolbar {
                 ToolbarItemGroup(placement: .topBarTrailing) {

@@ -42,7 +42,7 @@ public enum FlatEquivalentPaceEngine: Sendable {
             moving = data.unobservedSeconds
             for step in data.spans where step.speed > 0.5 { add(step.seconds, step.meters, step.grade) }
             if known == 0,
-               let watch = session.healthKitWorkout, watch.activeDurationSeconds > 0,
+               let watch = session.healthKitWorkout, watch.hasMatchingMachineDuration, watch.activeDurationSeconds > 0,
                let elevation = watch.elevationAscendedMeters, let meters = watch.watchTotalDistanceMeters,
                let grade = inclinePercent(elevationAscendedMeters: elevation, distanceMeters: meters) {
                 moving = 0

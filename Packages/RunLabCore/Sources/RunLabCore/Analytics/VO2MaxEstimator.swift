@@ -522,18 +522,54 @@ public enum VO2MaxEstimator: Sendable {
         return (vo2Max, meanVO2R, meanHRR)
     }
 
+    static func displayEstimate(data: RunData, profile: UserPhysiologyProfile) -> MetricAvailability<VO2MaxEstimate> {
+        let session = data.session
+        guard session.isIndoorRun, let workout = session.healthKitWorkout else {
+            return refused("Requires an indoor run with heart rate.")
+        }
+        let staged = estimate(session: session, profile: profile)
+        if staged.isAvailable { return staged }
+
+        let spans: [RunSpan]
+        let expectedDistance: Double?
+        if session.treadmillSession != nil {
+            spans = data.spans
+            expectedDistance = nil
+            guard spans.allSatisfy({ $0.speed <= 0.5 || $0.grade != nil }) else {
+                return refused("Missing treadmill incline.")
+            }
+        } else {
+            guard workout.hasMatchingMachineDuration, workout.elevationAscendedMeters == 0,
+                  let distance = workout.watchTotalDistanceMeters, distance.isFinite, distance > 0 else {
+                return refused("Missing treadmill workload.")
+            }
+            spans = buildWatchSpeedSpans(workout: workout)
+            expectedDistance = distance
+            guard spans.allSatisfy({ $0.seconds <= 30 }) else { return refused("Insufficient speed resolution.") }
+        }
+        var covered = 0.0
+        var meters = 0.0
+        for span in spans {
+            let interval = TimeIntervalWindow(start: span.start, end: span.end)
+            let seconds = data.windows.reduce(0.0) { $0 + $1.overlapDuration(with: interval) }
+            covered += seconds
+            meters += seconds * span.speed
+        }
+        if let distance = expectedDistance, abs(meters - distance) > 0.05 * distance {
+            return refused("Inconsistent speed and distance.")
+        }
+        guard !spans.isEmpty, covered >= 0.9 * session.activeDurationSeconds, data.coverage >= 0.6 else {
+            return refused("Insufficient speed or heart rate coverage.")
+        }
+        return fallbackEstimate(data: data, spans: spans, profile: profile)
+    }
+
     public static func estimateSingleRun(session: MatchedRunSession, profile: UserPhysiologyProfile) -> MetricAvailability<VO2MaxEstimate> {
         guard session.isIndoorRun else {
             return refused("RunLab estimates require an indoor run.")
         }
         let multi = estimate(session: session, profile: profile)
         if multi.isAvailable { return multi }
-
-        guard let target = profile.resolvedMaxHeartRate() else { return refused("Add age in Settings") }
-        let duration = session.activeDurationSeconds
-        guard duration.isFinite, duration >= 240 else { return refused("Needs 4+ min") }
-        let rhr = min(100, max(35, profile.restingHeartRateBPM ?? 60))
-        guard target.bpm > rhr + 20 else { return refused("Check HR in Settings") }
 
         let data = RunData(session)
         let spans: [RunSpan]
@@ -544,6 +580,17 @@ public enum VO2MaxEstimator: Sendable {
         } else {
             spans = []
         }
+
+        return fallbackEstimate(data: data, spans: spans, profile: profile)
+    }
+
+    private static func fallbackEstimate(data: RunData, spans: [RunSpan], profile: UserPhysiologyProfile) -> MetricAvailability<VO2MaxEstimate> {
+        let session = data.session
+        guard let target = profile.resolvedMaxHeartRate() else { return refused("Add age in Settings") }
+        let duration = session.activeDurationSeconds
+        guard duration.isFinite, duration >= 240 else { return refused("Needs 4+ min") }
+        let rhr = min(100, max(35, profile.restingHeartRateBPM ?? 60))
+        guard target.bpm > rhr + 20 else { return refused("Check HR in Settings") }
 
         let vo2Max: Double
         let slope: Double

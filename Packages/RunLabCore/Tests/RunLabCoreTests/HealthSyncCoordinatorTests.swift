@@ -505,33 +505,33 @@ struct HealthSyncCoordinatorTests {
     }
 
     @MainActor
-    @Test func v1BackfillPreferenceTriggersV2FullRefreshOnce() async throws {
+    @Test func v2BackfillPreferenceTriggersV3FullRefreshOnce() async throws {
         let now = Date(timeIntervalSince1970: 1_767_000_000)
-        let initialAnchor = Data("RunLab.workouts.v4:v1".utf8)
-        let v2Anchor = Data("RunLab.workouts.v4:v2".utf8)
+        let initialAnchor = Data("RunLab.workouts.v4:v2".utf8)
+        let v3Anchor = Data("RunLab.workouts.v4:v3".utf8)
         let incrementalAnchor = Data("RunLab.workouts.v4:incremental".utf8)
         let store = MockSessionStore(anchor: initialAnchor)
-        try await store.savePreferences(AppPreferences(healthHistoryBackfillVersion: 1))
+        try await store.savePreferences(AppPreferences(healthHistoryBackfillVersion: 2))
         let health = BackfillRecordingHealthService()
-        await health.setNextDelta(HealthSyncDelta(newAnchorData: v2Anchor, syncedAt: now))
+        await health.setNextDelta(HealthSyncDelta(newAnchorData: v3Anchor, syncedAt: now))
 
-        #expect(RunLabAppStore.currentHealthHistoryBackfillVersion == 2)
+        #expect(RunLabAppStore.currentHealthHistoryBackfillVersion == 3)
         let app = RunLabAppStore(store: store, healthService: health, nowProvider: { now })
         await app.bootstrap()
         app.markHealthAuthorizationAlreadyRequested()
-        #expect(app.preferences.healthHistoryBackfillVersion == 1)
+        #expect(app.preferences.healthHistoryBackfillVersion == 2)
 
         await app.syncIfStale(minimumInterval: 3600)
-        #expect(app.preferences.healthHistoryBackfillVersion == 2)
-        #expect(try await store.loadPreferences().healthHistoryBackfillVersion == 2)
-        #expect(try await store.loadHealthKitAnchor() == v2Anchor)
+        #expect(app.preferences.healthHistoryBackfillVersion == 3)
+        #expect(try await store.loadPreferences().healthHistoryBackfillVersion == 3)
+        #expect(try await store.loadHealthKitAnchor() == v3Anchor)
         #expect(await health.calls == [.init(anchor: initialAnchor, forceFullRefresh: true)])
 
         await health.setNextDelta(HealthSyncDelta(newAnchorData: incrementalAnchor, syncedAt: now.addingTimeInterval(120)))
         await app.syncIfStale(minimumInterval: 0)
         #expect(await health.calls == [
             .init(anchor: initialAnchor, forceFullRefresh: true),
-            .init(anchor: v2Anchor, forceFullRefresh: false)
+            .init(anchor: v3Anchor, forceFullRefresh: false)
         ])
         #expect(try await store.loadHealthKitAnchor() == incrementalAnchor)
     }

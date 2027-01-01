@@ -109,7 +109,7 @@ struct RunData: Sendable {
         if duration > 0 {
             return known.reduce(0) { $0 + $1.grade! * $1.seconds } / duration
         }
-        guard session.isIndoorFootWorkout, let watch = session.healthKitWorkout,
+        guard session.isIndoorFootWorkout, let watch = session.healthKitWorkout, watch.hasMatchingMachineDuration,
               let elevation = watch.elevationAscendedMeters,
               let meters = watch.watchTotalDistanceMeters else { return nil }
         return FlatEquivalentPaceEngine.inclinePercent(elevationAscendedMeters: elevation, distanceMeters: meters)
@@ -357,7 +357,7 @@ public enum WorkoutAnalyzer: Sendable {
             averageInclinePercent: data.grade, heartRateCoverageRatio: data.coverage,
             synchronizedTrace: includeTrace ? synchronizedTrace(session: session) : [],
             flatEquivalent: FlatEquivalentPaceEngine.evaluate(session: session),
-            vo2Max: VO2MaxEstimator.estimate(session: session, profile: profile),
+            vo2Max: VO2MaxEstimator.displayEstimate(data: data, profile: profile),
             cardiacDrift: session.isIndoorRun ? CardiacDriftAnalyzer.analyze(session: session) : indoorOnly(MethodVersion.cardiacDriftHalfMedian),
             efficiency: session.isIndoorRun ? EfficiencyAnalyzer.analyze(session: session) : indoorOnly(MethodVersion.efficiencyMetersPerBeat),
             biomechanics: session.activity.isFootActivity ? BiomechanicsAnalyzer.analyze(session: session) : indoorOnly(MethodVersion.biomechanicsSingleSource),

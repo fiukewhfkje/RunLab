@@ -232,6 +232,7 @@ public enum HealthSyncCoordinator: Sendable {
                     incomingWorkout.watchGroundContactTimeSamples = cached.watchGroundContactTimeSamples
                 }
                 incomingWorkout.watchTotalDistanceMeters = incomingWorkout.watchTotalDistanceMeters ?? cached.watchTotalDistanceMeters
+                incomingWorkout.fitnessMachineDurationSeconds = incomingWorkout.fitnessMachineDurationSeconds ?? cached.fitnessMachineDurationSeconds
                 incomingWorkout.elevationAscendedMeters = incomingWorkout.elevationAscendedMeters ?? cached.elevationAscendedMeters
                 incomingWorkout.cardioRecoveryBPM = incomingWorkout.cardioRecoveryBPM ?? cached.cardioRecoveryBPM
                 if incomingWorkout.activeKilocalories == nil {

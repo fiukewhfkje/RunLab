@@ -328,12 +328,14 @@ struct RunCompareView: View {
                         .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
                         .minimumScaleFactor(0.75)
 
-                    Text(paceText ?? "—")
-                        .font(.footnote.weight(.medium))
-                        .fontDesign(.rounded)
-                        .monospacedDigit()
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
+                    if let paceText {
+                        Text(paceText)
+                            .font(.footnote.weight(.medium))
+                            .fontDesign(.rounded)
+                            .monospacedDigit()
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
                 }
             }
             .padding(RunLabSpacing.md)
@@ -449,7 +451,7 @@ struct RunCompareView: View {
                         ? "0:00\(units.paceUnitShort)"
                         : "\(RunLabFormatting.formatSignedDurationDelta(seconds: delta))\(units.paceUnitShort)"
                 }
-                if paceA != "—" || paceB != "—" {
+                if paceA != "—", paceB != "—" {
                     rows.append(
                         ComparisonDisplayRow(
                             id: "avg_pace",
@@ -473,7 +475,7 @@ struct RunCompareView: View {
                     let converted = RunLabFormatting.speedValue(metersPerSecond: delta, units: units)
                     return formatSigned(converted, decimals: 1, suffix: " \(units.speedUnitShort)")
                 }
-                if spdTextA != "—" || spdTextB != "—" {
+                if spdTextA != "—", spdTextB != "—" {
                     rows.append(
                         ComparisonDisplayRow(
                             id: "avg_speed",
@@ -488,7 +490,7 @@ struct RunCompareView: View {
                 }
 
             case "flat_equiv_time":
-                guard row.runAFormatted != "—" || row.runBFormatted != "—" else { continue }
+                guard row.runAFormatted != "—", row.runBFormatted != "—" else { continue }
                 let flatA = analysisA.flatEquivalent.value?.estimatedFlatDurationSeconds
                 let flatB = analysisB.flatEquivalent.value?.estimatedFlatDurationSeconds
                 let isFaster = (flatA != nil && flatB != nil) ? ((flatB! - flatA!) <= -0.5) : false
@@ -507,14 +509,11 @@ struct RunCompareView: View {
             case "equiv_climb":
                 let climbA = resolvedClimbMeters(session: sessionA, analysis: analysisA)
                 let climbB = resolvedClimbMeters(session: sessionB, analysis: analysisB)
-                guard climbA != nil || climbB != nil else { continue }
-                let aText = climbA.map { RunLabFormatting.formatElevation(meters: $0, units: units) } ?? "—"
-                let bText = climbB.map { RunLabFormatting.formatElevation(meters: $0, units: units) } ?? "—"
-                let deltaText: String? = {
-                    guard let a = climbA, let b = climbB else { return nil }
-                    let converted = RunLabFormatting.elevationValue(meters: b - a, units: units)
-                    return formatSigned(converted, decimals: 0, suffix: " \(units.elevationUnitShort)")
-                }()
+                guard let climbA, let climbB else { continue }
+                let aText = RunLabFormatting.formatElevation(meters: climbA, units: units)
+                let bText = RunLabFormatting.formatElevation(meters: climbB, units: units)
+                let converted = RunLabFormatting.elevationValue(meters: climbB - climbA, units: units)
+                let deltaText = formatSigned(converted, decimals: 0, suffix: " \(units.elevationUnitShort)")
                 let isIndoorClimb = analysisA.flatEquivalent.value != nil || analysisB.flatEquivalent.value != nil
                 rows.append(
                     ComparisonDisplayRow(
@@ -529,7 +528,7 @@ struct RunCompareView: View {
                 )
 
             default:
-                guard row.runAFormatted != "—" || row.runBFormatted != "—" else { continue }
+                guard row.runAFormatted != "—", row.runBFormatted != "—" else { continue }
                 rows.append(
                     ComparisonDisplayRow(
                         id: row.id,
@@ -546,29 +545,15 @@ struct RunCompareView: View {
 
         let vo2A = appStore.effectiveVO2Max(for: sessionA.id).value?.vo2MaxMLKgMin
         let vo2B = appStore.effectiveVO2Max(for: sessionB.id).value?.vo2MaxMLKgMin
-        if let a = vo2A, a.isFinite, a > 0 {
-            let bVal = (vo2B?.isFinite == true && (vo2B ?? 0) > 0) ? vo2B : nil
-            let delta = bVal.map { $0 - a }
+        if let a = vo2A, a.isFinite, a > 0, let b = vo2B, b.isFinite, b > 0 {
             rows.append(
                 ComparisonDisplayRow(
                     id: "vo2_max",
                     label: "VO₂ Max",
                     runAValue: String(format: "%.1f", a),
-                    runBValue: bVal.map { String(format: "%.1f", $0) } ?? "—",
-                    deltaText: delta.map { formatSigned($0, decimals: 1, suffix: "") },
-                    isPositiveDelta: (delta ?? 0) >= 0.1,
-                    provenance: .experimentalEstimate
-                )
-            )
-        } else if let b = vo2B, b.isFinite, b > 0 {
-            rows.append(
-                ComparisonDisplayRow(
-                    id: "vo2_max",
-                    label: "VO₂ Max",
-                    runAValue: "—",
                     runBValue: String(format: "%.1f", b),
-                    deltaText: nil,
-                    isPositiveDelta: false,
+                    deltaText: formatSigned(b - a, decimals: 1, suffix: ""),
+                    isPositiveDelta: b - a >= 0.1,
                     provenance: .experimentalEstimate
                 )
             )

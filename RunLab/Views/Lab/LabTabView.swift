@@ -61,7 +61,7 @@ struct LabTabView: View {
             }
             .background(RunLabTheme.canvasBackground.ignoresSafeArea())
             .navigationDestination(for: UUID.self) { id in
-                WorkoutDetailView(appStore: appStore, sessionID: id, onOpenSettings: onOpenSettings)
+                WorkoutDetailView(appStore: appStore, sessionID: id)
             }
             .navigationTitle("Progress")
             .navigationBarTitleDisplayMode(.large)

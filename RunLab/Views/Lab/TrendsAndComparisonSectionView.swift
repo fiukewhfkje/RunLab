@@ -16,17 +16,19 @@ struct TrendsAndComparisonSectionView: View {
         let volumeSamples: [VolumeSessionSample] = sessions.compactMap { session in
             guard session.startDate <= now else { return nil }
             let analysis = appStore.analysisBySessionID[session.id]
-            let distance = session.primaryDistanceMeters?.value
+            let rawDistance = session.primaryDistanceMeters?.value
                 ?? analysis?.flatEquivalent.value?.actualDistanceMeters
                 ?? 0
-            let elevation = RecordsAndStatsEngine.climbMeters(for: session) ?? 0
-            guard distance.isFinite, elevation.isFinite, distance > 0 || elevation > 0 else { return nil }
+            let rawElevation = RecordsAndStatsEngine.climbMeters(for: session) ?? 0
+            let distance = rawDistance.isFinite ? max(0, rawDistance) : 0
+            let elevation = rawElevation.isFinite ? max(0, rawElevation) : 0
+            guard distance > 0 || elevation > 0 else { return nil }
             return VolumeSessionSample(
                 id: session.id,
                 date: session.startDate,
                 indoor: session.isIndoorRun,
-                distanceMeters: max(0, distance),
-                elevationGainMeters: max(0, elevation)
+                distanceMeters: distance,
+                elevationGainMeters: elevation
             )
         }
         let recovery = sessions.compactMap { session -> TrendPoint? in
@@ -39,7 +41,9 @@ struct TrendsAndComparisonSectionView: View {
         let hasClimb = volumeSamples.contains { $0.elevationGainMeters > 0 }
 
         let indoor = appStore.indoorRuns.reversed().compactMap { session -> TrendPoint? in
-            guard let estimate = appStore.effectiveVO2Max(for: session.id).value
+            guard let estimate = appStore.effectiveVO2Max(for: session.id).value,
+                  estimate.vo2MaxMLKgMin.isFinite,
+                  estimate.vo2MaxMLKgMin > 0
             else { return nil }
             return TrendPoint(
                 id: session.id,
@@ -54,8 +58,9 @@ struct TrendsAndComparisonSectionView: View {
             !session.isIndoorFootWorkout
                 && (session.activity == .running || session.activity == .walking || session.activity == .hiking)
         }
-        let outdoor: [TrendPoint] = appStore.activeOutdoorVO2Samples.reversed().map { sample in
-            TrendPoint(
+        let outdoor: [TrendPoint] = appStore.activeOutdoorVO2Samples.reversed().compactMap { sample in
+            guard sample.vo2MaxMLKgMin.isFinite, sample.vo2MaxMLKgMin > 0 else { return nil }
+            return TrendPoint(
                 id: sample.id,
                 sessionID: Self.matchingOutdoorSessionID(for: sample.date, in: outdoorCandidates),
                 date: sample.date,
@@ -109,7 +114,7 @@ struct TrendsAndComparisonSectionView: View {
                 ContentUnavailableView(
                     "No Trends Yet",
                     systemImage: "chart.xyaxis.line",
-                    description: Text("Add a run with distance data.")
+                    description: Text("Record a run to see trends.")
                 )
             }
         }
@@ -349,14 +354,22 @@ private struct VolumeTrendCardContent: View {
             }
         }
 
-        HStack(spacing: RunLabSpacing.md) {
-            legendSwatch(label: "Indoor", color: RunLabTheme.vo2)
-            legendSwatch(label: "Outdoor", color: activeColor)
-            Spacer(minLength: 0)
-        }
-        .contentShape(Rectangle())
-        .onTapGesture {
-            if selectedBarID != nil { selectedBarID = nil }
+        let hasIndoor = currentBars.contains { $0.indoorValue > 0 }
+        let hasOutdoor = currentBars.contains { $0.outdoorValue > 0.0001 }
+        if hasIndoor || hasOutdoor {
+            HStack(spacing: RunLabSpacing.md) {
+                if hasIndoor {
+                    legendSwatch(label: "Indoor", color: RunLabTheme.vo2)
+                }
+                if hasOutdoor {
+                    legendSwatch(label: "Outdoor", color: activeColor)
+                }
+                Spacer(minLength: 0)
+            }
+            .contentShape(Rectangle())
+            .onTapGesture {
+                if selectedBarID != nil { selectedBarID = nil }
+            }
         }
     }
 
@@ -1085,7 +1098,7 @@ private struct VO2HistoryChart: View {
         .frame(height: 184)
         .transaction { $0.animation = nil }
         .sensoryFeedback(.selection, trigger: selectedPointID) { _, new in new != nil }
-        .accessibilityLabel("VO₂ Max history, \(points.count) readings")
+        .accessibilityLabel("VO₂ Max history, \(points.count == 1 ? "1 reading" : "\(points.count) readings")")
 
         if let window = scrollableWindowSeconds {
             baseChart

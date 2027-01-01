@@ -5,13 +5,11 @@ import UniformTypeIdentifiers
 struct WorkoutDetailView: View {
     @Bindable var appStore: RunLabAppStore
     let sessionID: UUID
-    var onOpenSettings: (() -> Void)? = nil
 
     @Environment(\.dismiss) private var dismiss
     @Environment(\.calendar) private var calendar
     @Environment(\.dynamicTypeSize) private var typeSize
     @State private var manual = false
-    @State private var focusInclineOnManual = false
     @State private var beltID: UUID?
     @State private var exporting = false
     @State private var document: RunCSV?
@@ -121,8 +119,7 @@ struct WorkoutDetailView: View {
         .sheet(isPresented: $manual) {
             ManualConsoleEntrySheet(
                 appStore: appStore,
-                existingSessionID: run?.id ?? sessionID,
-                focusIncline: focusInclineOnManual
+                existingSessionID: run?.id ?? sessionID
             )
         }
         .sheet(isPresented: $showShareCard) {
@@ -203,13 +200,11 @@ struct WorkoutDetailView: View {
     @ViewBuilder
     private func actions(_ run: MatchedRunSession) -> some View {
         if run.isIndoorFootWorkout && run.treadmillSession == nil {
-            Button("Add Incline", systemImage: "arrow.up.right") {
-                focusInclineOnManual = true
+            Button("Add Treadmill Details", systemImage: "figure.run.treadmill") {
                 manual = true
             }
         } else if (run.isIndoorFootWorkout || run.isManualOnly) && run.treadmillSession?.manualEntry != nil {
             Button(run.isRun ? "Edit Run" : "Edit Workout", systemImage: "pencil.line") {
-                focusInclineOnManual = false
                 manual = true
             }
         }
@@ -217,16 +212,16 @@ struct WorkoutDetailView: View {
 
     private func content(_ run: MatchedRunSession) -> some View {
         let analysis = appStore.analysis(for: run.id)
+        let stats = computedHeroStats(run: run, analysis: analysis)
         return ScrollView {
             VStack(alignment: .leading, spacing: RunLabSpacing.lg) {
-                heroSummary(run, analysis: analysis)
+                heroSummary(run, stats: stats)
 
                 #if PERSONAL
                 if run.isIndoorFootWorkout, !run.isDemo, let watch = run.healthKitWorkout {
                     SavedTraceLabel(start: watch.startDate, end: watch.endDate)
                 }
                 #endif
-                warningsBanner(run)
 
                 if let analysis {
                     if run.isIndoorRun, case let .available(result, _, quality, _, _) = analysis.flatEquivalent {
@@ -234,23 +229,22 @@ struct WorkoutDetailView: View {
                     }
 
                     let intervals = run.isIndoorRun ? (analysis.intervals.value?.intervals ?? []) : []
-                    if WorkoutTelemetryFormatting.hasPlottableChartData(session: run, analysis: analysis) {
-                        SynchronizedChartsView(
-                            trace: analysis.synchronizedTrace,
-                            intervals: intervals,
-                            units: units,
-                            session: run
-                        )
-                    }
+                    SynchronizedChartsView(
+                        trace: analysis.synchronizedTrace,
+                        intervals: intervals,
+                        units: units,
+                        session: run
+                    )
 
-                    let rows = secondaryMetricRows(analysis, run: run)
+                    let rows = secondaryMetricRows(analysis, run: run, heroIDs: Set(stats.map(\.id)))
                     if !rows.isEmpty {
-                        heading("Metrics")
-                        metricsCard(rows)
+                        VStack(alignment: .leading, spacing: RunLabSpacing.sm) {
+                            heading("Metrics")
+                            metricsCard(rows)
+                        }
                     }
 
                     if run.isIndoorRun, let intervalResult = analysis.intervals.value, !intervalResult.intervals.isEmpty {
-                        heading("Intervals")
                         intervalsSection(intervalResult)
                     }
                 }
@@ -285,43 +279,34 @@ struct WorkoutDetailView: View {
 
     private func computedHeroStats(
         run: MatchedRunSession,
-        analysis: WorkoutAnalysisSnapshot?,
-        avgSpeed: Double?,
-        includeTime: Bool
+        analysis: WorkoutAnalysisSnapshot?
     ) -> [HeroStat] {
+        let primaryDistance = run.displayDistance
+        let avgSpeed: Double? = {
+            if let speed = analysis?.averageSpeedMetersPerSecond, speed.isFinite, speed > 0.1 {
+                return speed
+            }
+            guard let distance = primaryDistance?.value, run.activeDurationSeconds > 0 else { return nil }
+            return distance / run.activeDurationSeconds
+        }()
         var items: [HeroStat] = []
-        if includeTime {
+        if primaryDistance != nil, run.activeDurationSeconds > 0 {
             items.append(HeroStat(id: "time", label: "Time", value: RunLabFormatting.formatWorkoutTime(run.activeDurationSeconds), tint: .primary))
         }
-        if run.activity.usesDistance, let avgSpeed {
+        if run.activity.usesDistance, let avgSpeed, let formatted = WorkoutTelemetryFormatting.speedOrPace(avgSpeed, activity: run.activity, units: units) {
             let mode = WorkoutTelemetryFormatting.speedDisplayMode(for: run.activity)
             let label = mode == .speed ? "Speed" : "Pace"
-            let formatted = WorkoutTelemetryFormatting.formatSpeedOrPace(
-                metersPerSecond: avgSpeed,
-                activity: run.activity,
-                units: units
-            )
             items.append(HeroStat(id: "speed_pace", label: label, value: formatted, tint: RunLabTheme.speed))
         }
-        if let hr = analysis?.averageHeartRateBPM {
+        if let hr = analysis?.averageHeartRateBPM, hr.isFinite, hr > 0 {
             items.append(HeroStat(id: "avg_hr", label: "Avg HR", value: "\(number(hr, 0)) bpm", tint: RunLabTheme.heartRate))
         }
 
-        if run.isIndoorRun {
-            if let grade = analysis?.averageInclinePercent {
-                items.append(HeroStat(id: "grade", label: "Grade", value: RunLabFormatting.formatGrade(percent: grade), tint: RunLabTheme.incline))
-            } else if let peak = analysis?.peakHeartRateBPM {
-                items.append(HeroStat(id: "peak_hr", label: "Peak HR", value: "\(number(peak, 0)) bpm", tint: RunLabTheme.heartRate))
-            }
-        } else if run.activity == .swimming {
-            if let peak = analysis?.peakHeartRateBPM {
-                items.append(HeroStat(id: "peak_hr", label: "Peak HR", value: "\(number(peak, 0)) bpm", tint: RunLabTheme.heartRate))
-            }
-        } else if run.isIndoorFootWorkout, let grade = analysis?.averageInclinePercent {
+        if run.isIndoorFootWorkout, let grade = analysis?.averageInclinePercent, grade.isFinite {
             items.append(HeroStat(id: "grade", label: "Grade", value: RunLabFormatting.formatGrade(percent: grade), tint: RunLabTheme.incline))
-        } else if let climb = climbMeters(for: run) {
+        } else if !run.isIndoorRun, let climb = climbMeters(for: run) {
             items.append(HeroStat(id: "climb", label: "Climb", value: "+\(RunLabFormatting.formatElevation(meters: climb, units: units))", tint: RunLabTheme.incline))
-        } else if let peak = analysis?.peakHeartRateBPM {
+        } else if let peak = analysis?.peakHeartRateBPM, peak.isFinite, peak > 0 {
             items.append(HeroStat(id: "peak_hr", label: "Peak HR", value: "\(number(peak, 0)) bpm", tint: RunLabTheme.heartRate))
         }
 
@@ -342,18 +327,8 @@ struct WorkoutDetailView: View {
         return elevation
     }
 
-    private func heroSummary(_ run: MatchedRunSession, analysis: WorkoutAnalysisSnapshot?) -> some View {
+    private func heroSummary(_ run: MatchedRunSession, stats: [HeroStat]) -> some View {
         let primaryDistance = run.displayDistance
-        let avgSpeed: Double? = {
-            if let s = analysis?.averageSpeedMetersPerSecond, s > 0.1, s.isFinite {
-                return s
-            }
-            if let d = primaryDistance?.value, d > 0, run.activeDurationSeconds > 0 {
-                return d / run.activeDurationSeconds
-            }
-            return nil
-        }()
-        let stats = computedHeroStats(run: run, analysis: analysis, avgSpeed: avgSpeed, includeTime: primaryDistance != nil)
         let dateStyle = Date.FormatStyle.dateTime.weekday(.abbreviated).month(.abbreviated).day().hour().minute()
         let thisYear = calendar.isDate(run.startDate, equalTo: .now, toGranularity: .year)
         let dateLabel = Label {
@@ -398,11 +373,8 @@ struct WorkoutDetailView: View {
             }
 
             if !stats.isEmpty {
-                Divider()
                 heroStatStrip(stats)
             }
-
-            Divider()
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.top, RunLabSpacing.xs)
@@ -417,28 +389,22 @@ struct WorkoutDetailView: View {
 
     @ViewBuilder
     private func heroStatStrip(_ stats: [HeroStat]) -> some View {
-        if typeSize.isAccessibilitySize {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: RunLabSpacing.md) {
+                ForEach(stats) { stat in
+                    heroStatCell(stat.label, stat.value, tint: stat.tint)
+                        .fixedSize()
+                    if stat.id != stats.last?.id { Spacer(minLength: 0) }
+                }
+            }
             LazyVGrid(
-                columns: [
-                    GridItem(.flexible(), alignment: .leading),
-                    GridItem(.flexible(), alignment: .leading)
-                ],
-                spacing: RunLabSpacing.sm
+                columns: [GridItem(.adaptive(minimum: typeSize.isAccessibilitySize ? 220 : 132), alignment: .leading)],
+                spacing: RunLabSpacing.md
             ) {
                 ForEach(stats) { stat in
                     heroStatCell(stat.label, stat.value, tint: stat.tint)
                 }
             }
-        } else {
-            HStack(spacing: RunLabSpacing.md) {
-                ForEach(Array(stats.enumerated()), id: \.element.id) { index, stat in
-                    if index > 0 {
-                        Divider()
-                    }
-                    heroStatCell(stat.label, stat.value, tint: stat.tint)
-                }
-            }
-            .fixedSize(horizontal: false, vertical: true)
         }
     }
 
@@ -451,36 +417,10 @@ struct WorkoutDetailView: View {
                 .font(.headline.weight(.semibold))
                 .fontDesign(.rounded)
                 .foregroundStyle(tint)
-                .lineLimit(1)
-                .minimumScaleFactor(0.75)
+                .fixedSize(horizontal: false, vertical: true)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .combine)
-    }
-
-    @ViewBuilder
-    private func warningsBanner(_ run: MatchedRunSession) -> some View {
-        let belt = run.treadmillSession
-        let warnings = (belt?.parserWarnings ?? []) + (run.matchMetadata?.warnings ?? [])
-        if !warnings.isEmpty {
-            VStack(alignment: .leading, spacing: RunLabSpacing.xs) {
-                ForEach(warnings.indices, id: \.self) { index in
-                    Label(warnings[index], systemImage: "exclamationmark.triangle")
-                        .font(.caption)
-                        .foregroundStyle(RunLabTheme.warning)
-                }
-            }
-            .padding(RunLabSpacing.md)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(
-                RunLabTheme.warning.opacity(0.10),
-                in: RoundedRectangle(cornerRadius: RunLabRadius.compact, style: .continuous)
-            )
-            .overlay {
-                RoundedRectangle(cornerRadius: RunLabRadius.compact, style: .continuous)
-                    .strokeBorder(RunLabTheme.warning.opacity(0.25), lineWidth: 1)
-            }
-        }
     }
 
     private struct MetricRow: Identifiable {
@@ -490,76 +430,13 @@ struct WorkoutDetailView: View {
         let unit: String?
         let subtitle: String?
         let accent: Color?
-        var isPlaceholder: Bool = false
-        var action: (() -> Void)? = nil
     }
 
-    private func secondaryMetricRows(_ analysis: WorkoutAnalysisSnapshot, run: MatchedRunSession) -> [MetricRow] {
+    private func secondaryMetricRows(_ analysis: WorkoutAnalysisSnapshot, run: MatchedRunSession, heroIDs: Set<String>) -> [MetricRow] {
         var rows: [MetricRow] = []
-        let primaryDistance = run.displayDistance
-        let avgSpeed: Double? = {
-            if let s = analysis.averageSpeedMetersPerSecond, s > 0.1, s.isFinite {
-                return s
-            }
-            if let d = primaryDistance?.value, d > 0, run.activeDurationSeconds > 0 {
-                return d / run.activeDurationSeconds
-            }
-            return nil
-        }()
-        let heroIDs = Set(
-            computedHeroStats(run: run, analysis: analysis, avgSpeed: avgSpeed, includeTime: primaryDistance != nil)
-                .map(\.id)
-        )
-
-        if run.isIndoorRun {
-            let vo2Result = appStore.effectiveVO2Max(for: run.id)
-            switch vo2Result {
-            case .available(let v, _, _, _, _):
-                rows.append(
-                    MetricRow(
-                        id: "vo2max",
-                        title: "VO₂ Max",
-                        value: number(v.vo2MaxMLKgMin),
-                        unit: nil,
-                        subtitle: nil,
-                        accent: RunLabTheme.vo2
-                    )
-                )
-            case .unavailable(let reason, _, _):
-                if reason.localizedCaseInsensitiveContains("Settings"), let onOpenSettings {
-                    rows.append(
-                        MetricRow(
-                            id: "vo2max_unavailable",
-                            title: "VO₂ Max",
-                            value: "Settings",
-                            unit: nil,
-                            subtitle: nil,
-                            accent: RunLabTheme.tint,
-                            isPlaceholder: true,
-                            action: onOpenSettings
-                        )
-                    )
-                }
-            }
-
-            if !analysis.flatEquivalent.isAvailable,
-               run.treadmillSession == nil || run.treadmillSession?.manualEntry != nil {
-                rows.append(
-                    MetricRow(
-                        id: "flat_pace_add",
-                        title: "Flat Pace",
-                        value: "Add incline",
-                        unit: nil,
-                        subtitle: nil,
-                        accent: RunLabTheme.tint,
-                        isPlaceholder: true,
-                        action: {
-                            focusInclineOnManual = true
-                            manual = true
-                        }
-                    )
-                )
-            }
+        if run.isIndoorRun, let estimate = appStore.effectiveVO2Max(for: run.id).value {
+            rows.append(MetricRow(id: "vo2max", title: "VO₂ Max", value: number(estimate.vo2MaxMLKgMin),
+                                  unit: nil, subtitle: nil, accent: RunLabTheme.vo2))
         }
 
         if !heroIDs.contains("peak_hr"), let peak = analysis.peakHeartRateBPM, peak.isFinite, peak > 0 {
@@ -592,7 +469,7 @@ struct WorkoutDetailView: View {
 
         if run.activity.isFootActivity {
             let stepSummary = WorkoutTelemetryFormatting.stepCountSummary(for: run, analysis: analysis)
-            if let cadence = stepSummary?.cadenceSPM {
+            if let cadence = stepSummary?.cadenceSPM, cadence.isFinite, cadence > 0 {
                 rows.append(
                     MetricRow(
                         id: "cadence",
@@ -735,81 +612,37 @@ struct WorkoutDetailView: View {
         .runLabSurface()
     }
 
-    @ViewBuilder
     private func metricCardRow(_ row: MetricRow) -> some View {
-        let content = Group {
-            if typeSize.isAccessibilitySize {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(row.title)
-                        .font(.subheadline.weight(.medium))
-                        .foregroundStyle(.primary)
-                    HStack(alignment: .firstTextBaseline, spacing: RunLabSpacing.xs) {
-                        Text(row.value)
-                            .font(row.isPlaceholder ? .subheadline.weight(.medium) : .headline.weight(.bold))
-                            .fontDesign(.rounded)
-                            .foregroundStyle(row.accent ?? .primary)
-                        if let unit = row.unit {
-                            Text(unit)
-                                .font(.caption.weight(.medium))
-                                .foregroundStyle(.secondary)
-                        }
-                    }
-                    if let subtitle = row.subtitle {
-                        Text(subtitle)
-                            .font(.caption)
-                            .fontDesign(.rounded)
-                            .foregroundStyle(.secondary)
-                    }
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-            } else {
-                HStack(alignment: .center, spacing: RunLabSpacing.md) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(row.title)
-                            .font(.subheadline.weight(.medium))
-                            .foregroundStyle(.primary)
-                        if let subtitle = row.subtitle {
-                            Text(subtitle)
-                                .font(.caption)
-                                .fontDesign(.rounded)
-                                .foregroundStyle(.secondary)
-                        }
-                    }
-                    Spacer(minLength: RunLabSpacing.sm)
-                    HStack(alignment: .firstTextBaseline, spacing: RunLabSpacing.xs) {
-                        Text(row.value)
-                            .font(row.isPlaceholder ? .subheadline.weight(.medium) : .headline.weight(.bold))
-                            .fontDesign(.rounded)
-                            .foregroundStyle(row.accent ?? .primary)
-                            .multilineTextAlignment(.trailing)
-                        if let unit = row.unit {
-                            Text(unit)
-                                .font(.caption.weight(.medium))
-                                .foregroundStyle(.secondary)
-                        }
-                        if row.action != nil {
-                            Image(systemName: "chevron.right")
-                                .font(.caption.weight(.semibold))
-                                .foregroundStyle(.tertiary)
-                        }
-                    }
+        let layout = typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: RunLabSpacing.xs))
+            : AnyLayout(HStackLayout(spacing: RunLabSpacing.md))
+        return layout {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(row.title)
+                    .font(.subheadline.weight(.medium))
+                if let subtitle = row.subtitle {
+                    Text(subtitle)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
                 }
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            HStack(alignment: .firstTextBaseline, spacing: RunLabSpacing.xs) {
+                Text(row.value)
+                    .font(.headline.bold())
+                    .foregroundStyle(row.accent ?? .primary)
+                if let unit = row.unit {
+                    Text(unit)
+                        .font(.caption.weight(.medium))
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .fontDesign(.rounded)
+            .layoutPriority(1)
         }
         .padding(.vertical, RunLabSpacing.md)
         .frame(minHeight: 44)
-        .contentShape(Rectangle())
-
-        if let action = row.action {
-            Button(action: action) {
-                content
-            }
-            .buttonStyle(.plain)
-            .accessibilityElement(children: .combine)
-        } else {
-            content
-                .accessibilityElement(children: .combine)
-        }
+        .accessibilityElement(children: .combine)
     }
 
     private func formatSplitDistance(_ meters: Double, unit: UnitPreference) -> String {
@@ -819,7 +652,13 @@ struct WorkoutDetailView: View {
     @ViewBuilder
     private func splitsSection(_ result: WorkoutSplitsResult, run: MatchedRunSession) -> some View {
         let mode = WorkoutTelemetryFormatting.speedDisplayMode(for: run.activity)
-        let speedLabel = mode == .speed ? "Speed" : "Pace"
+        let hasPace = result.splits.contains { split in
+            guard let speed = split.averageSpeedMetersPerSecond else { return false }
+            return WorkoutTelemetryFormatting.speedOrPace(speed, activity: run.activity, units: result.unit) != nil
+        }
+        let speedLabel = hasPace ? (mode == .speed ? "Speed" : "Pace") : nil
+        let gradeLabel = result.splits.contains { $0.averageInclinePercent != nil } ? "Grade" : nil
+        let detailLabel = [speedLabel, gradeLabel].compactMap { $0 }.joined(separator: " · ")
         let splitTimes = RunLabFormatting.splitTimes(result.splits.map(\.durationSeconds))
         let fullSpeeds = result.splits.filter { !$0.isPartial }.compactMap(\.averageSpeedMetersPerSecond)
         let allSpeeds = result.splits.compactMap(\.averageSpeedMetersPerSecond)
@@ -833,19 +672,17 @@ struct WorkoutDetailView: View {
 
         VStack(alignment: .leading, spacing: RunLabSpacing.sm) {
             heading("Splits")
-            if let note = result.note, result.isIncompleteCoverage && !result.hasAnyGaps {
-                Label(note, systemImage: "exclamationmark.triangle")
-                    .font(.caption)
-                    .foregroundStyle(RunLabTheme.warning)
-            }
-
             VStack(spacing: 0) {
                 if !typeSize.isAccessibilitySize {
                     HStack(spacing: RunLabSpacing.sm) {
                         Text(result.unit == .imperial ? "Mi" : "Km")
                             .frame(width: 48, alignment: .leading)
-                        Text(speedLabel)
-                            .frame(maxWidth: .infinity, alignment: .leading)
+                        if !detailLabel.isEmpty {
+                            Text(detailLabel)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                        } else {
+                            Spacer(minLength: 0)
+                        }
                         Text("Time")
                             .frame(width: 56, alignment: .trailing)
                         if showAvgHR {
@@ -889,16 +726,9 @@ struct WorkoutDetailView: View {
         maxSpeed: Double?,
         showAvgHR: Bool
     ) -> some View {
-        let paceText: String = {
-            guard let speed = split.averageSpeedMetersPerSecond else { return "—" }
-            return WorkoutTelemetryFormatting.formatSpeedOrPace(
-                metersPerSecond: speed,
-                activity: run.activity,
-                units: unit
-            )
-        }()
+        let paceText = split.averageSpeedMetersPerSecond.flatMap { WorkoutTelemetryFormatting.speedOrPace($0, activity: run.activity, units: unit) }
         let barFraction: Double? = {
-            guard let maxSpeed, maxSpeed > 0, let speed = split.averageSpeedMetersPerSecond, speed > 0 else {
+            guard paceText != nil, let maxSpeed, maxSpeed > 0, let speed = split.averageSpeedMetersPerSecond, speed > 0 else {
                 return nil
             }
             return min(1.0, max(0.12, speed / maxSpeed))
@@ -911,8 +741,7 @@ struct WorkoutDetailView: View {
             paceText,
             "active time \(timeText)",
             split.averageHeartRateBPM.map { "average heart rate \(bpm($0)) bpm" },
-            split.averageInclinePercent.map { "grade \(RunLabFormatting.formatGrade(percent: $0))" },
-            split.hasGap ? "signal gap \(time(split.gapDurationSeconds))" : nil
+            split.averageInclinePercent.map { "grade \(RunLabFormatting.formatGrade(percent: $0))" }
         ].compactMap { $0 }
 
         let rowContent = Group {
@@ -930,10 +759,10 @@ struct WorkoutDetailView: View {
                         }
                         Spacer()
                     }
-                    Text("\(paceText) · \(timeText)")
+                    Text([paceText, timeText].compactMap { $0 }.joined(separator: " · "))
                         .font(.subheadline.weight(.semibold))
                         .fontDesign(.rounded)
-                    HStack(spacing: RunLabSpacing.sm) {
+                    if split.averageHeartRateBPM != nil || split.averageInclinePercent != nil {
                         if let hr = split.averageHeartRateBPM {
                             Text("\(bpm(hr)) bpm")
                                 .font(.caption)
@@ -947,7 +776,6 @@ struct WorkoutDetailView: View {
                                 .foregroundStyle(RunLabTheme.incline)
                         }
                     }
-                    splitFlagLine(split)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             } else {
@@ -973,12 +801,14 @@ struct WorkoutDetailView: View {
 
                     VStack(alignment: .leading, spacing: 3) {
                         HStack(alignment: .firstTextBaseline, spacing: RunLabSpacing.xs) {
-                            Text(paceText)
-                                .font(.subheadline.weight(.semibold))
-                                .fontDesign(.rounded)
-                                .foregroundStyle(.primary)
-                                .lineLimit(1)
-                                .minimumScaleFactor(0.8)
+                            if let paceText {
+                                Text(paceText)
+                                    .font(.subheadline.weight(.semibold))
+                                    .fontDesign(.rounded)
+                                    .foregroundStyle(.primary)
+                                    .lineLimit(1)
+                                    .minimumScaleFactor(0.8)
+                            }
                             if let grade = split.averageInclinePercent {
                                 Text(RunLabFormatting.formatGrade(percent: grade))
                                     .font(.caption2.weight(.medium))
@@ -1001,8 +831,6 @@ struct WorkoutDetailView: View {
                             .frame(height: 3)
                             .accessibilityHidden(true)
                         }
-
-                        splitFlagLine(split)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
 
@@ -1015,7 +843,7 @@ struct WorkoutDetailView: View {
                         .frame(width: 56, alignment: .trailing)
 
                     if showAvgHR {
-                        Text(bpm(split.averageHeartRateBPM))
+                        Text(split.averageHeartRateBPM.map { bpm($0) } ?? "")
                             .font(.subheadline)
                             .fontDesign(.rounded)
                             .foregroundStyle(split.averageHeartRateBPM != nil ? RunLabTheme.heartRate : .secondary)
@@ -1037,66 +865,26 @@ struct WorkoutDetailView: View {
     }
 
     @ViewBuilder
-    private func splitFlagLine(_ split: WorkoutSplit) -> some View {
-        if split.hasGap {
-            Text("Gap \(time(split.gapDurationSeconds))")
-                .foregroundStyle(RunLabTheme.warning)
-                .font(.caption2.weight(.medium))
-                .fontDesign(.rounded)
-        }
-    }
-
-    @ViewBuilder
     private func intervalsSection(_ intervalResult: IntervalAnalysisResult) -> some View {
         let intervals = intervalResult.intervals
-        let showHRR = intervals.contains { $0.heartRateRecovery30sBPM != nil || $0.heartRateRecovery60sBPM != nil }
-        let baselinePace = RunLabFormatting.formatPace(
-            metersPerSecond: intervalResult.baselineSpeedMetersPerSecond,
-            units: units
-        )
-
+        let baseline = WorkoutTelemetryFormatting.speedOrPace(intervalResult.baselineSpeedMetersPerSecond, activity: .running, units: units)
+        let recovery = recoveryText(intervalResult.meanHRR30sBPM, intervalResult.meanHRR60sBPM)
         VStack(alignment: .leading, spacing: RunLabSpacing.sm) {
-            Text("\(intervals.count) intervals · Baseline \(baselinePace)")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-
-            VStack(spacing: 0) {
-                if !typeSize.isAccessibilitySize {
-                    HStack(spacing: 6) {
-                        Text("#")
-                            .frame(width: 20, alignment: .leading)
-                        Text("Work")
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                        Text("Pace")
-                            .frame(width: 58, alignment: .trailing)
-                        Text(showHRR ? "HR" : "Avg / Peak")
-                            .frame(width: showHRR ? 56 : 70, alignment: .trailing)
-                        if showHRR {
-                            Text("HRR")
-                                .frame(width: 44, alignment: .trailing)
-                        }
-                    }
-                    .font(.caption2.weight(.semibold))
+            heading("Intervals")
+            if let baseline {
+                Text("\(intervals.count) intervals · Baseline \(baseline)")
+                    .font(.caption)
                     .foregroundStyle(.secondary)
-                    .padding(.vertical, RunLabSpacing.sm)
-                    Divider()
-                }
-
+            }
+            VStack(spacing: 0) {
                 ForEach(Array(intervals.enumerated()), id: \.element.id) { index, interval in
-                    if index > 0 {
-                        Divider()
-                    }
-                    intervalRow(
-                        interval,
-                        showHRR: showHRR
-                    )
+                    if index > 0 { Divider() }
+                    intervalRow(interval)
                 }
-
-                if intervalResult.meanHRR30sBPM != nil || intervalResult.meanHRR60sBPM != nil {
+                if intervals.count > 1, !recovery.isEmpty {
                     Divider()
-                    Text("Mean HRR · 30s \(hrrValue(intervalResult.meanHRR30sBPM)) · 60s \(hrrValue(intervalResult.meanHRR60sBPM)) bpm")
-                        .font(.caption2.weight(.medium))
-                        .fontDesign(.rounded)
+                    Text("Mean HRR · \(recovery)")
+                        .font(.caption.weight(.medium))
                         .foregroundStyle(.secondary)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(.vertical, RunLabSpacing.sm)
@@ -1109,142 +897,57 @@ struct WorkoutDetailView: View {
         }
     }
 
-    @ViewBuilder
-    private func intervalRow(_ interval: DetectedInterval, showHRR: Bool) -> some View {
-        let paceText = RunLabFormatting.formatPace(metersPerSecond: interval.meanSpeedMetersPerSecond, units: units)
-        let distText = interval.distanceMeters > 0
+    private func recoveryText(_ at30: Double?, _ at60: Double?) -> String {
+        [at30.map { "30s \(bpm($0)) bpm" }, at60.map { "60s \(bpm($0)) bpm" }]
+            .compactMap { $0 }.joined(separator: " · ")
+    }
+
+    private func intervalRow(_ interval: DetectedInterval) -> some View {
+        let pace = WorkoutTelemetryFormatting.speedOrPace(interval.meanSpeedMetersPerSecond, activity: .running, units: units)
+        let distance = interval.distanceMeters > 0
             ? RunLabFormatting.formatDistance(meters: interval.distanceMeters, units: units, decimals: 2)
             : nil
-        let windowText = "\(time(interval.startOffsetSeconds))–\(time(interval.endOffsetSeconds))"
-        let hrText = "\(bpm(interval.meanHeartRateBPM))/\(bpm(interval.peakHeartRateBPM))"
-        let accessibilityParts: [String] = [
-            "Interval \(interval.id)",
-            "\(time(interval.durationSeconds))",
-            distText,
-            "from \(windowText)",
-            paceText,
-            interval.meanInclinePercent.map { "grade \(RunLabFormatting.formatGrade(percent: $0))" },
-            "heart rate average \(bpm(interval.meanHeartRateBPM)), peak \(bpm(interval.peakHeartRateBPM)) bpm",
-            (interval.heartRateRecovery30sBPM != nil || interval.heartRateRecovery60sBPM != nil)
-                ? "heart rate recovery 30s \(bpm(interval.heartRateRecovery30sBPM)), 60s \(bpm(interval.heartRateRecovery60sBPM))"
-                : nil
-        ].compactMap { $0 }
+        let window = "\(time(interval.startOffsetSeconds))–\(time(interval.endOffsetSeconds))"
+        let heartRate = [
+            interval.meanHeartRateBPM.map { "Avg \(bpm($0)) bpm" },
+            interval.peakHeartRateBPM.map { "Peak \(bpm($0)) bpm" }
+        ].compactMap { $0 }.joined(separator: " · ")
+        let recovery = recoveryText(interval.heartRateRecovery30sBPM, interval.heartRateRecovery60sBPM)
 
-        let rowContent = Group {
-            if typeSize.isAccessibilitySize {
-                VStack(alignment: .leading, spacing: 4) {
-                    HStack(alignment: .firstTextBaseline) {
-                        Text("#\(interval.id) · \(time(interval.durationSeconds))")
-                            .font(.subheadline.weight(.bold))
-                            .fontDesign(.rounded)
-                            .foregroundStyle(.primary)
-                        Spacer()
-                    }
-                    Text([distText, windowText].compactMap { $0 }.joined(separator: " · "))
-                        .font(.caption)
-                        .fontDesign(.rounded)
-                        .foregroundStyle(.secondary)
-                    HStack(spacing: RunLabSpacing.sm) {
-                        Text(paceText)
-                            .font(.subheadline.weight(.semibold))
-                            .fontDesign(.rounded)
-                        if let grade = interval.meanInclinePercent {
-                            Text(RunLabFormatting.formatGrade(percent: grade))
-                                .font(.caption)
-                                .fontDesign(.rounded)
-                                .foregroundStyle(RunLabTheme.incline)
-                        }
-                    }
-                    Text("\(bpm(interval.meanHeartRateBPM)) / \(bpm(interval.peakHeartRateBPM)) bpm")
-                        .font(.subheadline)
-                        .fontDesign(.rounded)
-                        .foregroundStyle(RunLabTheme.heartRate)
-                    if interval.heartRateRecovery30sBPM != nil || interval.heartRateRecovery60sBPM != nil {
-                        Text("HRR 30/60s · \(hrrValue(interval.heartRateRecovery30sBPM)) / \(hrrValue(interval.heartRateRecovery60sBPM)) bpm")
-                            .font(.caption)
-                            .fontDesign(.rounded)
-                            .foregroundStyle(.secondary)
-                    }
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-            } else {
-                HStack(alignment: .center, spacing: 6) {
-                    Text("\(interval.id)")
-                        .font(.subheadline.weight(.bold))
-                        .fontDesign(.rounded)
-                        .foregroundStyle(RunLabTheme.speed)
-                        .frame(width: 20, alignment: .leading)
-
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text(time(interval.durationSeconds))
-                            .font(.subheadline.weight(.semibold))
-                            .fontDesign(.rounded)
-                            .foregroundStyle(.primary)
-                        Text([distText, windowText].compactMap { $0 }.joined(separator: " · "))
-                            .font(.caption2)
-                            .fontDesign(.rounded)
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.8)
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-
-                    VStack(alignment: .trailing, spacing: 1) {
-                        Text(paceText)
-                            .font(.subheadline.weight(.medium))
-                            .fontDesign(.rounded)
-                            .foregroundStyle(.primary)
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.75)
-                        if let grade = interval.meanInclinePercent {
-                            Text(RunLabFormatting.formatGrade(percent: grade))
-                                .font(.caption2)
-                                .fontDesign(.rounded)
-                                .foregroundStyle(RunLabTheme.incline)
-                        }
-                    }
-                    .frame(width: 58, alignment: .trailing)
-
-                    Text(hrText)
-                        .font(.subheadline)
-                        .fontDesign(.rounded)
-                        .foregroundStyle((interval.meanHeartRateBPM != nil || interval.peakHeartRateBPM != nil) ? RunLabTheme.heartRate : .secondary)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.75)
-                        .frame(width: showHRR ? 56 : 70, alignment: .trailing)
-
-                    if showHRR {
-                        Text("\(hrrValue(interval.heartRateRecovery30sBPM))/\(hrrValue(interval.heartRateRecovery60sBPM))")
-                            .font(.caption)
-                            .fontDesign(.rounded)
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.8)
-                            .frame(width: 44, alignment: .trailing)
-                    }
-
-                }
+        return VStack(alignment: .leading, spacing: RunLabSpacing.xs) {
+            Text(["#\(interval.id)", time(interval.durationSeconds), pace].compactMap { $0 }.joined(separator: " · "))
+                .font(.subheadline.bold())
+            Text([distance, window, interval.meanInclinePercent.map { RunLabFormatting.formatGrade(percent: $0) }]
+                .compactMap { $0 }.joined(separator: " · "))
+                .foregroundStyle(.secondary)
+            if !heartRate.isEmpty {
+                Text(heartRate)
+                    .foregroundStyle(RunLabTheme.heartRate)
+            }
+            if !recovery.isEmpty {
+                Text("HRR · \(recovery)")
+                    .accessibilityLabel("Heart rate recovery, \(recovery)")
+                    .foregroundStyle(.secondary)
             }
         }
+        .font(.caption)
+        .fontDesign(.rounded)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.vertical, RunLabSpacing.sm)
-        .frame(minHeight: 44)
-        .contentShape(Rectangle())
-
-        rowContent
-            .accessibilityElement(children: .combine)
-            .accessibilityLabel(accessibilityParts.joined(separator: ", "))
+        .accessibilityElement(children: .combine)
     }
 
     @ViewBuilder
     private func notesSection(_ run: MatchedRunSession) -> some View {
-        let calibrationNotes = run.treadmillSession?.manualEntry?.calibrationNotes
-        let hasNotes = !(run.notes?.isEmpty ?? true)
+        let notes = run.notes?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let calibrationNotes = run.treadmillSession?.manualEntry?.calibrationNotes?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let hasNotes = !(notes?.isEmpty ?? true)
         let hasCalibration = !(calibrationNotes?.isEmpty ?? true)
 
         if hasNotes || hasCalibration {
             VStack(alignment: .leading, spacing: RunLabSpacing.xs) {
                 heading("Notes")
-                if let notes = run.notes, !notes.isEmpty {
+                if let notes, !notes.isEmpty {
                     Text(notes).font(.subheadline)
                 }
                 if let calibrationNotes, !calibrationNotes.isEmpty {
@@ -1257,8 +960,7 @@ struct WorkoutDetailView: View {
     private func number(_ n: Double, _ digits: Int = 1) -> String {
         n.formatted(.number.precision(.fractionLength(digits)))
     }
-    private func bpm(_ n: Double?) -> String { n.map { "\(number($0, 0))" } ?? "—" }
-    private func hrrValue(_ n: Double?) -> String { n.map { number($0, 0) } ?? "—" }
+    private func bpm(_ n: Double) -> String { number(n, 0) }
     private func time(_ n: Double) -> String { RunLabFormatting.formatDuration(seconds: n) }
 }
 

@@ -19,7 +19,6 @@ struct ManualConsoleEntrySheet: View {
 
     @Bindable var appStore: RunLabAppStore
     let existingSessionID: UUID?
-    var focusIncline: Bool = false
     var onOpenHealth: (() -> Void)? = nil
 
     @Environment(\.dismiss) private var dismiss
@@ -73,7 +72,7 @@ struct ManualConsoleEntrySheet: View {
     private var fieldOrder: [Field] {
         var fields: [Field] = [.distance]
         if isStandaloneManual { fields += [.minutes, .seconds] }
-        if showsInclineField { fields.insert(.grade, at: focusIncline ? 0 : fields.count) }
+        if showsInclineField { fields.append(.grade) }
         return fields + [.notes]
     }
 
@@ -202,19 +201,13 @@ struct ManualConsoleEntrySheet: View {
 
     private var navigationTitleText: String {
         if existing == nil { return "Log Workout" }
-        if existing?.treadmillSession?.manualEntry == nil && focusIncline { return "Add Incline" }
+        if existing?.treadmillSession?.manualEntry == nil { return "Treadmill Details" }
         return "Edit Workout"
     }
 
     var body: some View {
         NavigationStack {
             Form {
-                if focusIncline && showsInclineField {
-                    Section {
-                        field("Incline (%)", placeholder: "0.0", text: $grade, keyboard: .numbersAndPunctuation, focus: .grade)
-                    }
-                }
-
                 if isStandaloneManual {
                     Section {
                         if existing == nil {
@@ -238,14 +231,12 @@ struct ManualConsoleEntrySheet: View {
                     } else if let duration {
                         LabeledContent("Moving Time", value: RunLabFormatting.formatDuration(seconds: duration))
                     }
-                    if showsInclineField && !focusIncline {
+                    if showsInclineField {
                         field("Incline (%)", placeholder: "0.0", text: $grade, keyboard: .numbersAndPunctuation, focus: .grade)
                     }
-                    LabeledContent("Pace") {
-                        Text(impliedSpeed.map { RunLabFormatting.formatPace(metersPerSecond: $0, units: units) } ?? "—")
-                    }
-                    LabeledContent("Avg Speed") {
-                        Text(impliedSpeed.map { RunLabFormatting.formatSpeed(metersPerSecond: $0, units: units) } ?? "—")
+                    if let impliedSpeed {
+                        LabeledContent("Pace", value: RunLabFormatting.formatPace(metersPerSecond: impliedSpeed, units: units))
+                        LabeledContent("Avg Speed", value: RunLabFormatting.formatSpeed(metersPerSecond: impliedSpeed, units: units))
                     }
                 } footer: {
                     if let message = validationMessage {
@@ -410,17 +401,6 @@ struct ManualConsoleEntrySheet: View {
                    (-15...30).contains(incline) {
                     prefilledInclinePercent = incline
                     grade = incline.formatted(gradeFormat)
-                }
-            } else if let watchMeters = run.healthKitWorkout?.watchTotalDistanceMeters, watchMeters.isFinite, watchMeters > 0 {
-                prefilledDistanceMeters = watchMeters
-                distance = RunLabFormatting.distanceValue(meters: watchMeters, units: units).formatted(distanceFormat)
-            }
-            if focusIncline && showsInclineField {
-                Task { @MainActor in
-                    try? await Task.sleep(for: .milliseconds(200))
-                    if focusedField == nil {
-                        focusedField = .grade
-                    }
                 }
             }
         }

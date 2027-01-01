@@ -210,6 +210,14 @@ public struct HealthKitWorkoutRecord: Codable, Sendable, Equatable, Identifiable
     public var pauseIntervals: [TimeIntervalWindow]
     public var watchTotalDistanceMeters: Double?
     public var elevationAscendedMeters: Double?
+    public var fitnessMachineDurationSeconds: TimeInterval?
+
+    var hasMatchingMachineDuration: Bool {
+        guard let duration = fitnessMachineDurationSeconds else { return false }
+        guard duration.isFinite, duration > 0, activeDurationSeconds.isFinite, activeDurationSeconds > 0 else { return false }
+        return abs(duration - activeDurationSeconds) <= max(10, activeDurationSeconds * 0.05)
+    }
+
     public var activeKilocalories: Double?
     public var totalKilocalories: Double?
     public var cardioRecoveryBPM: Double?

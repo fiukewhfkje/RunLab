@@ -35,7 +35,7 @@ public struct AppStatusNotice: Sendable, Equatable, Identifiable {
 @Observable
 @MainActor
 public final class RunLabAppStore {
-    public static let currentHealthHistoryBackfillVersion = 2
+    public static let currentHealthHistoryBackfillVersion = 3
 
     public private(set) var preferences: AppPreferences = AppPreferences()
     public private(set) var realSessions: [MatchedRunSession] = [] {
@@ -49,7 +49,6 @@ public final class RunLabAppStore {
     public private(set) var demoProfile: UserPhysiologyProfile = UserPhysiologyProfile(ageYears: 17, restingHeartRateBPM: 54)
 
     public private(set) var analysisBySessionID: [UUID: WorkoutAnalysisSnapshot] = [:]
-    private var effectiveVO2BySessionID: [UUID: MetricAvailability<VO2MaxEstimate>] = [:]
     private var matchableSessionIDs: Set<UUID> = []
     public private(set) var longitudinalVO2Max: MetricAvailability<VO2MaxEstimate> = .unavailable(
         reason: "No workouts loaded yet.",
@@ -160,11 +159,11 @@ public final class RunLabAppStore {
     }
 
     public func effectiveVO2Max(for sessionID: UUID) -> MetricAvailability<VO2MaxEstimate> {
-        if let cached = effectiveVO2BySessionID[sessionID] { return cached }
+        if let cached = analysisBySessionID[sessionID] { return cached.vo2Max }
         guard let session = session(byID: sessionID) else {
             return .unavailable(reason: "Session unavailable.", guidance: nil, methodVersion: MethodVersion.vo2SubmaxLinear)
         }
-        return VO2MaxEstimator.estimateSingleRun(session: session, profile: activeProfile)
+        return VO2MaxEstimator.displayEstimate(data: RunData(session), profile: activeProfile)
     }
 
     public func hasMatchCandidates(for sessionID: UUID) -> Bool {
@@ -911,7 +910,6 @@ public final class RunLabAppStore {
 
     private struct CohortAnalytics: Sendable {
         let analyses: [UUID: WorkoutAnalysisSnapshot]
-        let effectiveVO2: [UUID: MetricAvailability<VO2MaxEstimate>]
         let matchableIDs: Set<UUID>
         let vo2: MetricAvailability<VO2MaxEstimate>
         let agreement: MetricAvailability<DeviceAgreementSummary>
@@ -919,15 +917,11 @@ public final class RunLabAppStore {
 
         init(sessions: [MatchedRunSession], profile: UserPhysiologyProfile, units: UnitPreference, now: Date) {
             var snapshots: [UUID: WorkoutAnalysisSnapshot] = [:]
-            var estimates: [UUID: MetricAvailability<VO2MaxEstimate>] = [:]
             for session in sessions {
                 let snapshot = WorkoutAnalyzer.analyze(session: session, profile: profile, includeTrace: session.isIndoorRun)
                 snapshots[session.id] = snapshot
-                estimates[session.id] = snapshot.vo2Max.isAvailable
-                    ? snapshot.vo2Max : VO2MaxEstimator.estimateSingleRun(session: session, profile: profile)
             }
             analyses = snapshots
-            effectiveVO2 = estimates
             matchableIDs = SessionMatcher.matchableSessionIDs(in: sessions)
             let pooled = VO2MaxEstimator.estimateLongitudinal(sessions: sessions, profile: profile, referenceDate: now)
             let recent = sessions.filter { $0.isIndoorRun && (0...56 * 86400).contains(now.timeIntervalSince($0.startDate)) }
@@ -962,7 +956,6 @@ public final class RunLabAppStore {
         guard demo == isDemoMode, analyticsJobs[demo]?.id == job.id,
               key.profile == activeProfile, key.units == preferences.units else { return }
         analysisBySessionID = result.analyses
-        effectiveVO2BySessionID = result.effectiveVO2
         matchableSessionIDs = result.matchableIDs
         longitudinalVO2Max = result.vo2
         deviceAgreementSummary = result.agreement

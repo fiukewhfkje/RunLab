@@ -408,7 +408,7 @@ public actor HealthKitService: HealthKitServiceProtocol {
                 guard let quantity = metadata?[HKMetadataKeyElevationAscended] as? HKQuantity,
                       quantity.is(compatibleWith: .meter()) else { return nil }
                 let raw = quantity.doubleValue(for: .meter())
-                return raw.isFinite && raw > 0 ? raw : nil
+                return raw.isFinite && raw >= 0 ? raw : nil
             }
             if let topLevel = meters(from: workout.metadata) {
                 return topLevel
@@ -467,6 +467,11 @@ public actor HealthKitService: HealthKitServiceProtocol {
             watchGroundContactTimeSamples: contact,
             lastSyncedAt: syncedAt
         )
+        if let duration = workout.metadata?[HKMetadataKeyFitnessMachineDuration] as? HKQuantity,
+           duration.is(compatibleWith: .second()) {
+            let seconds = duration.doubleValue(for: .second())
+            if seconds.isFinite && seconds > 0 { record.fitnessMachineDurationSeconds = seconds }
+        }
         record.didReadHeartRateSeries = rawHR != nil
         if activity != .running, let stats = workout.statistics(for: HKQuantityType(.heartRate)) {
             func bpm(_ quantity: HKQuantity?) -> Double? {

@@ -12,9 +12,9 @@ Use this copy-paste reference when creating the external email-only TestFlight b
 
 ## Beta App Description
 
-RunLab analyzes your Apple Watch runs and walks directly on your iPhone using Apple Health—both indoors and outdoors. It combines workouts, heart rate, pauses, splits, running metrics, and cardio fitness history into unified charts, run comparisons, trends, and personal records. You can also log manual treadmill or outdoor runs/walks (which save automatically to Apple Health once write access is allowed) and add incline/notes to imported Watch treadmill runs. All data stays on your device with no account or cloud backend.
+RunLab analyzes your Apple Watch runs and walks directly on your iPhone using Apple Health—both indoors and outdoors. It combines workouts, heart rate, pauses, splits, running metrics, and cardio fitness history into unified charts, run comparisons, trends, and personal records. You can also log manual treadmill or outdoor runs/walks (which save automatically to Apple Health once write access is allowed) and add console distance, incline and notes to imported Watch treadmill runs. All data stays on your device with no account or cloud backend.
 
-Note: Indoor VO₂ max and indoor race estimates are experimental research estimates based on Apple Watch data and optional manual incline; they are not medical advice or lab-validated measurements.
+Indoor VO₂ max depends on treadmill measurements and heart rate. A Watch-only workout can still show pace, splits and heart rate.
 
 ## What to Test
 
@@ -23,7 +23,7 @@ Note: Indoor VO₂ max and indoor race estimates are experimental research estim
 3. Open a workout with pauses and compare elapsed time, active time, pause placement, and mile/km splits against Apple Fitness.
 4. Open **Progress → Compare Runs**, compare two runs, and try swapping A/B.
 5. Tap **Log Workout** to save a disposable manual run or walk: verify the Apple Health write prompt appears only on the first manual save, allowing it saves to Health automatically, and denying it keeps the workout in RunLab with an **Open Health** option.
-6. Test editing incline or notes on an imported Watch indoor run and deleting a disposable test workout (both **RunLab only** and **RunLab & Health** choices).
+6. Test adding console distance and incline to an imported Watch indoor run and deleting a disposable test workout (both **RunLab only** and **RunLab & Health** choices).
 
 ## Beta App Review Notes
 
@@ -32,7 +32,7 @@ RunLab is a privacy-focused, on-device running and walking analysis app powered 
 - **HealthKit Read Access (Onboarding):** Requested upfront so users can import and analyze their Apple Watch workouts, heart rate, cardio recovery, active/resting energy, distance, steps, running metrics, date of birth, and cardio fitness locally on their iPhone.
 - **HealthKit Write Access (On-Demand):** Requested only when a user saves their first standalone manual run or walk. RunLab requests write access solely for Workouts and Walking + Running Distance. Users who only analyze Apple Watch workouts never see a write-permission prompt, and declining write access keeps manual workouts stored locally in RunLab.
 - **No Bluetooth / Research Hardware:** This consumer build contains no CoreBluetooth framework, Bluetooth permissions, or treadmill-recording features.
-- **Experimental Estimates Disclaimer:** Indoor VO₂ max and race estimate outputs are clearly labeled as estimates and are not intended as medical advice or coaching directives.
+- **Indoor estimates.** Verify a Watch-only run has no calculated VO₂ max. Adding console distance and incline should enable flat pace without enabling VO₂ max.
 
 *(If testing on a simulator or device without workout history, RunLab still loads cleanly into an empty state and allows manual workout entry.)*
 
