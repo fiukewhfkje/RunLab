@@ -15,7 +15,6 @@ public enum RunScope: String, CaseIterable, Sendable {
 }
 
 public enum RecordsAndStatsEngine: Sendable {
-    private static let watchGapToleranceSeconds: TimeInterval = 5.5
     private static let maxPlausibleSpeedMetersPerSecond: Double = 12.0
 
     public static func climbMeters(for run: MatchedRunSession) -> Double? {
@@ -28,8 +27,23 @@ public enum RecordsAndStatsEngine: Sendable {
         return gain
     }
 
-    private static func recordGroups(_ data: RunData) -> [[RunSpan]] {
-        if data.session.isIndoorRun && !data.spans.isEmpty { return data.groups() }
+    private static func fillElapsedGaps(_ spans: [RunSpan]) -> [RunSpan] {
+        var result: [RunSpan] = []
+        result.reserveCapacity(spans.count)
+        for span in spans where span.end > span.start {
+            if let last = result.last, span.start > last.end {
+                result.append(RunSpan(start: last.end, end: span.start, speed: 0, grade: nil))
+            }
+            result.append(span)
+        }
+        return result
+    }
+
+    private static func elapsedRecordGroups(_ data: RunData) -> [[RunSpan]] {
+        if data.session.isIndoorRun && !data.spans.isEmpty {
+            let filled = fillElapsedGaps(data.spans)
+            return filled.isEmpty ? [] : [filled]
+        }
         guard let watch = data.session.healthKitWorkout, !data.windows.isEmpty else { return [] }
         let useSpeed = watch.watchDistanceSamples.isEmpty
         let rawSamples = useSpeed ? watch.watchRunningSpeedSamples : watch.watchDistanceSamples
@@ -37,8 +51,7 @@ public enum RecordsAndStatsEngine: Sendable {
             rawSamples, preferredSource: watch.source, workoutWindow: watch.window
         ).selectedSamples
 
-        var groups: [[RunSpan]] = []
-        var lastWindowIndex: Int?
+        var activeSpans: [RunSpan] = []
         var consumedThrough: Date?
 
         for sample in samples {
@@ -55,28 +68,15 @@ public enum RecordsAndStatsEngine: Sendable {
             let sampleWindow = TimeIntervalWindow(start: start, end: sample.end)
             consumedThrough = sample.end
 
-            for (windowIndex, active) in data.windows.enumerated() where active.intersects(sampleWindow) {
+            for active in data.windows where active.intersects(sampleWindow) {
                 let s = max(sampleWindow.start, active.start)
                 let e = min(sampleWindow.end, active.end)
                 guard e > s else { continue }
-                let span = RunSpan(start: s, end: e, speed: speed, grade: nil)
-                if let last = groups.last?.last, lastWindowIndex == windowIndex {
-                    let gap = s.timeIntervalSince(last.end)
-                    if gap >= 0, gap <= watchGapToleranceSeconds {
-                        if gap > 0 {
-                            groups[groups.count - 1].append(RunSpan(start: last.end, end: s, speed: 0, grade: nil))
-                        }
-                        groups[groups.count - 1].append(span)
-                    } else {
-                        groups.append([span])
-                    }
-                } else {
-                    groups.append([span])
-                }
-                lastWindowIndex = windowIndex
+                activeSpans.append(RunSpan(start: s, end: e, speed: speed, grade: nil))
             }
         }
-        return groups
+        let filled = fillElapsedGaps(activeSpans)
+        return filled.isEmpty ? [] : [filled]
     }
 
     private static func bestWindow(_ group: [RunSpan], target: Double, byTime: Bool, flat: Bool) -> Double? {
@@ -122,9 +122,10 @@ public enum RecordsAndStatsEngine: Sendable {
 
     public static func personalRecords(sessions: [MatchedRunSession], units: UnitPreference = .imperial) -> [PersonalRecord] {
         var records: [PersonalRecordCategory: PersonalRecord] = [:]
-        for session in sessions where session.isRun {
+        for session in sessions where session.isRun && !session.isManualOnly {
             let data = RunData(session)
-            let groups = recordGroups(data)
+            let elapsedGroups = elapsedRecordGroups(data)
+            let continuousGroups = data.session.isIndoorRun && !data.spans.isEmpty ? data.groups() : []
             for category in PersonalRecordCategory.allCases {
                 let value: Double?
                 let unit: String
@@ -138,21 +139,25 @@ public enum RecordsAndStatsEngine: Sendable {
                     value = climbMeters(for: session)
                     unit = "m"
                 case .highestSpeed10Min:
-                    value = groups.compactMap { bestWindow($0, target: 600, byTime: true, flat: false) }.max()
+                    value = elapsedGroups.compactMap { bestWindow($0, target: 600, byTime: true, flat: false) }.max()
                     unit = "m/s"
                 default:
                     let target = category == .fastestMile ? 1609.344 : category == .fastest10K ? 10000.0 : 5000.0
                     let flat = category == .fastestFlatEquivalent5K
                     if flat { source = .experimentalEstimate }
-                    if let bestSplit = groups.compactMap({ bestWindow($0, target: target, byTime: false, flat: flat) }).min() {
+                    let candidateGroups = flat ? continuousGroups : elapsedGroups
+                    if let bestSplit = candidateGroups.compactMap({ bestWindow($0, target: target, byTime: false, flat: flat) }).min() {
                         value = bestSplit
                     } else if !flat {
                         let totalDist = session.primaryDistanceMeters?.value ?? data.distance
-                        let activeSec = session.activeDurationSeconds
+                        let elapsedSec = max(
+                            session.activeDurationSeconds,
+                            session.healthKitWorkout?.window.duration ?? session.endDate.timeIntervalSince(session.startDate)
+                        )
                         if let totalDist, totalDist.isFinite, totalDist >= target,
-                           activeSec > 0, activeSec.isFinite,
-                           (totalDist / activeSec) <= maxPlausibleSpeedMetersPerSecond {
-                            value = activeSec * (target / totalDist)
+                           elapsedSec > 0, elapsedSec.isFinite,
+                           (totalDist / elapsedSec) <= maxPlausibleSpeedMetersPerSecond {
+                            value = elapsedSec * (target / totalDist)
                         } else {
                             value = nil
                         }

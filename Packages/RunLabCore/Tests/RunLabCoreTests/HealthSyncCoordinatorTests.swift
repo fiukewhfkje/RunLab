@@ -134,12 +134,12 @@ struct HealthSyncCoordinatorTests {
         }
         watch.pauseIntervals = [.init(start: time(710), end: time(720))]
         watch.activeDurationSeconds -= 10
-        // Pause splits continuous intervals, so fallback uses qualifying whole-run active pace (1490s for 5K).
-        #expect(fastest5K() == 1490)
+        // Elapsed-time (race-clock) PRs count the 10s pause within the 5K window.
+        #expect(fastest5K() == 1500)
         watch.pauseIntervals = []
         watch.activeDurationSeconds += 10
         watch.watchDistanceSamples.remove(at: 20)
-        // Missing sample breaks continuity, so fallback uses qualifying whole-run active pace (1500s for 5K).
+        // Missing sample leaves a 30s unpaused gap inside the 5K window, so fallback uses qualifying elapsed duration (1500s).
         #expect(fastest5K() == 1500)
         watch.watchDistanceSamples = [.init(start: start, end: time(1500), value: 5000)]
         // Long coalesced Watch intervals (>60s) now count directly for timed PRs.

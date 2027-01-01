@@ -627,6 +627,11 @@ public struct MatchedRunSession: Codable, Sendable, Equatable, Identifiable {
     public var isMatched: Bool {
         healthKitWorkout != nil && treadmillSession != nil
     }
+
+    public var isManualOnly: Bool {
+        healthKitWorkout == nil
+            && (treadmillSession?.captureMode == .manualConsole || treadmillSession?.manualEntry != nil)
+    }
 }
 
 

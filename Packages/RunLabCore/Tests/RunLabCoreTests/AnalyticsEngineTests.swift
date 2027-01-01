@@ -711,7 +711,8 @@ struct AnalyticsEngineTests {
             #expect(snapshot.synchronizedTrace[0].heartRateBPM == 150)
             #expect(snapshot.flatEquivalent.value?.actualDurationSeconds == (gap == 3 ? 995 : 990))
             #expect(!RaceTimePredictor.predict(sessions: [session], profile: profile, referenceDate: date).isAvailable)
-            #expect(RecordsAndStatsEngine.personalRecords(sessions: [session]).map(\.category) == [.fastestMile, .longestDistance])
+            // Elapsed-time (race-clock) PRs count the gap/pause inside the 10-minute window at 0 speed.
+            #expect(RecordsAndStatsEngine.personalRecords(sessions: [session]).map(\.category) == [.fastestMile, .highestSpeed10Min, .longestDistance])
         }
     }
 
@@ -834,6 +835,85 @@ struct AnalyticsEngineTests {
         let mile = try #require(records.first { $0.category == .fastestMile })
         // 1609.344 m spans 900 m (300 s) + 2.5 s unpaused gap (0 m) + 709.344 m (236.448 s).
         #expect(abs(mile.value - (1609.344 / 3.0 + 2.5)) < 0.001)
+    }
+
+    @Test func elapsedTimePRsCountPausesAndPickFastestContinuousSegment() throws {
+        // Run A: 10.1 km in 50m moving time, but with a 10m pause at 5 km (60m elapsed).
+        let pausedRun = HealthKitWorkoutRecord(
+            startDate: date,
+            endDate: date.addingTimeInterval(3600),
+            activeDurationSeconds: 3000,
+            indoorClassification: .confirmedOutdoor,
+            pauseIntervals: [.init(start: date.addingTimeInterval(1500), end: date.addingTimeInterval(2100))],
+            watchTotalDistanceMeters: 10100,
+            watchDistanceSamples: [
+                .init(start: date, end: date.addingTimeInterval(1500), value: 5000),
+                .init(start: date.addingTimeInterval(2100), end: date.addingTimeInterval(3600), value: 5100)
+            ]
+        )
+        let pausedPRs = RecordsAndStatsEngine.personalRecords(sessions: [.init(healthKitWorkout: pausedRun)])
+        let paused10K = try #require(pausedPRs.first { $0.category == .fastest10K })
+        // Second half (3.4 m/s) is faster than first (3.333 m/s), so the optimal 10K drops 100 m from the start:
+        // 4900 m (1470 s) + 600 s pause + 5100 m (1500 s) = 3570.0 s.
+        #expect(abs(paused10K.value - (1470 + 600 + 1500)) < 0.01)
+
+        // Run B: 18 km slower overall, with a 10 km steady segment at 3.2 m/s (3125 s) — faster than Run A's elapsed 10K.
+        let longRun = HealthKitWorkoutRecord(
+            startDate: date.addingTimeInterval(86400),
+            endDate: date.addingTimeInterval(86400 + 6525),
+            activeDurationSeconds: 6125,
+            indoorClassification: .confirmedOutdoor,
+            pauseIntervals: [.init(start: date.addingTimeInterval(86400 + 2000), end: date.addingTimeInterval(86400 + 2400))],
+            watchTotalDistanceMeters: 18000,
+            watchDistanceSamples: [
+                .init(start: date.addingTimeInterval(86400), end: date.addingTimeInterval(86400 + 2000), value: 4000),
+                .init(start: date.addingTimeInterval(86400 + 2400), end: date.addingTimeInterval(86400 + 5525), value: 10000),
+                .init(start: date.addingTimeInterval(86400 + 5525), end: date.addingTimeInterval(86400 + 6525), value: 4000)
+            ]
+        )
+        let combinedPRs = RecordsAndStatsEngine.personalRecords(sessions: [
+            .init(healthKitWorkout: pausedRun),
+            .init(healthKitWorkout: longRun)
+        ])
+        let best10K = try #require(combinedPRs.first { $0.category == .fastest10K })
+        // Best 10K is inside Run B's final 14 km (6000m @ 3.2 + 4000m @ 4.0 = 1875 + 1000 = 2875 s).
+        #expect(abs(best10K.value - (6000.0 / 3.2 + 1000.0)) < 0.01)
+
+        // Total-only fallback with a pause also uses elapsed time, not active time.
+        let totalOnlyPaused = HealthKitWorkoutRecord(
+            startDate: date,
+            endDate: date.addingTimeInterval(3600),
+            activeDurationSeconds: 3000,
+            indoorClassification: .confirmedOutdoor,
+            pauseIntervals: [.init(start: date.addingTimeInterval(1500), end: date.addingTimeInterval(2100))],
+            watchTotalDistanceMeters: 10000
+        )
+        let fbPRs = RecordsAndStatsEngine.personalRecords(sessions: [.init(healthKitWorkout: totalOnlyPaused)])
+        #expect(abs((try #require(fbPRs.first { $0.category == .fastest10K })).value - 3600) < 0.01)
+    }
+
+    @Test func manualOnlyRunsCountForMileageButNotPRs() throws {
+        let manualRecord = TreadmillSessionRecord(
+            startDate: date,
+            endDate: date.addingTimeInterval(1800),
+            captureMode: .manualConsole,
+            manualEntry: .init(totalDistanceMeters: 12000, averageInclinePercent: 3),
+            totalDistanceMeters: 12000,
+            totalDistanceProvenance: .manualInput
+        )
+        let manualOnly = MatchedRunSession(title: "Manual Run", treadmillSession: manualRecord)
+        #expect(manualOnly.isManualOnly)
+        #expect(RecordsAndStatsEngine.personalRecords(sessions: [manualOnly]).isEmpty)
+
+        let stats = RecordsAndStatsEngine.summarize(
+            sessions: [manualOnly],
+            referenceDate: date.addingTimeInterval(3600)
+        )
+        #expect(stats.totalRuns == 1)
+        #expect(stats.totalDistanceMeters == 12000)
+        #expect(stats.last7DaysDistanceMeters == 12000)
+        #expect(stats.last30DaysDistanceMeters == 12000)
+        #expect(stats.personalRecords.isEmpty)
     }
 
     @Test func demoIntegration() throws {
