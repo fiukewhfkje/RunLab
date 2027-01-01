@@ -61,3 +61,23 @@ Run `python3 research/compare_treadmill.py /private/path/probe.jsonl --seconds N
 Each packet represents the preceding second. The script compares rolling distance differences with mean belt speed over the same window. Both come from the console. The distance series can stand in for GymKit only where the paired increments were verified. Longer windows smooth whole-meter rounding and can hide transitions.
 
 The pace comparison holds distance and duration fixed and changes only the incline input to the RunLab Minetti formula. It compares recorded grade, a uniform grade inferred from total ascent, and an assumed flat belt. This isolates input sensitivity. It cannot validate oxygen uptake or reconstruct when a hill occurred.
+
+### Comparing model inputs locally
+
+For a continuous indoor run with separate legacy treadmill and Watch session JSON files, run these commands from the repository root after building RunLabCore with SwiftPM on macOS.
+
+```sh
+b=Packages/RunLabCore/.build/debug
+swiftc -j 1 -I "$b" -L "$b" -lRunLabCore research/ReplayModels.swift -o "$b/replay-models"
+"$b/replay-models" "$watch_file" "$belt_file"
+```
+
+Use only verified pairs with matching distance increments. The replay clips the workout to the shared distance window and groups consecutive Watch distance samples into nonoverlapping blocks. It holds resting HR at 60 and varies hypothetical maximum HR to expose changes in model selection. Compare like methods only. These are sensitivity tests on the same heart rate observations, with no laboratory reference. Leave production smoothing unchanged pending independent runs.
+
+### RunLab Trace
+
+The separate personal recorder keeps Bluetooth and its permissions out of the consumer target. In `research/Recorder`, run `xcodegen generate` and supply the local signing team and `TREADMILL_NAME` build setting for the exact advertised T6 name. The app reads only the observed 28-byte 0x07FE layout. It never sends treadmill control commands.
+
+Tap **Record T6** with the console awake. Allow Bluetooth, wait for **Start the belt**, then begin normally. The initial timeout is two minutes. Disconnect or 90 seconds without movement ends capture. A longer pause can split a run. iOS suspension can delay finalization until wake. Each notification is appended to a new per-run file in the app's backup-excluded `Library/Application Support/Traces` folder. Files can contain heart rate. Copy them locally from the unlocked phone using the RunLabRecorder app data container. Retain originals until copies are verified. No upload or automatic deletion occurs.
+
+For the first hardware check, confirm the count increases, lock and unlock during recording, then verify the saved file and a fresh session on the next start. Inspect gaps and verify the Watch connection separately. The Python T6 replay accepts uninterrupted moving traces from second one. The Swift comparison above requires legacy session records, not raw JSONL.
