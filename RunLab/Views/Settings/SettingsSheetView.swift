@@ -246,6 +246,7 @@ struct SettingsSheetView: View {
                 Text(parsedProfile.error ?? "Check your Age and Max HR values.")
             }
         }
+        .preferredColorScheme(appStore.preferences.appearance.preferredColorScheme)
     }
 
     private var displayAndUnitsSection: some View {

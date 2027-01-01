@@ -8,6 +8,7 @@ struct WorkoutDetailView: View {
     var onOpenSettings: (() -> Void)? = nil
 
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.calendar) private var calendar
     @Environment(\.dynamicTypeSize) private var typeSize
     @State private var manual = false
     @State private var focusInclineOnManual = false
@@ -353,8 +354,10 @@ struct WorkoutDetailView: View {
             return nil
         }()
         let stats = computedHeroStats(run: run, analysis: analysis, avgSpeed: avgSpeed, includeTime: primaryDistance != nil)
+        let dateStyle = Date.FormatStyle.dateTime.weekday(.abbreviated).month(.abbreviated).day().hour().minute()
+        let thisYear = calendar.isDate(run.startDate, equalTo: .now, toGranularity: .year)
         let dateLabel = Label {
-            Text(run.startDate, format: .dateTime.weekday(.abbreviated).month(.abbreviated).day().hour().minute())
+            Text(run.startDate, format: thisYear ? dateStyle : dateStyle.year())
         } icon: {
             Image(systemName: run.activitySymbol)
         }
