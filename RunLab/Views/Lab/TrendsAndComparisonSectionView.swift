@@ -822,7 +822,10 @@ private struct VO2TrendCardContent: View {
     @State private var selectedPointID: UUID?
 
     private var allPoints: [TrendPoint] {
-        (indoor + outdoor).sorted { $0.date < $1.date }
+        (indoor + outdoor).sorted {
+            if $0.date != $1.date { return $0.date < $1.date }
+            return $0.id.uuidString < $1.id.uuidString
+        }
     }
 
     var body: some View {
@@ -1024,11 +1027,10 @@ private struct VO2HistoryChart: View {
             ForEach(points) { point in
                 LineMark(
                     x: .value("Date", point.date),
-                    y: .value("VO2", point.value),
-                    series: .value("Source", point.source)
+                    y: .value("VO2", point.value)
                 )
                 .interpolationMethod(.linear)
-                .foregroundStyle(point.color.opacity(0.5))
+                .foregroundStyle(Color.secondary.opacity(0.45))
                 .lineStyle(StrokeStyle(lineWidth: 1.5, lineCap: .round, lineJoin: .round))
             }
 
