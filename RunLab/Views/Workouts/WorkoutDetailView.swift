@@ -462,7 +462,7 @@ struct WorkoutDetailView: View {
 
     private static func vo2SkipInfo(for reason: String) -> VO2SkipInfo {
         switch reason {
-        case "Add age in Settings":
+        case "Add age in Settings", "Missing age or maximum heart rate.":
             return VO2SkipInfo(
                 title: "Age needed",
                 message: "Add your age in Settings to estimate indoor VO₂ max.",
@@ -470,8 +470,8 @@ struct WorkoutDetailView: View {
             )
         case "Check HR in Settings":
             return VO2SkipInfo(
-                title: "Check heart rate",
-                message: "Check your resting and max heart rate in Settings.",
+                title: "Check Max HR",
+                message: "Max HR in Settings looks too low. Update or clear it to use your age.",
                 needsSettings: true
             )
         case "Missing treadmill workload.":
@@ -483,49 +483,49 @@ struct WorkoutDetailView: View {
         case "Needs a recorded incline history.":
             return VO2SkipInfo(
                 title: "Skipped for this run",
-                message: "Too much climb without second-by-second incline timing.",
+                message: "Too much climb without hill-by-hill incline data.",
                 needsSettings: false
             )
         case "Estimate depends too much on assumed incline.":
             return VO2SkipInfo(
                 title: "Skipped for this run",
-                message: "Incline timing affects this estimate too much to show reliably.",
+                message: "Incline timing changed this estimate too much to show reliably.",
                 needsSettings: false
             )
         case "Missing treadmill incline.":
             return VO2SkipInfo(
-                title: "Missing incline",
-                message: "Incline data is needed to estimate indoor VO₂ max.",
+                title: "Skipped for this run",
+                message: "Incline wasn’t recorded for this run.",
                 needsSettings: false
             )
         case "Insufficient speed resolution.":
             return VO2SkipInfo(
-                title: "Insufficient speed data",
-                message: "Speed intervals were too long to model effort accurately.",
+                title: "Skipped for this run",
+                message: "Speed wasn’t recorded frequently enough for this run.",
                 needsSettings: false
             )
         case "Inconsistent speed and distance.":
             return VO2SkipInfo(
-                title: "Distance mismatch",
-                message: "Recorded speed intervals didn’t match total workout distance.",
+                title: "Skipped for this run",
+                message: "Saved speed data didn’t match total workout distance.",
                 needsSettings: false
             )
         case "Insufficient speed or heart rate coverage.":
             return VO2SkipInfo(
-                title: "Incomplete coverage",
-                message: "Needs steady speed and heart rate across most of the run.",
+                title: "Skipped for this run",
+                message: "Not enough steady speed or heart rate was recorded.",
                 needsSettings: false
             )
-        case "Needs 4+ min", "Needs 3 min steady aerobic effort":
+        case "Needs 4+ min", "Needs 5+ min", "Needs 3 min steady aerobic effort":
             return VO2SkipInfo(
-                title: "Too short",
-                message: "Needs at least 4 minutes with 3 minutes of steady aerobic effort.",
+                title: "Skipped for this run",
+                message: "Needs at least 4 minutes of steady running.",
                 needsSettings: false
             )
         case "HR outside range", "Estimate out of range":
             return VO2SkipInfo(
                 title: "Skipped for this run",
-                message: "Heart rate stayed outside the reliable submaximal range.",
+                message: "Heart rate was too easy or too close to max for an estimate.",
                 needsSettings: false
             )
         default:
@@ -775,6 +775,7 @@ struct WorkoutDetailView: View {
                             }
                             .padding(RunLabSpacing.md)
                             .frame(maxWidth: 260, alignment: .leading)
+                            .presentationBackground(RunLabTheme.surfaceElevated)
                             .presentationCompactAdaptation(.popover)
                         }
                     }

@@ -840,13 +840,45 @@ private struct VO2TrendCardContent: View {
             }
 
             if let point = activePoint {
-                HStack(alignment: .center, spacing: RunLabSpacing.sm) {
+                let selectedIndex = points.firstIndex { $0.id == point.id }
+                HStack(alignment: .center, spacing: RunLabSpacing.xs) {
                     let dateText = point.date.formatted(.dateTime.month(.abbreviated).day().year())
                     LabReadout("\(point.source) · \(dateText)", value: String(format: "%.1f mL/kg/min", point.value))
                         .foregroundStyle(point.color)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .contentShape(Rectangle())
                         .onTapGesture { selectedPointID = nil }
+                    if points.count > 1, let idx = selectedIndex {
+                        HStack(spacing: 0) {
+                            Button {
+                                if idx > 0 { selectedPointID = points[idx - 1].id }
+                            } label: {
+                                Image(systemName: "chevron.left")
+                                    .font(.caption.weight(.semibold))
+                                    .foregroundStyle(idx > 0 ? Color.primary : Color.secondary.opacity(0.35))
+                                    .frame(width: 28, height: 44)
+                                    .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .disabled(idx == 0)
+                            .accessibilityLabel("Previous reading")
+
+                            Button {
+                                if idx < points.count - 1 { selectedPointID = points[idx + 1].id }
+                            } label: {
+                                Image(systemName: "chevron.right")
+                                    .font(.caption.weight(.semibold))
+                                    .foregroundStyle(idx < points.count - 1 ? Color.primary : Color.secondary.opacity(0.35))
+                                    .frame(width: 28, height: 44)
+                                    .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .disabled(idx == points.count - 1)
+                            .accessibilityLabel("Next reading")
+                        }
+                    }
                     if let sessionID = point.sessionID {
                         NavigationLink(value: sessionID) {
                             HStack(spacing: 3) {
@@ -965,9 +997,13 @@ private struct VO2HistoryChart: View {
         return max(86400, last.timeIntervalSince(first))
     }
 
+    private static let scrollWindowSeconds: TimeInterval = 28 * 86400
+
     private var windowSeconds: TimeInterval {
-        guard points.count > 12, let last = points.last else { return totalSpanSeconds }
-        return max(14 * 86400, last.date.timeIntervalSince(points[points.count - 12].date) * 1.15)
+        guard points.count > 4, totalSpanSeconds > Self.scrollWindowSeconds else {
+            return totalSpanSeconds
+        }
+        return Self.scrollWindowSeconds
     }
 
     private var scrollableWindowSeconds: TimeInterval? {
@@ -999,6 +1035,9 @@ private struct VO2HistoryChart: View {
         }
         if days >= 60 {
             return .stride(by: .month)
+        }
+        if days <= 35 {
+            return .stride(by: .day, count: 7)
         }
         return .stride(by: .day, count: max(1, Int(ceil((days + 4) / 4))))
     }
