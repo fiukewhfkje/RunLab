@@ -146,8 +146,8 @@ final class Recorder: NSObject, ObservableObject, @preconcurrency CBCentralManag
     }
 
     func checkTimeout() {
-        guard active, Date() >= deadline else { return }
-        stop(hasReadings ? nil : "Timed out")
+        guard active, !hasReadings, Date() >= deadline else { return }
+        stop("Timed out")
     }
 
     func stop(_ message: String? = nil) {
@@ -234,7 +234,6 @@ final class Recorder: NSObject, ObservableObject, @preconcurrency CBCentralManag
         let speed = Double(UInt16(bytes[2]) | (UInt16(bytes[3]) << 8)) / 360
         let moving = speed > 0
         guard moving || file != nil else { return }
-        if moving { deadline = Date().addingTimeInterval(90) }
         do {
             if file == nil {
                 var folder = Self.folder
@@ -251,7 +250,11 @@ final class Recorder: NSObject, ObservableObject, @preconcurrency CBCentralManag
             let row = ["characteristicUUID": "2ACD", "rawHex": bytes.map { String(format: "%02X", $0) }.joined(separator: " "),
                        "timestampISO8601": Date().ISO8601Format(.iso8601(timeZone: .gmt, includingFractionalSeconds: true))]
             try file?.write(contentsOf: JSONEncoder().encode(row) + Data([10]))
-            if !hasReadings { hasReadings = true }
+            if !hasReadings {
+                hasReadings = true
+                timer?.invalidate()
+                timer = nil
+            }
             if beltSpeed != speed { beltSpeed = speed }
             let next = moving ? "Recording" : "Belt stopped"
             if status != next { status = next }
