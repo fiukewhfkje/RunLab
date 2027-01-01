@@ -147,10 +147,10 @@ final class Recorder: NSObject, ObservableObject, @preconcurrency CBCentralManag
 
     func checkTimeout() {
         guard active, !hasReadings, Date() >= deadline else { return }
-        stop("Timed out")
+        stop(quiet: true)
     }
 
-    func stop(_ message: String? = nil) {
+    func stop(_ message: String? = nil, quiet: Bool = false) {
         active = false
         beltSpeed = nil
         timer?.invalidate()
@@ -161,7 +161,7 @@ final class Recorder: NSObject, ObservableObject, @preconcurrency CBCentralManag
         device = nil
         central?.delegate = nil
         central = nil
-        status = message ?? (hasReadings ? "Trace saved" : "No movement recorded")
+        status = quiet ? nil : (message ?? (hasReadings ? "Trace saved" : "No movement recorded"))
         do {
             try file?.close()
             didSave = hasReadings && message == nil
