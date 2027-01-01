@@ -295,7 +295,7 @@ Persistent caution bar visible exclusively when synthetic demo workouts are acti
 ### Sync Status Banner & Empty State (`StateBannerViews.swift`)
 Operational chrome for HealthKit/BLE state, import progress, and zero-workout guidance.
 - **SyncStatusBanner:** `12pt` radius, `0.10` opacity semantic tint wash + `0.28` opacity `1pt` border (`info` cyan, `syncing` volt spinner, `warning` amber, `error` coral, `success` emerald), optional `44×44pt` dismiss `xmark`, optional inline action button.
-- **HealthPermissionGuidanceCard:** `16pt` `.runLabSurface()` card detailing read-only HealthKit scope (`"Path: Health app → Sharing → Apps → RunLab"`) with `RunLabPrimaryButtonStyle` and optional `RunLabSecondaryButtonStyle` actions.
+- **HealthPermissionGuidanceCard:** `16pt` `.runLabSurface()` card detailing HealthKit permissions (`"Path: Health app → Sharing → Apps → RunLab"`) with `RunLabPrimaryButtonStyle` and optional `RunLabSecondaryButtonStyle` actions.
 - **RunLabEmptyStateView:** Native `ContentUnavailableView` with primary `Connect Treadmill` button, secondary `Log Manual Console Run` button, and plain volt `Explore Demo Mode` action.
 
 ### Navigation (`RootTabView.swift`)

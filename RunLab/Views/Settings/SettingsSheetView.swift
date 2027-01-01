@@ -6,6 +6,7 @@ struct SettingsSheetView: View {
 
     let localStore: LocalSessionStore
     let healthAvailable: Bool
+    @AppStorage("saveManualWorkoutsToHealth") private var exportManualWorkouts = false
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.dismiss) private var dismiss
@@ -222,7 +223,7 @@ struct SettingsSheetView: View {
                 }
                 Button("Cancel", role: .cancel) {}
             } message: {
-                Text("Removes workouts from RunLab only. Imported workouts stay hidden until restored in Storage. Apple Health is unchanged.")
+                Text("Apple Health keeps its originals. Manual entries and notes can’t be restored.")
             }
             .alert("Error", isPresented: Binding(
                 get: { deleteErrorMessage != nil },
@@ -343,6 +344,9 @@ struct SettingsSheetView: View {
 
     private var appleHealthSection: some View {
         Section("Apple Health") {
+            if healthAvailable {
+                Toggle("Save manual workouts to Health", isOn: $exportManualWorkouts)
+            }
             LabeledContent("Last Sync") {
                 if let lastSync = appStore.lastHealthSyncAt {
                     Text(lastSync.formatted(date: .abbreviated, time: .shortened))

@@ -23,6 +23,7 @@
 		A77A381E8D3132F4FF3996C1 /* FlatEquivalentDeltaBanner.swift in Sources */ = {isa = PBXBuildFile; fileRef = 70498717CD6F74C0C39E2CAC /* FlatEquivalentDeltaBanner.swift */; };
 		B39E3FA369542C245E30592A /* RunCompareView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 378DB3D685E4A4B06C96F1CD /* RunCompareView.swift */; };
 		B9B01902D0D327C76AF8A72F /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 9FD10221535483379459401B /* Assets.xcassets */; };
+		5C095DA74E6540EA34D4CF58 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 7BA0E2BA063420D00431B5B9 /* PrivacyInfo.xcprivacy */; };
 		BE1B7F48F2726B423CF5E03D /* RunLabCore in Frameworks */ = {isa = PBXBuildFile; productRef = 3E5E0230C1135048CAEB6EF0 /* RunLabCore */; };
 		E125B681FF4F96586C6C3ACE /* WorkoutsTabView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 57F0529041A558FB3ABD77A1 /* WorkoutsTabView.swift */; };
 		E6E4D431FD1C5FD9E21E81BD /* SynchronizedChartsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8523830002C45A8313CE9CB5 /* SynchronizedChartsView.swift */; };
@@ -52,6 +53,7 @@
 		81D50043C754F90E98B8CEA8 /* RootTabView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RootTabView.swift; sourceTree = "<group>"; };
 		8523830002C45A8313CE9CB5 /* SynchronizedChartsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SynchronizedChartsView.swift; sourceTree = "<group>"; };
 		9FD10221535483379459401B /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		7BA0E2BA063420D00431B5B9 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		AB62B1B2BBE1CD732994330B /* OnboardingSheetView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OnboardingSheetView.swift; sourceTree = "<group>"; };
 		AFF9C70F720AD72B00C89E04 /* WorkoutDetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkoutDetailView.swift; sourceTree = "<group>"; };
 		B3FA4171E79759489AAA6884 /* RunShareCardView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RunShareCardView.swift; sourceTree = "<group>"; };
@@ -122,6 +124,7 @@
 			isa = PBXGroup;
 			children = (
 				9FD10221535483379459401B /* Assets.xcassets */,
+				7BA0E2BA063420D00431B5B9 /* PrivacyInfo.xcprivacy */,
 				3D2A8E13BDEF5571E4AF00F4 /* RunLab.entitlements */,
 				CF5E7CC3010895EEB6092B73 /* RunLabApp.swift */,
 				B20464FDA95F55CC46D0D5D4 /* Components */,
@@ -261,6 +264,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				B9B01902D0D327C76AF8A72F /* Assets.xcassets in Resources */,
+				5C095DA74E6540EA34D4CF58 /* PrivacyInfo.xcprivacy in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -308,6 +312,7 @@
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_CFBundleDisplayName = RunLab;
 				INFOPLIST_KEY_NSHealthShareUsageDescription = "RunLab reads your workouts, heart rate, cardio recovery, active and resting energy, distance, steps, running metrics, date of birth, and cardio fitness to analyze workouts on this iPhone.";
+				INFOPLIST_KEY_NSHealthUpdateUsageDescription = "RunLab saves manual runs and walks to Apple Health when you enable this in Settings.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations = UIInterfaceOrientationPortrait;
@@ -451,6 +456,7 @@
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_CFBundleDisplayName = RunLab;
 				INFOPLIST_KEY_NSHealthShareUsageDescription = "RunLab reads your workouts, heart rate, cardio recovery, active and resting energy, distance, steps, running metrics, date of birth, and cardio fitness to analyze workouts on this iPhone.";
+				INFOPLIST_KEY_NSHealthUpdateUsageDescription = "RunLab saves manual runs and walks to Apple Health when you enable this in Settings.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations = UIInterfaceOrientationPortrait;

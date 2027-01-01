@@ -24,17 +24,11 @@ struct OnboardingSheetView: View {
                             .font(.largeTitle.bold())
                             .fontDesign(.rounded)
                             .accessibilityAddTraits(.isHeader)
-                        Text("Treadmill analytics for Apple Watch.")
+                        Text("Your Apple Watch runs, indoors and out.")
                             .foregroundStyle(.secondary)
                     }
-                    VStack(alignment: .leading, spacing: RunLabSpacing.lg) {
-                        featureRow("Apple Watch Workouts", systemImage: "applewatch")
-                        featureRow("Heart Rate & VO₂ Max", systemImage: "heart.fill")
-                        featureRow("Syncs with Apple Health", systemImage: "arrow.triangle.2.circlepath")
-                    }
-                    .padding(.vertical, RunLabSpacing.xl)
                     if requestFailed {
-                        Text("Couldn't open Apple Health. Try again or check Health permissions.")
+                        Text("Couldn’t open Apple Health.")
                             .font(.callout)
                             .foregroundStyle(RunLabTheme.warning)
                     }
@@ -71,20 +65,5 @@ struct OnboardingSheetView: View {
             .background(RunLabTheme.canvasBackground)
         }
         .background(RunLabTheme.canvasBackground.ignoresSafeArea())
-    }
-
-    private func featureRow(_ title: String, systemImage: String) -> some View {
-        HStack(spacing: RunLabSpacing.md) {
-            Image(systemName: systemImage)
-                .font(.title3.weight(.semibold))
-                .foregroundStyle(RunLabTheme.tint)
-                .frame(width: 28, alignment: .center)
-                .accessibilityHidden(true)
-
-            Text(title)
-                .font(.headline.weight(.semibold))
-                .foregroundStyle(.primary)
-                .multilineTextAlignment(.leading)
-        }
     }
 }

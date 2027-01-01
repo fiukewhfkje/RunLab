@@ -129,17 +129,26 @@ struct WorkoutsTabView: View {
                 }
                 Button("Cancel", role: .cancel) {}
             } message: { session in
-                Text("Keeps this workout in history and excludes it from indoor statistics. Apple Health is unchanged.")
+                Text("This workout will stay in your history.")
             }
             .alert(deletion.map { "Delete \(WorkoutDisplaySummary.singularNoun(for: $0.activity).capitalized)?" } ?? "Delete Workout?", isPresented: .init(
                 get: { deletion != nil }, set: { if !$0 { deletion = nil } }
             ), presenting: deletion) { session in
-                Button("Delete", role: .destructive) {
-                    update(session.id) { try await appStore.deleteSession(id: session.id) }
+                if session.isExportedManualOnly {
+                    Button("Delete from RunLab & Health", role: .destructive) {
+                        update(session.id) { try await appStore.deleteSession(id: session.id, alsoDeleteFromHealth: true) }
+                    }
+                    Button("Delete from RunLab Only", role: .destructive) {
+                        update(session.id) { try await appStore.deleteSession(id: session.id) }
+                    }
+                } else {
+                    Button("Delete", role: .destructive) {
+                        update(session.id) { try await appStore.deleteSession(id: session.id) }
+                    }
                 }
                 Button("Cancel", role: .cancel) {}
             } message: { session in
-                Text("Removes \(session.displayTitle) locally. Apple Health is unchanged.")
+                if session.healthKitWorkout != nil { Text("The original stays in Apple Health.") }
             }
             .alert("Error", isPresented: .init(
                 get: { failure != nil }, set: { if !$0 { failure = nil } }
@@ -779,6 +788,10 @@ struct WorkoutsTabView: View {
 }
 
 extension MatchedRunSession {
+    var isExportedManualOnly: Bool {
+        isManualOnly && exportedWorkoutID != nil
+    }
+
     var recordingSourceLabel: String {
         if isMatched {
             return treadmillSession?.manualEntry != nil ? "Watch + Manual" : "Watch + Treadmill"

@@ -123,7 +123,7 @@ public final class RunLabAppStore {
     }
 
     public var unmatchedTreadmillSessions: [MatchedRunSession] {
-        activeSessions.filter { $0.treadmillSession != nil && $0.healthKitWorkout == nil }
+        activeSessions.filter { $0.canMatchAsTreadmill }
     }
 
     public var ambiguousWorkouts: [MatchedRunSession] {
@@ -392,6 +392,8 @@ public final class RunLabAppStore {
         statusNotice = nil
     }
 
+    @ObservationIgnored private var pendingManualWrites: Set<UUID> = []
+
     public func saveManualConsoleEntry(
         forSessionID sessionID: UUID? = nil,
         title: String,
@@ -399,7 +401,8 @@ public final class RunLabAppStore {
         durationSeconds: TimeInterval,
         entry: ManualConsoleEntry,
         activity: WorkoutActivity = .running,
-        notes: String? = nil
+        notes: String? = nil,
+        exportToHealth: Bool = false
     ) async throws -> MatchedRunSession {
         let now = nowProvider()
         let clampedDuration = max(60, durationSeconds)
@@ -408,7 +411,7 @@ public final class RunLabAppStore {
             startDate: startDate,
             endDate: startDate.addingTimeInterval(clampedDuration),
             captureMode: .manualConsole,
-            machineLabel: entry.machineLabel?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false
+            machineLabel: entry.isOutdoor ? "Outdoor" : entry.machineLabel?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false
                 ? entry.machineLabel!.trimmingCharacters(in: .whitespacesAndNewlines)
                 : (preferences.profile.preferredTreadmillLabel ?? "Manual Run"),
             manualEntry: entry,
@@ -419,7 +422,7 @@ public final class RunLabAppStore {
         treadmillRecord.activity = activity
         var updated: MatchedRunSession
         if let sessionID {
-            guard var existing = session(byID: sessionID), existing.isIndoorFootWorkout else {
+            guard var existing = session(byID: sessionID), (existing.isIndoorFootWorkout || existing.isManualOnly) else {
                 throw LocalStoreError.writeFailed("Session no longer exists.")
             }
             if let treadmill = existing.treadmillSession, treadmill.manualEntry == nil {
@@ -427,7 +430,7 @@ public final class RunLabAppStore {
             }
             treadmillRecord.activity = existing.activity
             existing.treadmillSession = treadmillRecord
-            existing.title = title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? existing.title : title
+            existing.title = title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? existing.activityTitle : title
             if let notes { existing.notes = notes.isEmpty ? nil : notes }
             if let hk = existing.healthKitWorkout {
                 let matched = SessionMatcher.confirmMatch(
@@ -443,7 +446,7 @@ public final class RunLabAppStore {
             updated = existing
         } else {
             updated = MatchedRunSession(
-                title: title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "Manual Treadmill \(activity.name)" : title,
+                title: title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "\(entry.isOutdoor ? "Outdoor" : "Indoor") \(activity.name)" : title,
                 notes: notes?.isEmpty == true ? nil : notes,
                 treadmillSession: treadmillRecord,
                 isDemo: isDemoMode,
@@ -452,7 +455,26 @@ public final class RunLabAppStore {
             )
         }
 
+        guard pendingManualWrites.insert(updated.id).inserted else {
+            throw LocalStoreError.writeFailed("This workout is still saving.")
+        }
+        defer { pendingManualWrites.remove(updated.id) }
         try await upsertSession(updated)
+        guard sessionID == nil, exportToHealth, updated.isManualOnly, !updated.isDemo else { return updated }
+        do {
+            updated.exportedWorkoutID = try await healthService.saveManualWorkout(updated)
+        } catch {
+            statusNotice = AppStatusNotice(tone: .error, message: "Saved in RunLab only.", detail: error.localizedDescription)
+            return updated
+        }
+        do {
+            try await store.saveSession(updated)
+        } catch {
+            statusNotice = AppStatusNotice(tone: .error, message: "Apple Health saved the workout, but RunLab couldn’t save the link.", detail: "Manage the copy in Apple Health.")
+        }
+        if let index = realSessions.firstIndex(where: { $0.id == updated.id }) {
+            realSessions[index] = updated
+        }
         return updated
     }
 
@@ -514,7 +536,7 @@ public final class RunLabAppStore {
             let candidates = unmatchedTreadmillSessions.compactMap(\.treadmillSession)
             return SessionMatcher.findMatchCandidates(workout: workout, treadmillSessions: candidates)
         }
-        if let treadmill = session.treadmillSession, session.healthKitWorkout == nil {
+        if session.canMatchAsTreadmill, let treadmill = session.treadmillSession {
             return unmatchedHealthWorkouts
                 .compactMap(\.healthKitWorkout)
                 .flatMap { SessionMatcher.findMatchCandidates(workout: $0, treadmillSessions: [treadmill]) }
@@ -549,7 +571,8 @@ public final class RunLabAppStore {
               workoutSession.isIndoorFootWorkout, workoutSession.treadmillSession == nil,
               let workout = workoutSession.healthKitWorkout,
               let treadmillSessionWrapper = session(byID: treadmillSessionID),
-              treadmillSessionWrapper.healthKitWorkout == nil,
+              treadmillSessionWrapper.canMatchAsTreadmill,
+              !pendingManualWrites.contains(treadmillSessionID),
               workoutSession.isDemo == treadmillSessionWrapper.isDemo,
               let treadmill = treadmillSessionWrapper.treadmillSession
         else {
@@ -596,8 +619,17 @@ public final class RunLabAppStore {
         try await upsertSession(existing)
     }
 
-    public func deleteSession(id: UUID) async throws {
-        try await deleteSession(id: id, demo: isDemoMode, hideHealthKitWorkout: true)
+    public func deleteSession(id: UUID, alsoDeleteFromHealth: Bool = false) async throws {
+        let demo = isDemoMode
+        guard pendingManualWrites.insert(id).inserted else {
+            throw LocalStoreError.writeFailed("This workout is still saving.")
+        }
+        defer { pendingManualWrites.remove(id) }
+        if alsoDeleteFromHealth, !demo, let workout = session(byID: id),
+           workout.isManualOnly, let exportedID = workout.exportedWorkoutID {
+            try await healthService.deleteManualWorkout(id: exportedID)
+        }
+        try await deleteSession(id: id, demo: demo, hideHealthKitWorkout: true)
     }
 
     private func deleteSession(id: UUID, demo: Bool, hideHealthKitWorkout: Bool) async throws {
@@ -624,6 +656,9 @@ public final class RunLabAppStore {
     }
 
     public func deleteAllRealSessions() async throws {
+        guard pendingManualWrites.isEmpty else {
+            throw LocalStoreError.writeFailed("Wait for the current workout to finish saving.")
+        }
         if isSyncingHealth { await withCheckedContinuation { syncWaiters.append($0) } }
         let alreadyHidden = try await store.loadHiddenHealthKitWorkoutIDs()
         let diskSessions = try await store.loadAllSessions()

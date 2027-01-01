@@ -8,6 +8,7 @@ struct ManualConsoleEntrySheet: View {
 
     private struct Snapshot: Equatable {
         var activity: WorkoutActivity
+        var isOutdoor: Bool
         var start: Date
         var minutes: String
         var seconds: String
@@ -16,13 +17,16 @@ struct ManualConsoleEntrySheet: View {
         var notes: String
     }
 
+    @AppStorage("saveManualWorkoutsToHealth") private var exportManualWorkouts = false
     @Bindable var appStore: RunLabAppStore
     let existingSessionID: UUID?
     var focusIncline: Bool = false
 
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @FocusState private var focusedField: Field?
     @State private var activity = WorkoutActivity.running
+    @State private var isOutdoor = false
     @State private var start = Date.now
     @State private var minutes = ""
     @State private var seconds = ""
@@ -31,6 +35,7 @@ struct ManualConsoleEntrySheet: View {
     @State private var notes = ""
     @State private var saving = false
     @State private var failure: String?
+    @State private var healthFailure: String?
     @State private var loaded = false
     @State private var initialSnapshot: Snapshot?
     @State private var prefilledDistanceMeters: Double?
@@ -40,9 +45,23 @@ struct ManualConsoleEntrySheet: View {
 
     private var units: UnitPreference { appStore.preferences.units }
     private var existing: MatchedRunSession? { existingSessionID.flatMap(appStore.session(byID:)) }
+    private var isStandaloneManual: Bool {
+        guard let existing else { return true }
+        return existing.isManualOnly
+    }
+    private var showsInclineField: Bool { isStandaloneManual ? !isOutdoor : true }
 
     private var currentSnapshot: Snapshot {
-        Snapshot(activity: activity, start: start, minutes: minutes, seconds: seconds, distance: distance, grade: grade, notes: notes)
+        Snapshot(
+            activity: activity,
+            isOutdoor: isOutdoor,
+            start: start,
+            minutes: minutes,
+            seconds: seconds,
+            distance: distance,
+            grade: grade,
+            notes: notes
+        )
     }
 
     private var hasUnsavedChanges: Bool {
@@ -51,7 +70,10 @@ struct ManualConsoleEntrySheet: View {
     }
 
     private var fieldOrder: [Field] {
-        focusIncline
+        if !showsInclineField {
+            return [.distance, .minutes, .seconds, .notes]
+        }
+        return focusIncline
             ? [.grade, .distance, .minutes, .seconds, .notes]
             : [.distance, .minutes, .seconds, .grade, .notes]
     }
@@ -118,6 +140,7 @@ struct ManualConsoleEntrySheet: View {
     }
 
     private var parsedIncline: (value: Double?, valid: Bool) {
+        if !showsInclineField { return (nil, true) }
         if let prefilledInclinePercent,
            let initialSnapshot,
            grade == initialSnapshot.grade {
@@ -140,40 +163,34 @@ struct ManualConsoleEntrySheet: View {
         let trimmedDistance = distance.trimmingCharacters(in: .whitespaces)
         if !trimmedMinutes.isEmpty || !trimmedSeconds.isEmpty {
             guard let m = parsedMinutes else { return "Invalid minutes" }
-            guard let s = parsedSeconds else { return "Seconds: 0–59" }
+            guard let s = parsedSeconds else { return "Enter 0–59 seconds." }
             let total = Double(m) * 60 + Double(s)
-            if total < 60 { return "Min 1 minute" }
-            if total > 604800 { return "Max 7 days" }
+            if total < 60 { return "Enter at least a minute." }
+            if total > 604800 { return "Enter up to 7 days." }
         }
         if !trimmedDistance.isEmpty {
-            guard let meters = distanceMeters, meters > 0 else { return "Distance must be > 0" }
+            guard let meters = distanceMeters, meters > 0 else { return "Enter a positive distance." }
         }
-        if !parsedIncline.valid {
+        if showsInclineField && !parsedIncline.valid {
             return "Incline must be -15% to 30%"
         }
         return nil
     }
 
-    private var hasAnyInput: Bool {
-        !distance.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            || !minutes.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            || !seconds.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            || !grade.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            || !notes.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-    }
-
     private var entry: ManualConsoleEntry? {
         guard duration != nil, let meters = distanceMeters, parsedIncline.valid else { return nil }
+        let outdoor = isStandaloneManual && isOutdoor
         let label = appStore.activeProfile.preferredTreadmillLabel
         return ManualConsoleEntry(
             totalDistanceMeters: meters,
-            averageInclinePercent: parsedIncline.value,
+            averageInclinePercent: outdoor ? nil : parsedIncline.value,
             constantSpeedMetersPerSecond: nil,
             isConfirmedConstantWorkload: false,
-            machineLabel: label?.isEmpty == false ? label : nil,
+            machineLabel: outdoor ? nil : (label?.isEmpty == false ? label : nil),
             calibrationNotes: nil,
             fanOn: nil,
-            railUseNoted: nil
+            railUseNoted: nil,
+            outdoor: outdoor ? true : nil
         )
     }
 
@@ -186,20 +203,32 @@ struct ManualConsoleEntrySheet: View {
     var body: some View {
         NavigationStack {
             Form {
-                if focusIncline {
+                if focusIncline && showsInclineField {
                     Section {
                         field("Incline (%)", placeholder: "0.0", text: $grade, keyboard: .numbersAndPunctuation, focus: .grade)
                     }
                 }
 
-                if existing == nil {
-                    Section { TreadmillActivityPicker(activity: $activity) }
+                if isStandaloneManual {
+                    Section {
+                        if existing == nil {
+                            TreadmillActivityPicker(activity: $activity)
+                        }
+                        Picker("Location", selection: $isOutdoor) {
+                            Text("Indoor").tag(false)
+                            Text("Outdoor").tag(true)
+                        }
+                        .pickerStyle(.segmented)
+                        .accessibilityLabel("Workout location")
+                    } footer: {
+                        if existing?.exportedWorkoutID != nil { Text("Edits apply only in RunLab.") }
+                    }
                 }
+
                 Section {
                     field("Distance (\(units.distanceUnitShort))", placeholder: "0.00", text: $distance, keyboard: .decimalPad, focus: .distance)
-                    field("Minutes", placeholder: "0", text: $minutes, keyboard: .numberPad, focus: .minutes)
-                    field("Seconds", placeholder: "00", text: $seconds, keyboard: .numberPad, focus: .seconds)
-                    if !focusIncline {
+                    durationRows
+                    if showsInclineField && !focusIncline {
                         field("Incline (%)", placeholder: "0.0", text: $grade, keyboard: .numbersAndPunctuation, focus: .grade)
                     }
                     LabeledContent("Pace") {
@@ -208,25 +237,17 @@ struct ManualConsoleEntrySheet: View {
                             .fontDesign(.rounded)
                             .foregroundStyle(impliedPaceText == "—" ? Color.secondary : RunLabTheme.speed)
                     }
-                } header: {
-                    Text("Workout Totals")
                 } footer: {
                     if let message = validationMessage {
                         Text(message).foregroundStyle(RunLabTheme.warning)
-                    } else if entry == nil && (focusIncline || hasAnyInput) {
-                        Text("Enter distance and time to save.")
-                            .foregroundStyle(.secondary)
-                    }
-                }
-
-                if existing == nil {
-                    Section {
-                        DatePicker("Date", selection: $start, in: ...Date(), displayedComponents: [.date, .hourAndMinute])
                     }
                 }
 
                 Section {
-                    TextField("Notes (optional)", text: $notes, axis: .vertical)
+                    if existing == nil {
+                        DatePicker("Ended", selection: $start, in: ...Date(), displayedComponents: [.date, .hourAndMinute])
+                    }
+                    TextField("Notes", text: $notes, axis: .vertical)
                         .focused($focusedField, equals: .notes)
                 }
             }
@@ -264,13 +285,64 @@ struct ManualConsoleEntrySheet: View {
             .disabled(saving)
             .interactiveDismissDisabled(saving || hasUnsavedChanges)
             .onAppear(perform: load)
+            .onChange(of: isOutdoor) { _, outdoor in
+                if outdoor {
+                    if focusedField == .grade { focusedField = nil }
+                    grade = ""
+                    prefilledInclinePercent = nil
+                }
+            }
             .confirmationDialog("Discard Changes?", isPresented: $confirmDiscard, titleVisibility: .visible) {
                 Button("Discard Changes", role: .destructive) { dismiss() }
                 Button("Keep Editing", role: .cancel) {}
             }
+            .alert("Saved in RunLab Only", isPresented: .init(
+                get: { healthFailure != nil }, set: { if !$0 { healthFailure = nil } }
+            )) {
+                Button("Done") { dismiss() }
+            } message: { Text(healthFailure ?? "") }
             .alert("Save Failed", isPresented: .init(
                 get: { failure != nil }, set: { if !$0 { failure = nil } }
             )) {} message: { Text(failure ?? "") }
+        }
+    }
+
+    @ViewBuilder
+    private var durationRows: some View {
+        if dynamicTypeSize.isAccessibilitySize {
+            field("Minutes", placeholder: "0", text: $minutes, keyboard: .numberPad, focus: .minutes)
+            field("Seconds", placeholder: "00", text: $seconds, keyboard: .numberPad, focus: .seconds)
+        } else {
+            LabeledContent("Time") {
+                HStack(spacing: RunLabSpacing.md) {
+                    durationUnitField("0", text: $minutes, unit: "min", label: "Minutes", focus: .minutes)
+                    durationUnitField("00", text: $seconds, unit: "sec", label: "Seconds", focus: .seconds)
+                }
+            }
+        }
+    }
+
+    private func durationUnitField(
+        _ placeholder: String,
+        text: Binding<String>,
+        unit: String,
+        label: String,
+        focus: Field
+    ) -> some View {
+        HStack(spacing: RunLabSpacing.xs) {
+            TextField(placeholder, text: text)
+                .keyboardType(.numberPad)
+                .multilineTextAlignment(.trailing)
+                .frame(minWidth: 44, maxWidth: 68)
+                .focused($focusedField, equals: focus)
+                .accessibilityLabel(label)
+            Text(unit)
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+                .fixedSize()
+                .contentShape(Rectangle())
+                .onTapGesture { focusedField = focus }
+                .accessibilityHidden(true)
         }
     }
 
@@ -299,6 +371,7 @@ struct ManualConsoleEntrySheet: View {
         if let run = existing {
             let treadmill = run.treadmillSession
             activity = run.activity
+            isOutdoor = run.isManualOnly && treadmill?.manualEntry?.isOutdoor == true
             start = min(Date(), treadmill?.startDate ?? run.startDate)
             let exactDuration = treadmill?.window.duration ?? run.activeDurationSeconds
             if exactDuration.isFinite, (60...604800).contains(exactDuration) {
@@ -307,22 +380,24 @@ struct ManualConsoleEntrySheet: View {
             let total = Int(exactDuration.rounded())
             minutes = String(total / 60)
             let remainder = total % 60
-            seconds = remainder == 0 ? "" : String(remainder)
+            seconds = remainder == 0 ? "" : String(format: "%02d", remainder)
             notes = run.notes ?? ""
             if let manual = treadmill?.manualEntry {
                 if manual.totalDistanceMeters.isFinite, manual.totalDistanceMeters > 0 {
                     prefilledDistanceMeters = manual.totalDistanceMeters
                 }
                 distance = RunLabFormatting.distanceValue(meters: manual.totalDistanceMeters, units: units).formatted(distanceFormat)
-                if let incline = manual.averageInclinePercent, incline.isFinite, (-15...30).contains(incline) {
-                    prefilledInclinePercent = incline
+                if !isOutdoor {
+                    if let incline = manual.averageInclinePercent, incline.isFinite, (-15...30).contains(incline) {
+                        prefilledInclinePercent = incline
+                    }
+                    grade = manual.averageInclinePercent?.formatted(gradeFormat) ?? ""
                 }
-                grade = manual.averageInclinePercent?.formatted(gradeFormat) ?? ""
             } else if let watchMeters = run.healthKitWorkout?.watchTotalDistanceMeters, watchMeters.isFinite, watchMeters > 0 {
                 prefilledDistanceMeters = watchMeters
                 distance = RunLabFormatting.distanceValue(meters: watchMeters, units: units).formatted(distanceFormat)
             }
-            if focusIncline {
+            if focusIncline && showsInclineField {
                 Task { @MainActor in
                     try? await Task.sleep(for: .milliseconds(200))
                     if focusedField == nil {
@@ -349,16 +424,23 @@ struct ManualConsoleEntrySheet: View {
             defer { saving = false }
             do {
                 let note = notes.trimmingCharacters(in: .whitespacesAndNewlines)
-                let runTitle = existing?.title ?? "Treadmill \(activity.name)"
-                _ = try await appStore.saveManualConsoleEntry(
+                let runTitle = existing?.hasDistinctDisplayTitle == true ? existing?.title ?? "" : ""
+                let export = existingSessionID == nil && exportManualWorkouts && !appStore.isDemoMode
+                let saved = try await appStore.saveManualConsoleEntry(
                     forSessionID: existingSessionID,
                     title: runTitle,
-                    startDate: start,
+                    startDate: existingSessionID == nil ? start.addingTimeInterval(-duration) : start,
                     durationSeconds: duration,
                     entry: entry,
                     activity: existing?.activity ?? activity,
-                    notes: existingSessionID == nil ? (note.isEmpty ? nil : note) : note
+                    notes: existingSessionID == nil ? (note.isEmpty ? nil : note) : note,
+                    exportToHealth: export
                 )
+                if export && saved.exportedWorkoutID == nil {
+                    healthFailure = appStore.statusNotice?.detail ?? "Couldn’t save to Apple Health."
+                    appStore.dismissStatusNotice()
+                    return
+                }
                 dismiss()
             } catch {
                 failure = error.localizedDescription
@@ -376,5 +458,6 @@ struct TreadmillActivityPicker: View {
             Text("Walk").tag(WorkoutActivity.walking)
         }
         .pickerStyle(.segmented)
+        .accessibilityLabel("Workout type")
     }
 }

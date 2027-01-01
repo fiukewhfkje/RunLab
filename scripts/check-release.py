@@ -8,10 +8,21 @@ subprocess.run(["codesign", "--verify", "--strict", str(app)], check=True)
 info = plistlib.loads((app / "Info.plist").read_bytes())
 if not info.get("NSHealthShareUsageDescription", "").strip():
     sys.exit("Missing Apple Health read description")
-if "NSHealthUpdateUsageDescription" in info:
-    sys.exit("Unexpected Apple Health write description")
+if not info.get("NSHealthUpdateUsageDescription", "").strip():
+    sys.exit("Missing manual workout write description")
 if "NSBluetoothAlwaysUsageDescription" in info or "bluetooth-central" in info.get("UIBackgroundModes", []):
     sys.exit("Unexpected Bluetooth access in consumer build")
+manifest_path = app / "PrivacyInfo.xcprivacy"
+if not manifest_path.is_file():
+    sys.exit("Missing privacy manifest")
+manifest = plistlib.loads(manifest_path.read_bytes())
+reasons = {
+    entry["NSPrivacyAccessedAPIType"]: entry["NSPrivacyAccessedAPITypeReasons"]
+    for entry in manifest.get("NSPrivacyAccessedAPITypes", [])
+}
+for category, reason in (("UserDefaults", "CA92.1"), ("FileTimestamp", "C617.1")):
+    if reason not in reasons.get("NSPrivacyAccessedAPICategory" + category, []):
+        sys.exit(f"Missing required reason for {category}")
 entitlements = plistlib.loads(subprocess.check_output(["codesign", "-d", "--xml", "--entitlements", "-", str(app)]))
 for key in ("com.apple.developer.healthkit", "com.apple.developer.healthkit.background-delivery"):
     if entitlements.get(key) is not True:
@@ -21,4 +32,4 @@ for binary in [app / info["CFBundleExecutable"], *app.glob("*.dylib")]:
     for label in (b"Preview Onboarding", b"BLE Diagnostics", b"Start Replay", b"Record T6", b"Personal mode"):
         if label in data:
             sys.exit(f"Developer control found in {binary.name}: {label.decode()}")
-print("Signature, privacy descriptions, HealthKit entitlements and developer label checks passed.")
+print("Signature, privacy descriptions and manifest, HealthKit entitlements and developer label checks passed.")

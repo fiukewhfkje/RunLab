@@ -7,9 +7,10 @@ import RunLabCore
 private let healthKitLogger = Logger(subsystem: "com.ashtonchang.RunLab", category: "HealthKit")
 
 /// Apple HealthKit client for RunLab.
-/// Reads workouts and associated measurements from Apple Health.
+/// Reads workouts and associated measurements from Apple Health, and writes or deletes standalone manual running/walking totals.
 public actor HealthKitService: HealthKitServiceProtocol {
     private let healthStore: HKHealthStore
+    private static let manualPrefix = "com.ashtonchang.RunLab.manual-workout."
 
     public init(healthStore: HKHealthStore = HKHealthStore()) {
         self.healthStore = healthStore
@@ -53,14 +54,34 @@ public actor HealthKitService: HealthKitServiceProtocol {
         Set(readGroups.flatMap { $0.topics.map(\.type) })
     }
 
+    private static var writeObjectTypes: Set<HKSampleType> {
+        [
+            HKWorkoutType.workoutType(),
+            HKQuantityType(.distanceWalkingRunning)
+        ]
+    }
+
     public enum AuthorizationPromptStatus: Sendable, Equatable {
         case unavailable, shouldRequest, alreadyRequested, unknown
+    }
+
+    private enum ManualWorkoutError: LocalizedError {
+        case permission, invalid, unowned, failed
+
+        var errorDescription: String? {
+            switch self {
+            case .permission: "Allow RunLab to write Workouts and Walking + Running Distance in Health."
+            case .invalid: "Enter a valid run or walk with a positive distance and duration."
+            case .unowned: "RunLab can only remove manual workouts it saved."
+            case .failed: "Apple Health couldn’t save this workout."
+            }
+        }
     }
 
     public func authorizationPromptStatus() async -> AuthorizationPromptStatus {
         guard isHealthDataAvailable else { return .unavailable }
         do {
-            switch try await healthStore.statusForAuthorizationRequest(toShare: [], read: Self.readObjectTypes) {
+            switch try await healthStore.statusForAuthorizationRequest(toShare: Self.writeObjectTypes, read: Self.readObjectTypes) {
             case .shouldRequest: return .shouldRequest
             case .unnecessary: return .alreadyRequested
             default: return .unknown
@@ -79,7 +100,10 @@ public actor HealthKitService: HealthKitServiceProtocol {
 
         do {
             try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, any Error>) in
-                healthStore.requestAuthorization(toShare: [], read: Self.readObjectTypes) { _, error in
+                healthStore.requestAuthorization(
+                    toShare: Self.writeObjectTypes,
+                    read: Self.readObjectTypes
+                ) { _, error in
                     if let error {
                         continuation.resume(throwing: error)
                     } else {
@@ -93,6 +117,69 @@ public actor HealthKitService: HealthKitServiceProtocol {
             healthKitLogger.error("Authorization request failed: domain=\(nsError.domain, privacy: .public) code=\(nsError.code, privacy: .public)")
             return .failed
         }
+    }
+
+    private func requireManualPermissions() throws {
+        guard isHealthDataAvailable,
+              Self.writeObjectTypes.allSatisfy({ healthStore.authorizationStatus(for: $0) == .sharingAuthorized })
+        else { throw ManualWorkoutError.permission }
+    }
+
+    public func saveManualWorkout(_ session: MatchedRunSession) async throws -> UUID {
+        guard !session.isDemo, session.isManualOnly, session.activity.supportsTreadmill,
+              let record = session.treadmillSession, let entry = record.manualEntry,
+              record.endDate > record.startDate, entry.totalDistanceMeters.isFinite,
+              entry.totalDistanceMeters > 0 else { throw ManualWorkoutError.invalid }
+        try requireManualPermissions()
+        let syncID = Self.manualPrefix + session.id.uuidString
+        let configuration = HKWorkoutConfiguration()
+        configuration.activityType = session.isRun ? .running : .walking
+        configuration.locationType = entry.isOutdoor ? .outdoor : .indoor
+        let builder = HKWorkoutBuilder(healthStore: healthStore, configuration: configuration, device: nil)
+        let distance = HKQuantitySample(
+            type: HKQuantityType(.distanceWalkingRunning),
+            quantity: HKQuantity(unit: .meter(), doubleValue: entry.totalDistanceMeters),
+            start: record.startDate, end: record.endDate,
+            metadata: [HKMetadataKeyWasUserEntered: true, HKMetadataKeySyncIdentifier: syncID + ".distance", HKMetadataKeySyncVersion: 1]
+        )
+        do {
+            try await builder.beginCollection(at: record.startDate)
+            try await builder.addMetadata([
+                HKMetadataKeyIndoorWorkout: !entry.isOutdoor, HKMetadataKeyWasUserEntered: true,
+                HKMetadataKeySyncIdentifier: syncID, HKMetadataKeySyncVersion: 1
+            ])
+            try await builder.addSamples([distance])
+            try await builder.endCollection(at: record.endDate)
+        } catch {
+            builder.discardWorkout()
+            throw error
+        }
+        guard let workout = try await builder.finishWorkout() else { throw ManualWorkoutError.failed }
+        return workout.uuid
+    }
+
+    private static func isRunLabExport(_ workout: HKWorkout) -> Bool {
+        workout.sourceRevision.source == HKSource.default() &&
+        (workout.metadata?[HKMetadataKeySyncIdentifier] as? String)?.hasPrefix(manualPrefix) == true
+    }
+
+    public func deleteManualWorkout(id: UUID) async throws {
+        try requireManualPermissions()
+        let workouts = try await executeWorkoutSampleQuery(predicate: HKQuery.predicateForObjects(with: [id]))
+        guard let workout = workouts.first(where: { $0.uuid == id }) else { return }
+        guard Self.isRunLabExport(workout),
+              let syncID = workout.metadata?[HKMetadataKeySyncIdentifier] as? String
+        else { throw ManualWorkoutError.unowned }
+        let distances = try await executeQuantitySampleQuery(
+            quantityType: HKQuantityType(.distanceWalkingRunning),
+            predicate: HKQuery.predicateForObjects(from: workout),
+            limit: HKObjectQueryNoLimit, sortDescriptors: nil
+        )
+        let owned = distances.filter {
+            $0.sourceRevision.source == HKSource.default() &&
+            ($0.metadata?[HKMetadataKeySyncIdentifier] as? String) == syncID + ".distance"
+        }
+        try await healthStore.delete([workout] as [HKObject] + owned)
     }
 
     public func fetchWorkoutDelta(anchorData: Data?) async throws -> HealthSyncDelta {
@@ -117,7 +204,8 @@ public actor HealthKitService: HealthKitServiceProtocol {
             : batch.addedWorkouts
         let syncedAt = Date()
         let workoutRecords = try await buildRecords(
-            from: workouts.filter { !deletedIDs.contains($0.uuid) }, syncedAt: syncedAt
+            from: workouts.filter { !deletedIDs.contains($0.uuid) && !Self.isRunLabExport($0) },
+            syncedAt: syncedAt
         )
 
         let vo2Samples = try? await fetchOutdoorVO2Max(limit: HKObjectQueryNoLimit)
@@ -151,7 +239,10 @@ public actor HealthKitService: HealthKitServiceProtocol {
 
         let predicate = HKQuery.predicateForObjects(with: Set(workoutIDs))
         let workouts = try await executeWorkoutSampleQuery(predicate: predicate)
-        return try await buildRecords(from: workouts, syncedAt: Date())
+        return try await buildRecords(
+            from: workouts.filter { !Self.isRunLabExport($0) },
+            syncedAt: Date()
+        )
     }
 
     private func buildRecords(from workouts: [HKWorkout], syncedAt: Date) async throws -> [HealthKitWorkoutRecord] {

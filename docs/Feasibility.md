@@ -7,7 +7,7 @@ Research reviewed December 29, 2026. Software architecture, analytics, Demo Mode
 | Area | Status | Notes |
 | --- | --- | --- |
 | Core package & iOS 17+ SwiftUI app (`RunLabCore` + `RunLab`) | **Implemented & Software-Verified** | 4-tab shell, Onboarding, Segment Inspector, Share Card, Settings, Methodology |
-| Read-only HealthKit client (`HealthKitService`) | **Implemented & Software-Verified** | `toShare: nil`, anchored/observer sync, `restingHeartRate`, `.motionPaused` handling; **real Watch SE sync pending** |
+| HealthKit client (`HealthKitService`) | **Implemented & Software-Verified** | Optional manual workout and distance writes pending device verification, anchored/observer sync, `restingHeartRate`, `.motionPaused` handling; **real Watch SE sync pending** |
 | Read-only FTMS stack (`FTMSParser`, `FTMSSessionAssembler`, `FTMSTreadmillManager`, `BLERawLogExporter`) | **Implemented & Software-Verified** | Verified on synthetic replay fixtures + 500-payload fuzzing; **live BowFlex T6 verification pending** |
 | Atomic backup-excluded storage & `.syntheticDemo` quarantine | **Implemented & Software-Verified** | 30-operation concurrency stress test passing; 14-run Demo Mode isolated in memory |
 | Analytics & exporters (`WorkoutAnalyzer`, `CSVExporter`, `BMEReportExporter`, `RunComparisonEngine`) | **Implemented & Software-Verified** | 95 Swift tests across 18 suites, 3-hour stress test, 13 Python-to-Swift parity vectors (`< 1e-6`) |

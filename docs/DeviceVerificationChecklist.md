@@ -11,7 +11,8 @@ Use an unlocked iPhone and paired Apple Watch to verify the **Apple Health-first
 
 ## 2. Apple Health Onboarding
 
-- [ ] On a fresh install, tap **Connect Apple Health** and verify the system Health sheet lists expected read types without requesting write access.
+- [ ] On a fresh install, tap **Connect Apple Health** and verify the system Health sheet lists expected read types and requests writes only for Workouts and Walking + Running Distance.
+- [ ] With writes denied, verify a new manual workout still saves locally. With writes allowed, enable saving in Settings and log disposable indoor and outdoor entries. Verify each appears once after sync and relaunch. Check distance and location in Health. Test both deletion choices and verify only **Delete from RunLab & Health** removes the Health workout and its distance.
 - [ ] Test **limited Health access** first, then expand access in Apple Health and tap **Settings → Sync Now**. Confirm each workout appears once (no Watch/iPhone duplicates).
 
 ## 3. Background Delivery, Pauses & Sync
@@ -41,6 +42,6 @@ Use an unlocked iPhone and paired Apple Watch to verify the **Apple Health-first
 - [ ] Tap **Settings → Storage → Restore Hidden Workouts** and confirm accessible Apple Health workouts reimport. Confirm the UI makes clear that deleted local treadmill traces, manual entries, and notes cannot be restored from Apple Health.
 - [ ] Export a workout **CSV** and open **Share Card**; cancel sharing and confirm no crash or stray sensitive metadata appears.
 
-**Record the outcome** — Build ___ · Health read-only sheet verified ___ · No BT prompt/UI ___ · Pause/sync match Fitness ___ · Manual console & legacy session check ___ · Delete & restore verified ___ · Notes ___
+**Record the outcome** — Build ___ · Health permissions verified ___ · No BT prompt/UI ___ · Pause/sync match Fitness ___ · Manual console & legacy session check ___ · Delete & restore verified ___ · Notes ___
 
 A passing device check confirms app behavior and data flow. It does not validate the physiological accuracy of experimental indoor estimates against laboratory testing.

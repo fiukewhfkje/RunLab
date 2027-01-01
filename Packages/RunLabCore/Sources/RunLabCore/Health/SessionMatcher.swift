@@ -60,7 +60,7 @@ public enum SessionMatcher: Sendable {
 
     static func matchableSessionIDs(in sessions: [MatchedRunSession]) -> Set<UUID> {
         let treadmills = sessions.compactMap { session -> (UUID, TimeIntervalWindow)? in
-            guard session.healthKitWorkout == nil, let treadmill = session.treadmillSession else { return nil }
+            guard session.canMatchAsTreadmill, let treadmill = session.treadmillSession else { return nil }
             return (session.id, treadmill.window)
         }
         var ids = Set<UUID>()
@@ -90,7 +90,7 @@ public enum SessionMatcher: Sendable {
 
         var candidates: [SessionMatchCandidate] = []
 
-        for treadmill in treadmillSessions {
+        for treadmill in treadmillSessions where treadmill.manualEntry?.isOutdoor != true {
             let treadmillWindow = treadmill.window
             let overlapSeconds = workoutWindow.overlapDuration(with: treadmillWindow)
             let gapSeconds = gap(workoutWindow, treadmillWindow)

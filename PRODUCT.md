@@ -8,7 +8,7 @@ ios
 
 ## Stack
 
-Swift 6, SwiftUI, Swift Charts, HealthKit (read only), and a local cross-platform Swift Package (`RunLabCore`, iOS 17+ / macOS 14+) for deterministic native unit testing without requiring an iOS Simulator. Project generated via XcodeGen (`project.yml`).
+Swift 6, SwiftUI, Swift Charts, HealthKit (imports and optional manual workout saves), and a local cross-platform Swift Package (`RunLabCore`, iOS 17+ / macOS 14+) for deterministic native unit testing without requiring an iOS Simulator. Project generated via XcodeGen (`project.yml`).
 
 > Live Bluetooth FTMS acquisition (CoreBluetooth) and manual Watch-to-treadmill matching UI have been removed from the live app and archived at git tag `pre-bluetooth-removal`.
 

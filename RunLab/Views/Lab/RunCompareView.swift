@@ -215,7 +215,7 @@ struct RunCompareView: View {
         ContentUnavailableView(
             "Need Two Runs",
             systemImage: "arrow.left.arrow.right",
-            description: Text("Add at least two runs to compare pace, heart rate, and telemetry side by side.")
+            description: Text("Log two runs to compare them.")
         )
         .frame(maxWidth: .infinity)
         .padding(.vertical, RunLabSpacing.xl)
@@ -1180,7 +1180,7 @@ private struct ComparisonChart: View {
                 )
                 .id(active)
             } else {
-                Text("No shared telemetry channels to overlay for these runs.")
+                Text("No metrics in common.")
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
                     .padding(RunLabSpacing.lg)

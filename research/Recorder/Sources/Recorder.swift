@@ -126,7 +126,8 @@ final class Recorder: NSObject, ObservableObject, @preconcurrency CBCentralManag
     }
 
     func checkTimeout() {
-        if active && Date() >= deadline { stop() }
+        guard active, Date() >= deadline else { return }
+        stop(hasReadings ? nil : "Timed out")
     }
 
     func stop(_ message: String? = nil) {
@@ -177,7 +178,9 @@ final class Recorder: NSObject, ObservableObject, @preconcurrency CBCentralManag
     }
 
     func centralManager(_ central: CBCentralManager, didDisconnectPeripheral peripheral: CBPeripheral, error: Error?) {
-        if peripheral === device { stop(hasReadings ? "Disconnected · trace saved" : "Disconnected") }
+        guard peripheral === device else { return }
+        stop(hasReadings ? nil : "Disconnected")
+        if didSave { status = "Disconnected · trace saved" }
     }
 
     func peripheral(_ peripheral: CBPeripheral, didDiscoverServices error: Error?) {
@@ -198,6 +201,7 @@ final class Recorder: NSObject, ObservableObject, @preconcurrency CBCentralManag
     func peripheral(_ peripheral: CBPeripheral, didUpdateNotificationStateFor characteristic: CBCharacteristic, error: Error?) {
         guard peripheral === device else { return }
         guard characteristic.isNotifying else { stop("Couldn’t subscribe"); return }
+        deadline = Date().addingTimeInterval(120)
         status = "Start the belt"
     }
 

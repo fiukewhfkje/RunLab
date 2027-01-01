@@ -382,6 +382,12 @@ public struct ManualConsoleEntry: Codable, Sendable, Equatable, Hashable {
     public var fanOn: Bool?
     public var railUseNoted: Bool?
     public var enteredAt: Date
+    public var outdoor: Bool?
+
+    public var isOutdoor: Bool {
+        get { outdoor == true }
+        set { outdoor = newValue ? true : nil }
+    }
 
     public init(
         totalDistanceMeters: Double,
@@ -392,7 +398,8 @@ public struct ManualConsoleEntry: Codable, Sendable, Equatable, Hashable {
         calibrationNotes: String? = nil,
         fanOn: Bool? = nil,
         railUseNoted: Bool? = nil,
-        enteredAt: Date = Date()
+        enteredAt: Date = Date(),
+        outdoor: Bool? = nil
     ) {
         self.totalDistanceMeters = totalDistanceMeters
         self.averageInclinePercent = averageInclinePercent
@@ -403,6 +410,7 @@ public struct ManualConsoleEntry: Codable, Sendable, Equatable, Hashable {
         self.fanOn = fanOn
         self.railUseNoted = railUseNoted
         self.enteredAt = enteredAt
+        self.outdoor = outdoor == true ? true : nil
     }
 }
 
@@ -549,6 +557,7 @@ public struct MatchedRunSession: Codable, Sendable, Equatable, Identifiable {
     public var treadmillSession: TreadmillSessionRecord?
     public var matchMetadata: SessionMatchMetadata?
     public var isDemo: Bool
+    public var exportedWorkoutID: UUID? = nil
     public var createdAt: Date
     public var updatedAt: Date
 
@@ -561,7 +570,8 @@ public struct MatchedRunSession: Codable, Sendable, Equatable, Identifiable {
         matchMetadata: SessionMatchMetadata? = nil,
         isDemo: Bool = false,
         createdAt: Date = Date(),
-        updatedAt: Date = Date()
+        updatedAt: Date = Date(),
+        exportedWorkoutID: UUID? = nil
     ) {
         self.id = id
         self.title = title
@@ -572,6 +582,7 @@ public struct MatchedRunSession: Codable, Sendable, Equatable, Identifiable {
         self.isDemo = isDemo
         self.createdAt = createdAt
         self.updatedAt = updatedAt
+        self.exportedWorkoutID = exportedWorkoutID
     }
 
     public var startDate: Date {
@@ -641,10 +652,20 @@ public extension MatchedRunSession {
         return treadmillSession?.activity ?? .running
     }
 
+    var canMatchAsTreadmill: Bool {
+        treadmillSession != nil && healthKitWorkout == nil && exportedWorkoutID == nil && isIndoorFootWorkout
+    }
+
+    private var indoorClassification: IndoorClassification {
+        if let watch = healthKitWorkout { return watch.indoorClassification }
+        if treadmillSession?.manualEntry?.isOutdoor == true { return .confirmedOutdoor }
+        return .confirmedIndoor
+    }
+
     var isRun: Bool { activity == .running }
     var isIndoorRun: Bool { isRun && isIndoorFootWorkout }
     var isIndoorFootWorkout: Bool {
-        activity.supportsTreadmill && (healthKitWorkout?.indoorClassification ?? .confirmedIndoor) == .confirmedIndoor
+        activity.supportsTreadmill && indoorClassification == .confirmedIndoor
     }
 
     var displayDistance: (value: Double, provenance: MeasurementProvenance)? {
@@ -687,7 +708,7 @@ public extension MatchedRunSession {
 
     var activityTitle: String {
         guard activity.supportsTreadmill || activity == .cycling else { return activity.name }
-        switch healthKitWorkout?.indoorClassification ?? .confirmedIndoor {
+        switch indoorClassification {
         case .confirmedIndoor: return "Indoor " + activity.name
         case .confirmedOutdoor: return "Outdoor " + activity.name
         default: return activity.name

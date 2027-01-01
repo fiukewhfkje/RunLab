@@ -144,21 +144,22 @@ struct WorkoutDetailView: View {
             }
         }
         .alert(run.map { "\(deleteTitle(for: $0))?" } ?? "Delete Workout?", isPresented: $confirmDelete) {
-            Button("Delete", role: .destructive) {
-                guard let run else { return }
-                Task {
-                    do {
-                        try await appStore.deleteSession(id: run.id)
-                        dismiss()
-                    } catch {
-                        failureTitle = "Error"
-                        failure = error.localizedDescription
-                    }
+            if let run, run.isExportedManualOnly {
+                Button("Delete from RunLab & Health", role: .destructive) {
+                    delete(run.id, alsoDeleteFromHealth: true)
+                }
+                Button("Delete from RunLab Only", role: .destructive) {
+                    delete(run.id)
+                }
+            } else {
+                Button("Delete", role: .destructive) {
+                    guard let run else { return }
+                    delete(run.id)
                 }
             }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("Removes this \(run?.isRun == true ? "run" : "workout") locally. Apple Health is unchanged.")
+            if run?.healthKitWorkout != nil { Text("The original stays in Apple Health.") }
         }
         .fileExporter(isPresented: $exporting, document: document, contentType: .commaSeparatedText,
                       defaultFilename: filename) { result in
@@ -171,6 +172,18 @@ struct WorkoutDetailView: View {
         .alert(failureTitle, isPresented: .init(
             get: { failure != nil }, set: { if !$0 { failure = nil } }
         )) {} message: { Text(failure ?? "") }
+    }
+
+    private func delete(_ id: UUID, alsoDeleteFromHealth: Bool = false) {
+        Task {
+            do {
+                try await appStore.deleteSession(id: id, alsoDeleteFromHealth: alsoDeleteFromHealth)
+                dismiss()
+            } catch {
+                failureTitle = "Error"
+                failure = error.localizedDescription
+            }
+        }
     }
 
     private func export(_ id: UUID) {
@@ -193,7 +206,7 @@ struct WorkoutDetailView: View {
                 focusInclineOnManual = true
                 manual = true
             }
-        } else if run.isIndoorFootWorkout && run.treadmillSession?.manualEntry != nil {
+        } else if (run.isIndoorFootWorkout || run.isManualOnly) && run.treadmillSession?.manualEntry != nil {
             Button(run.isRun ? "Edit Run" : "Edit Workout", systemImage: "pencil.line") {
                 focusInclineOnManual = false
                 manual = true

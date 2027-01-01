@@ -2,7 +2,7 @@
 
 **Author:** Ashton Chang · **Version:** v0.2 Prototype (`Swift 6` / `iOS 17+` / Python 3) · **Status:** Software-verified & computationally benchmarked; physical hardware trials pending
 
-> **Core engineering thesis:** Consumer wearables omit indoor running from key physiological estimates, while naive data-driven models fail silently under population shift and optical heart-rate noise. RunLab pairs strictly read-only, provenance-labeled iOS telemetry engineering with open laboratory validation to quantify what indoor sensors *can* and *cannot* tell a runner.
+> **Core engineering thesis:** Consumer wearables omit indoor running from key physiological estimates, while naive data-driven models fail silently under population shift and optical heart-rate noise. RunLab pairs provenance-labeled iOS telemetry engineering with open laboratory validation to quantify what indoor sensors *can* and *cannot* tell a runner.
 
 ---
 
@@ -24,7 +24,7 @@ RunLab separates pure computational logic from Apple hardware APIs via a cross-p
 
 | Safeguard | Implementation | Why It Matters |
 | --- | --- | --- |
-| **Read-only HealthKit** | `HealthKitService` passes `toShare: nil`; handles `.motionPaused` auto-pause & `restingHeartRate` | Experimental estimates and synthetic demo runs can never pollute Apple Health |
+| **HealthKit permissions** | Optional writes cover manual workouts and their distances | Experimental estimates and synthetic demo runs can never pollute Apple Health |
 | **Read-only FTMS BLE** | `FTMSTreadmillManager` reads `0x1826` / `0x2ACC` and subscribes to `0x2ACD` only — zero `0x2AD9` writes | Console retains sole control of belt speed and incline; honors inverted Bit 0 ("More Data") |
 | **Single-source deduplication** | `SourceDeduplicator` picks owning Watch → best-coverage Watch → single fallback | Prevents Watch + pocketed iPhone step counts from doubling cadence |
 | **Physiological timestamp fidelity** | `SessionMatcher` matches absolute overlap with user confirmation; **zero auto-shifting** | Aligning HR peaks to belt changes erases true physiological lag and corrupts HRR |

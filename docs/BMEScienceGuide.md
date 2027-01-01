@@ -424,7 +424,7 @@ Follow [`DeviceVerificationChecklist.md`](DeviceVerificationChecklist.md) with a
 ### Five Crisp 30-Second BME Interview Talking Points
 
 1. **Measurement Honesty Over Coaching Hype:**
-   > “Apple Fitness skips indoor VO₂ max and Strava skips indoor race predictions. I built RunLab strictly read-only and measurement-first: every figure carries provenance (`Measured`, `Manual`, `Derived`, `Experimental`), withholds outputs when gates fail, and refuses to pretend Watch or treadmill distance is ground truth — reporting signed disagreement instead.”
+   > “Apple Fitness skips indoor VO₂ max and Strava skips indoor race predictions. I built RunLab to show where each figure comes from (`Measured`, `Manual`, `Derived`, `Experimental`), withholds outputs when gates fail, and refuses to pretend Watch or treadmill distance is ground truth — reporting signed disagreement instead.”
 
 2. **The Compensating Error Catch:**
    > “On 141 eligible adult lab tests from Trinity College Dublin (`doi:10.5281/zenodo.10841412`), Fox predicted peak HR *closer* to zero bias (`+0.62` vs `−2.40 bpm`), yet Tanaka beat Fox on VO₂ max MAE (`5.33` vs `5.89`). Why? ACSM overestimated running cost (`+3.96`), and Tanaka’s lower HRmax accidentally cancelled it. Pairing unbiased Léger–Mercier economy (`+0.09`) with Nes HRmax cut MAPE to `7.89%`.”
