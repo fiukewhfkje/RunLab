@@ -393,22 +393,23 @@ struct ManualConsoleEntrySheet: View {
             if exactDuration.isFinite, exactDuration > 0, exactDuration <= 604800,
                !run.isManualOnly || exactDuration >= 60 {
                 prefilledDurationSeconds = exactDuration
+                let total = Int(exactDuration.rounded())
+                minutes = String(total / 60)
+                let remainder = total % 60
+                seconds = remainder == 0 ? "" : String(format: "%02d", remainder)
             }
-            let total = Int((prefilledDurationSeconds ?? 0).rounded())
-            minutes = String(total / 60)
-            let remainder = total % 60
-            seconds = remainder == 0 ? "" : String(format: "%02d", remainder)
             notes = run.notes ?? ""
             if let manual = treadmill?.manualEntry {
                 if manual.totalDistanceMeters.isFinite, manual.totalDistanceMeters > 0 {
                     prefilledDistanceMeters = manual.totalDistanceMeters
+                    distance = RunLabFormatting.distanceValue(meters: manual.totalDistanceMeters, units: units).formatted(distanceFormat)
                 }
-                distance = RunLabFormatting.distanceValue(meters: manual.totalDistanceMeters, units: units).formatted(distanceFormat)
-                if !isOutdoor {
-                    if let incline = manual.averageInclinePercent, incline.isFinite, (-15...30).contains(incline) {
-                        prefilledInclinePercent = incline
-                    }
-                    grade = manual.averageInclinePercent?.formatted(gradeFormat) ?? ""
+                if !isOutdoor,
+                   let incline = manual.averageInclinePercent,
+                   incline.isFinite,
+                   (-15...30).contains(incline) {
+                    prefilledInclinePercent = incline
+                    grade = incline.formatted(gradeFormat)
                 }
             } else if let watchMeters = run.healthKitWorkout?.watchTotalDistanceMeters, watchMeters.isFinite, watchMeters > 0 {
                 prefilledDistanceMeters = watchMeters

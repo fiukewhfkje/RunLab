@@ -10,7 +10,7 @@ ios
 
 Swift 6, SwiftUI, Swift Charts, HealthKit (imports and optional manual workout saves), and a local cross-platform Swift Package (`RunLabCore`, iOS 17+ / macOS 14+) for deterministic native unit testing without requiring an iOS Simulator. Project generated via XcodeGen (`project.yml`).
 
-> Live Bluetooth FTMS acquisition (CoreBluetooth) and manual Watch-to-treadmill matching UI have been removed from the live app and archived at git tag `pre-bluetooth-removal`.
+> Live Bluetooth FTMS acquisition (CoreBluetooth) and manual Watch-to-treadmill matching UI have been removed from the public consumer app (zero Bluetooth in `RunLab`) and archived at git tag `pre-bluetooth-removal`. A separate private `RunLabPersonal` target (`research/Recorder/`) provides a Start/Finish T6 trace recorder with a quiet 2-minute pre-movement reset, no 90s pause timeout, and auto-save on disconnect.
 
 ## Users
 
@@ -34,8 +34,9 @@ Apple Health and Fitness focus on outdoor runs for Cardio Fitness (VO₂ max) an
 
 ## Capabilities and Constraints
 
-- **Apple Health-first:** reads workouts, heart rate, cardio recovery, energy, distance, steps, running metrics, date of birth, and Cardio Fitness.
-- **3-tab navigation:** **Overview**, **Workouts**, and **Progress** (plus **Settings** toolbar sheet). No live Bluetooth capture tab and no manual Watch-to-treadmill matching UI.
+- **Apple Health-first:** read-only onboarding for workouts, heart rate, cardio recovery, energy, distance, steps, running metrics, date of birth, and Cardio Fitness. Write permission for workouts and walking/running distance is requested on demand on the first standalone manual workout save (with an **Open Health** recovery button and full refresh on return).
+- **Observed Max HR prompt:** `ObservedMaxHeartRateDetector` triggers a `New Max HR` alert after workout sync when a sustained `15s+`, non-cadence-locked heart rate exceeds baseline by `+3 bpm` (offering `Use` / `Cancel`, persisting dismissals in `dismissedObservedMaxHRBPM` with no lingering workout tags or redundant Settings row).
+- **3-tab navigation:** **Overview**, **Workouts**, and **Progress** (plus **Settings** toolbar sheet). Zero Bluetooth in the public consumer build; no live capture tab or manual Watch-to-treadmill matching UI.
 - **Legacy saved session support & manual console:** locally stored treadmill sessions saved before `pre-bluetooth-removal` continue to decode and display accurately. Manual console entries remain available and explicitly labeled as manual inputs.
 - **No coaching bloat:** personalized training speeds, target HR zones, workout effort/RPE scores, streaks, and training load are explicitly out of scope.
 - **Scientific honesty:** strictly separate Measured (Watch / legacy treadmill), Manual Input, Derived, and Experimental Estimate values; never fabricate missing data (e.g., never substitute `0%` incline when incline is missing); explicitly withhold estimates with clear explanations when eligibility criteria are unmet; do not claim experimental indoor VO₂ max or threshold models are clinically validated or equivalent to laboratory testing.

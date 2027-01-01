@@ -149,6 +149,7 @@ struct RootTabView: View {
         .onChange(of: launchStage) { _, _ in refreshMaxHRPrompt() }
         .onChange(of: appStore.lastHealthSyncAt) { _, _ in refreshMaxHRPrompt() }
         .onChange(of: appStore.realSessions.count) { _, _ in refreshMaxHRPrompt() }
+        .onChange(of: appStore.preferences.profile) { _, _ in refreshMaxHRPrompt() }
         .onChange(of: showingSettings) { _, isOpen in if !isOpen { refreshMaxHRPrompt() } }
         .onChange(of: showingManualEntry) { _, isOpen in if !isOpen { refreshMaxHRPrompt() } }
         .alert(
@@ -188,6 +189,9 @@ struct RootTabView: View {
 
     private func refreshMaxHRPrompt() {
         guard launchStage == .ready, !showingSettings, !showingManualEntry, maxHRPromptError == nil else { return }
-        maxHRPrompt = appStore.observedMaxHeartRateSuggestion
+        let suggestion = appStore.observedMaxHeartRateSuggestion
+        if maxHRPrompt != suggestion {
+            maxHRPrompt = suggestion
+        }
     }
 }

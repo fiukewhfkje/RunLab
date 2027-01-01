@@ -4,7 +4,7 @@ RunLab is a native iPhone app for runners who want clearer post-run analysis of 
 
 **Prototype for iOS 17+** · SwiftUI, Swift Charts, and HealthKit. Workout data stays on your device unless you choose to share it. Indoor fitness estimates are experimental and are **not** lab-validated measurements. See [methods and limitations](docs/Methods.md).
 
-> **Archive note:** Live Bluetooth FTMS treadmill acquisition and manual Watch-to-treadmill matching UI have been removed from the live app. That earlier implementation is archived at git tag `pre-bluetooth-removal` for reference.
+> **Archive note:** Live Bluetooth FTMS treadmill acquisition and manual Watch-to-treadmill matching UI have been removed from the public consumer app (zero Bluetooth in `RunLab`). That earlier implementation is archived at git tag `pre-bluetooth-removal`. Private `RunLabPersonal` (`research/Recorder/`) provides a pure Start/Finish T6 trace toggle (quiet 2-minute pre-movement reset, no 90s pause timeout, auto-save on disconnect).
 
 ### Inside RunLab
 
@@ -37,7 +37,9 @@ If you change target settings, edit [project.yml](project.yml) and regenerate wi
 ```bash
 swift test --package-path Packages/RunLabCore --jobs 2
 ```
-The suite covers HealthKit sync/deduplication, hidden-workout deletion/restore, local storage integrity and legacy session decoding, analytics engines, privacy-sanitized CSV/report exports, ViewModel state, and Python-to-Swift numerical parity checks (`< 1e-6` tolerance).
+The suite prints `179 tests in 23 suites` and covers HealthKit sync/deduplication, hidden-workout deletion/restore, local storage integrity and legacy session decoding, manual workout export, observed max HR detection, analytics engines, privacy-sanitized CSV/report exports, ViewModel state, and Python-to-Swift numerical parity checks (`< 1e-6` tolerance).
+
+Release verification sets `ITSAppUsesNonExemptEncryption = NO` and runs `python3 scripts/check-release.py <path-to-app>` to enforce signatures, HealthKit entitlements, privacy descriptions/manifest, zero Bluetooth, and absence of personal recorder/developer symbols (`CoreBluetooth.framework/`, `RecorderModePicker`, `TraceControl`, `SavedTraceLabel`, `T6 trace saved`).
 
 ### 3. Reproduce the offline biomedical benchmarks & figures
 ```bash
@@ -55,12 +57,13 @@ See [docs/Architecture.md](docs/Architecture.md) for the full component map.
 
 ## Key Features & Safeguards
 
-- **Apple Health-first with background delivery.** Imports available workout history across activities, avoids Watch/iPhone double-counting, and registers an observer for background updates after onboarding.
+- **Apple Health-first with background delivery.** Read-only onboarding requests access to available workout history across activities, avoids Watch/iPhone double-counting, and registers an observer for background updates afterward.
+- **Observed Max HR prompt.** After workout sync, `ObservedMaxHeartRateDetector` surfaces a `New Max HR` alert (`Use` / `Cancel`) for a sustained `15s+`, non-cadence-locked heart rate at least `+3 bpm` above baseline. Dismissals persist in `dismissedObservedMaxHRBPM` with no lingering workout tags or redundant Settings row.
 
 - **Legacy sessions & manual console.** Existing locally saved treadmill sessions stay readable with their original timestamps, traces, and provenance. Manual console entry lets you log a treadmill workout or add/edit console distance, duration, grade/incline, and notes without overwriting measured Watch data.
 - **Provenance & withholding.** Sensor readings, manual entries, derived metrics, and experimental estimates are distinguished explicitly. Missing incline is never assumed to be `0%`, and estimates are withheld with explanations when eligibility gates fail.
 - **Scientific honesty & no coaching bloat.** No target HR zones, personalized training speeds, RPE/effort prompts, streaks, or training-load scores. Race predictions (Riegel) stay decoupled from estimated VO₂ max. Offline benchmark error on laboratory data does not guarantee individual accuracy on consumer wrist sensors or home treadmills.
-- **Manual logging.** Choose Indoor or Outdoor for a run or walk. Manual runs count toward mileage and stay out of PRs. RunLab automatically saves new manual runs and walks and their distances to Health. Existing local entries stay local. Edits stay local.
+- **Manual logging.** Choose Indoor or Outdoor for a run or walk. Manual runs count toward mileage and stay out of PRs. Write permissions are requested on demand on the first standalone manual workout save; if denied or saving to Health fails, RunLab keeps the local entry and shows an **Open Health** recovery button (returning performs a full refresh). Existing local entries stay local. Edits stay local.
 - **Deletion safety.** Imported workouts and bulk deletions affect RunLab only. For a manual workout saved to Health, choose **Delete from RunLab Only** or **Delete from RunLab & Health**. **Settings → Storage → Restore Hidden Workouts** reimports accessible Health records only; it cannot restore deleted local treadmill traces, manual entries, or notes.
 - **On-device privacy.** Local storage is excluded from backups and protected on iOS; exports strip identifying hardware details and clean up temporary files after sharing.
 

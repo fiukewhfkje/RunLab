@@ -341,12 +341,15 @@ public enum WorkoutAnalyzer: Sendable {
         func indoorOnly<T>(_ version: String) -> MetricAvailability<T> {
             .unavailable(reason: "Requires an indoor run.", guidance: nil, methodVersion: version)
         }
-        let averageSpeed: Double?
-        if let distance = session.displayDistance?.value, duration > 0 {
-            averageSpeed = distance / duration
+        let rawAverageSpeed: Double?
+        if let distance = session.displayDistance?.value, distance.isFinite, duration.isFinite, duration > 0 {
+            rawAverageSpeed = distance / duration
+        } else if data.seconds.isFinite, data.seconds > 0, let distance = data.distance, distance.isFinite {
+            rawAverageSpeed = distance / data.seconds
         } else {
-            averageSpeed = data.seconds > 0 ? data.distance.map { $0 / data.seconds } : nil
+            rawAverageSpeed = nil
         }
+        let averageSpeed = rawAverageSpeed.flatMap { $0.isFinite ? $0 : nil }
         let summary = session.isRun ? nil : session.healthKitWorkout
         return .init(sessionID: session.id, averageHeartRateBPM: summary?.workoutAverageHeartRateBPM ?? hr.runMean,
             peakHeartRateBPM: summary?.workoutPeakHeartRateBPM ?? hr.max(),

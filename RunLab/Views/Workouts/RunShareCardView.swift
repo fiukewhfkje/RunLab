@@ -85,7 +85,8 @@ private struct MiniTraceGeometry {
     ) {
         let fallbackDuration = session.activeDurationSeconds
         let origin = session.healthKitWorkout?.startDate ?? session.startDate
-        let maxSecond = max(1.0, trace.last?.elapsedSeconds ?? max(fallbackDuration, session.endDate.timeIntervalSince(origin)))
+        let traceEnd: Double? = if let last = trace.last?.elapsedSeconds, last.isFinite { last } else { nil }
+        let maxSecond = max(1.0, traceEnd ?? max(fallbackDuration.isFinite ? fallbackDuration : 0, session.endDate.timeIntervalSince(origin)))
         self.maxElapsed = maxSecond
         self.intervalBands = session.isIndoorRun ? intervals.compactMap { interval in
             let lower = max(0, min(maxSecond, interval.startOffsetSeconds))
@@ -373,8 +374,18 @@ struct RunShareCardPoster: View {
         session.startDate.formatted(.dateTime.month(.abbreviated).day().year().hour().minute())
     }
 
+    private var finiteAverageHR: Double? {
+        guard let avg = analysis.averageHeartRateBPM, avg.isFinite, avg > 0 else { return nil }
+        return avg
+    }
+
+    private var finitePeakHR: Double? {
+        guard let peak = analysis.peakHeartRateBPM, peak.isFinite, peak > 0 else { return nil }
+        return peak
+    }
+
     private var hrReadout: String {
-        switch (analysis.averageHeartRateBPM, analysis.peakHeartRateBPM) {
+        switch (finiteAverageHR, finitePeakHR) {
         case let (avg?, peak?):
             return "\(Int(avg.rounded())) / \(Int(peak.rounded())) bpm"
         case let (avg?, nil):
@@ -397,7 +408,7 @@ struct RunShareCardPoster: View {
 
     private var physiologyTilesData: [(label: String, value: String)] {
         var tiles: [(String, String)] = []
-        if analysis.averageHeartRateBPM != nil || analysis.peakHeartRateBPM != nil {
+        if finiteAverageHR != nil || finitePeakHR != nil {
             tiles.append(("Avg / Peak HR", hrReadout))
         }
         if session.activity != .swimming,
@@ -421,7 +432,7 @@ struct RunShareCardPoster: View {
             if let summary = WorkoutTelemetryFormatting.stepCountSummary(for: session, analysis: analysis) {
                 if let cadence = summary.cadenceSPM {
                     tiles.append(("Cadence", "\(Int(cadence.rounded())) spm"))
-                } else {
+                } else if summary.totalSteps.isFinite, summary.totalSteps >= 1 {
                     tiles.append(("Steps", Int(summary.totalSteps.rounded()).formatted()))
                 }
             }

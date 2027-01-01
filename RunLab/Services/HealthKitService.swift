@@ -137,8 +137,8 @@ public actor HealthKitService: HealthKitServiceProtocol {
             try await existing.value
         } else {
             let task = Task<Void, any Error> {
-                if let status = try? await healthStore.statusForAuthorizationRequest(toShare: Self.writeObjectTypes, read: []),
-                   status == .shouldRequest {
+                let status = try await healthStore.statusForAuthorizationRequest(toShare: Self.writeObjectTypes, read: [])
+                if status == .shouldRequest {
                     try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, any Error>) in
                         healthStore.requestAuthorization(toShare: Self.writeObjectTypes, read: []) { _, error in
                             if let error {
@@ -296,7 +296,7 @@ public actor HealthKitService: HealthKitServiceProtocol {
         records.reserveCapacity(workouts.count)
         for workout in workouts {
             try Task.checkCancellation()
-            records.append(await buildWorkoutRecord(from: workout, syncedAt: syncedAt))
+            records.append(try await buildWorkoutRecord(from: workout, syncedAt: syncedAt))
         }
         return records
     }
@@ -339,7 +339,7 @@ public actor HealthKitService: HealthKitServiceProtocol {
     private func buildWorkoutRecord(
         from workout: HKWorkout,
         syncedAt: Date
-    ) async -> HealthKitWorkoutRecord {
+    ) async throws -> HealthKitWorkoutRecord {
         let activity = Self.activity(for: workout.workoutActivityType)
         let source = Self.sourceMetadata(
             from: workout.sourceRevision,
@@ -353,27 +353,54 @@ public actor HealthKitService: HealthKitServiceProtocol {
         let speedUnit = HKUnit.meter().unitDivided(by: .second())
         let gctUnit = HKUnit.secondUnit(with: .milli)
 
-        let rawHR = try? await fetchHeartRateSamples(predicate: associatedPredicate, unit: hrUnit)
+        func shouldRethrow(_ error: Error) -> Bool {
+            error is CancellationError ||
+            (error as? HKError)?.code == .errorDatabaseInaccessible ||
+            (error as? CocoaError)?.code == .xpcConnectionInterrupted
+        }
+
+        let rawHR: [HeartRateSample]?
+        do {
+            rawHR = try await fetchHeartRateSamples(predicate: associatedPredicate, unit: hrUnit)
+        } catch {
+            if shouldRethrow(error) { throw error }
+            if (error as? HKError)?.code != .errorNoData {
+                let ns = error as NSError
+                healthKitLogger.error("Heart rate read failed: domain=\(ns.domain, privacy: .public) code=\(ns.code, privacy: .public)")
+            }
+            rawHR = nil
+        }
         let dedupedHR = SourceDeduplicator.deduplicateHeartRateSamples(rawHR ?? [])
 
-        func intervals(_ type: HKQuantityTypeIdentifier, unit: HKUnit) async -> [QuantityIntervalSample] {
-            var samples = (try? await fetchIntervalSamples(
-                typeIdentifier: type, predicate: associatedPredicate, unit: unit
-            )) ?? []
+        func readIntervals(_ type: HKQuantityTypeIdentifier, predicate: NSPredicate, unit: HKUnit) async throws -> [QuantityIntervalSample] {
+            do {
+                return try await fetchIntervalSamples(typeIdentifier: type, predicate: predicate, unit: unit)
+            } catch {
+                if shouldRethrow(error) { throw error }
+                if (error as? HKError)?.code != .errorNoData {
+                    let ns = error as NSError
+                    healthKitLogger.error("Interval read failed for \(type.rawValue, privacy: .public): domain=\(ns.domain, privacy: .public) code=\(ns.code, privacy: .public)")
+                }
+                return []
+            }
+        }
+
+        func intervals(_ type: HKQuantityTypeIdentifier, unit: HKUnit) async throws -> [QuantityIntervalSample] {
+            var samples = try await readIntervals(type, predicate: associatedPredicate, unit: unit)
             if type == .stepCount && samples.isEmpty {
                 let window = HKQuery.predicateForSamples(withStart: workout.startDate, end: workout.endDate)
-                samples = (try? await fetchIntervalSamples(typeIdentifier: type, predicate: window, unit: unit)) ?? []
+                samples = try await readIntervals(type, predicate: window, unit: unit)
             }
             return SourceDeduplicator.selectSingleSourceSamples(
                 samples, preferredSource: source, workoutWindow: workoutWindow
             ).selectedSamples
         }
 
-        let distance = activity.isFootActivity ? await intervals(.distanceWalkingRunning, unit: .meter()) : []
-        let steps = activity.isFootActivity ? await intervals(.stepCount, unit: .count()) : []
-        let stride = activity == .running ? await intervals(.runningStrideLength, unit: .meter()) : []
-        let speed = activity == .running ? await intervals(.runningSpeed, unit: speedUnit) : []
-        let contact = activity == .running ? await intervals(.runningGroundContactTime, unit: gctUnit) : []
+        let distance = activity.isFootActivity ? try await intervals(.distanceWalkingRunning, unit: .meter()) : []
+        let steps = activity.isFootActivity ? try await intervals(.stepCount, unit: .count()) : []
+        let stride = activity == .running ? try await intervals(.runningStrideLength, unit: .meter()) : []
+        let speed = activity == .running ? try await intervals(.runningSpeed, unit: speedUnit) : []
+        let contact = activity == .running ? try await intervals(.runningGroundContactTime, unit: gctUnit) : []
         let watchTotalDistanceMeters = Self.distanceMeters(for: workout, samples: distance)
 
         let elevationAscendedMeters: Double? = {

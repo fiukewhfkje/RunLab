@@ -36,13 +36,7 @@ public enum ObservedMaxHeartRateDetector: Sendable {
             let active = SourceDeduplicator.subtractWindows(from: [watch.window], removing: pauses)
             guard !active.isEmpty else { continue }
 
-            let validSamples = watch.heartRateSamples
-                .filter { sample in
-                    sample.bpm.isFinite &&
-                    (130...230).contains(sample.bpm) &&
-                    active.contains { $0.start <= sample.timestamp && sample.timestamp < $0.end }
-                }
-                .sorted { $0.timestamp < $1.timestamp }
+            let validSamples = deduplicatedHeartRateSamples(watch.heartRateSamples, active: active)
             guard validSamples.count >= 3 else { continue }
 
             let steps = BiomechanicsAnalyzer.singleSourceSteps(for: watch, activeWindows: active, pauses: pauses)
@@ -107,6 +101,37 @@ public enum ObservedMaxHeartRateDetector: Sendable {
         return best
     }
 
+    private static func deduplicatedHeartRateSamples(
+        _ samples: [HeartRateSample],
+        active: [TimeIntervalWindow]
+    ) -> [HeartRateSample] {
+        func rank(_ source: SampleSourceMetadata?) -> Int {
+            guard let source else { return 0 }
+            return source.isWatch ? 2 : 1
+        }
+        var bestByTimestamp: [Date: HeartRateSample] = [:]
+        for sample in samples {
+            guard sample.bpm.isFinite,
+                  sample.bpm >= SourceDeduplicator.minHeartRateBPM,
+                  sample.bpm <= SourceDeduplicator.maxHeartRateBPM,
+                  active.contains(where: { $0.start <= sample.timestamp && sample.timestamp < $0.end }) else {
+                continue
+            }
+            if let existing = bestByTimestamp[sample.timestamp] {
+                let newRank = rank(sample.source)
+                let oldRank = rank(existing.source)
+                if newRank > oldRank || (newRank == oldRank && sample.bpm < existing.bpm) {
+                    bestByTimestamp[sample.timestamp] = sample
+                }
+            } else {
+                bestByTimestamp[sample.timestamp] = sample
+            }
+        }
+        return bestByTimestamp.values
+            .filter { (130...230).contains($0.bpm) }
+            .sorted { $0.timestamp < $1.timestamp }
+    }
+
     private static func isCadenceLocked(
         windowStart: Date,
         windowEnd: Date,
@@ -128,18 +153,14 @@ public enum ObservedMaxHeartRateDetector: Sendable {
                 sample.source != nil && sample.value > 0 && sample.value.isFinite &&
                 active.contains { $0.intersects(.init(start: sample.start, end: sample.end)) }
             }
-            stepGroups = Dictionary(grouping: candidates) { $0.source! }.values.map { group in
-                let sorted = group.sorted { $0.start == $1.start ? $0.end < $1.end : $0.start < $1.start }
-                let unique = SourceDeduplicator.nonOverlapping(sorted, cumulative: true)
-                guard !pauses.isEmpty else { return unique }
-                return unique.flatMap { sample -> [QuantityIntervalSample] in
-                    guard sample.duration > 0 else { return [sample] }
-                    let window = TimeIntervalWindow(start: sample.start, end: sample.end)
-                    return SourceDeduplicator.subtractWindows(from: [window], removing: pauses).map {
-                        QuantityIntervalSample(start: $0.start, end: $0.end, value: sample.value * ($0.duration / sample.duration), source: sample.source)
-                    }
-                }
+            let bySource = Dictionary(grouping: candidates) { $0.source! }
+            guard let best = bySource.keys.map({ BiomechanicsAnalyzer.stepSourceRank($0, workoutSource: watch.source) }).max() else {
+                return false
             }
+            stepGroups = bySource
+                .filter { BiomechanicsAnalyzer.stepSourceRank($0.key, workoutSource: watch.source) == best }
+                .values
+                .map { BiomechanicsAnalyzer.nonOverlappingSteps($0, pauses: pauses) }
         }
         for group in stepGroups {
             var covered = 0.0

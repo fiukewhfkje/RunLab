@@ -33,20 +33,25 @@ public enum BiomechanicsAnalyzer: Sendable {
             activeWindows.contains { $0.intersects(.init(start: sample.start, end: sample.end)) }
         }
         let sources = Dictionary(grouping: samples) { $0.source! }
-        func rank(_ source: SampleSourceMetadata) -> Int {
-            (source.isWatch ? 4 : 0) + (source == workout.source ? 2 : source.bundleIdentifier == workout.source.bundleIdentifier ? 1 : 0)
-        }
-        guard let best = sources.keys.map(rank).max() else { return [] }
-        let selected = sources.keys.filter { rank($0) == best }
+        guard let best = sources.keys.map({ stepSourceRank($0, workoutSource: workout.source) }).max() else { return [] }
+        let selected = sources.keys.filter { stepSourceRank($0, workoutSource: workout.source) == best }
         guard selected.count == 1, let source = selected.first, let steps = sources[source] else { return [] }
-        let sorted = steps.sorted { $0.start == $1.start ? $0.end < $1.end : $0.start < $1.start }
+        return nonOverlappingSteps(steps, pauses: pauses)
+    }
+
+    static func stepSourceRank(_ source: SampleSourceMetadata, workoutSource: SampleSourceMetadata) -> Int {
+        (source.isWatch ? 4 : 0) + (source == workoutSource ? 2 : source.bundleIdentifier == workoutSource.bundleIdentifier ? 1 : 0)
+    }
+
+    static func nonOverlappingSteps(_ samples: [QuantityIntervalSample], pauses: [TimeIntervalWindow]) -> [QuantityIntervalSample] {
+        let sorted = samples.sorted { $0.start == $1.start ? $0.end < $1.end : $0.start < $1.start }
         let unique = SourceDeduplicator.nonOverlapping(sorted, cumulative: true)
         guard !pauses.isEmpty else { return unique }
         return unique.flatMap { sample -> [QuantityIntervalSample] in
             guard sample.duration > 0 else { return [sample] }
             let window = TimeIntervalWindow(start: sample.start, end: sample.end)
             return SourceDeduplicator.subtractWindows(from: [window], removing: pauses).map {
-                QuantityIntervalSample(start: $0.start, end: $0.end, value: sample.value * ($0.duration / sample.duration), source: source)
+                QuantityIntervalSample(start: $0.start, end: $0.end, value: sample.value * ($0.duration / sample.duration), source: sample.source)
             }
         }
     }

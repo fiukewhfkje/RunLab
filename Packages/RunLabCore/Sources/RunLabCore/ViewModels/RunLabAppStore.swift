@@ -466,6 +466,9 @@ public final class RunLabAppStore {
         notes: String? = nil
     ) async throws -> MatchedRunSession {
         let now = nowProvider()
+        guard durationSeconds.isFinite, entry.totalDistanceMeters.isFinite else {
+            throw LocalStoreError.writeFailed("Enter valid numeric values.")
+        }
         let clampedDuration = max(60, durationSeconds)
         guard activity.supportsTreadmill else { throw LocalStoreError.writeFailed("Choose Run or Walk.") }
         var treadmillRecord = TreadmillSessionRecord(

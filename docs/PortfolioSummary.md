@@ -20,18 +20,19 @@ RunLab treats **measurement honesty** as a primary systems constraint: it distin
 
 ## 2. System Architecture & Engineering Safeguards
 
-RunLab separates pure computational logic from Apple hardware APIs via a cross-platform Swift Package ([`Packages/RunLabCore`](../Packages/RunLabCore)) embedded in a native 3-tab SwiftUI iOS target (**Overview**, **Workouts**, **Progress**). The earlier 4-tab Bluetooth FTMS capture and manual matching build is archived at git tag `pre-bluetooth-removal`. Everything runs locally on-device with zero accounts, servers, or analytics.
+RunLab separates pure computational logic from Apple hardware APIs via a cross-platform Swift Package ([`Packages/RunLabCore`](../Packages/RunLabCore)) embedded in a native 3-tab SwiftUI iOS target (**Overview**, **Workouts**, **Progress**) with zero Bluetooth. The earlier 4-tab Bluetooth FTMS capture and manual matching build is archived at git tag `pre-bluetooth-removal`; private `RunLabPersonal` (`research/Recorder/`) provides a separate Start/Finish T6 trace recorder (quiet 2-min pre-movement reset, no 90s pause timeout, auto-save on disconnect). Everything runs locally on-device with zero accounts, servers, or analytics.
 
 | Safeguard | Implementation | Why It Matters |
 | --- | --- | --- |
-| **HealthKit permissions** | Read-only onboarding; write access (workouts and walking/running distance only) requested on demand on the first standalone manual save | Experimental estimates and synthetic demo runs can never pollute Apple Health |
+| **HealthKit permissions** | Read-only onboarding; write access (workouts and walking/running distance only) requested on demand on the first standalone manual save (with **Open Health** recovery and full refresh on return) | Experimental estimates and synthetic demo runs can never pollute Apple Health |
+| **Observed Max HR prompt** | `ObservedMaxHeartRateDetector` alerts `New Max HR` (`Use` / `Cancel`, `dismissedObservedMaxHRBPM`) on sustained `15s+` non-cadence-locked HR `≥ +3 bpm` above baseline (no lingering workout tags or redundant Settings row) | Avoids silent HRmax overrides or cadence-lock spikes |
 | **Read-only FTMS BLE *(archived)*** | Archived `FTMSTreadmillManager` (`pre-bluetooth-removal`) read `0x1826` / `0x2ACC` and subscribed to `0x2ACD` only — zero `0x2AD9` writes (removed from consumer build) | Console retains sole control of belt speed and incline; honors inverted Bit 0 ("More Data") |
 | **Single-source deduplication** | `SourceDeduplicator` picks owning Watch → best-coverage Watch → single fallback | Prevents Watch + pocketed iPhone step counts from doubling cadence |
-| **Physiological timestamp fidelity** | `SessionMatcher` matches absolute overlap with user confirmation; **zero auto-shifting** | Aligning HR peaks to belt changes erases true physiological lag and corrupts HRR |
+| **Physiological timestamp fidelity** | `SessionMatcher` (core package; legacy UI archived at `pre-bluetooth-removal`) matches absolute overlap with user confirmation; **zero auto-shifting** | Aligning HR peaks to belt changes erases true physiological lag and corrupts HRR |
 | **Decoupled race predictions** | `RaceTimePredictor` (Riegel `k = 1.06` / `1.08`) uses measured/flat-equivalent efforts only | Prevents ±5–12 mL/kg/min VO₂ max error from contaminating race-time predictions |
-| **Local isolation & privacy** | `LocalSessionStore` uses atomic writes, `isExcludedFromBackup`, `completeUnlessOpen`, and `.syntheticDemo` quarantine | Demo Mode runs stay strictly in memory; `ExportPrivacySanitizer` scrubs MACs, UUIDs, and serials |
+| **Local isolation & privacy** | `LocalSessionStore` uses atomic writes, `isExcludedFromBackup`, `completeUnlessOpen`, and `.syntheticDemo` quarantine; `scripts/check-release.py` verifies `ITSAppUsesNonExemptEncryption = NO` and absence of `CoreBluetooth` / `SavedTraceLabel` / `T6 trace saved` | Demo Mode runs stay strictly in memory; `ExportPrivacySanitizer` scrubs MACs, UUIDs, and serials |
 
-**Software Verification:** `swift test --package-path Packages/RunLabCore --jobs 2` executes **179 automated tests across 23 suites** without a simulator, including:
+**Software Verification:** `swift test --package-path Packages/RunLabCore --jobs 2` prints **`179 tests in 23 suites`** without a simulator, including:
 - **3-hour end-to-end matched-run stress test** (full analysis + strict-width CSV export)
 - **30-operation concurrent actor storage stress test** (race-free persistence & backup exclusion)
 - **13 Python-to-Swift numerical parity vectors** (`10` VO₂ stage lists + `3` HR-deflection curves, tolerance `< 1e-6`)

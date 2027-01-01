@@ -33,9 +33,11 @@ struct FlatEquivalentDeltaBanner: View {
     }
 
     private var deltaSeconds: Double? {
-        guard actualSpeed > 0.1, flatSpeed > 0.1 else { return nil }
+        guard actualSpeed.isFinite, actualSpeed > 0.1,
+              flatSpeed.isFinite, flatSpeed > 0.1 else { return nil }
         let unitMeters = units == .imperial ? RunLabFormatting.metersPerMile : 1000.0
-        return (unitMeters / flatSpeed - unitMeters / actualSpeed).rounded()
+        let delta = (unitMeters / flatSpeed - unitMeters / actualSpeed).rounded()
+        return delta.isFinite ? delta : nil
     }
 
     private var deltaText: String {

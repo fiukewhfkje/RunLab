@@ -252,9 +252,15 @@ public struct HealthKitWorkoutRecord: Codable, Sendable, Equatable, Identifiable
     ) {
         self.id = id
         self.startDate = startDate
-        self.endDate = max(startDate, endDate)
-        let totalElapsed = max(0, endDate.timeIntervalSince(startDate))
-        let paused = pauseIntervals.reduce(0.0) { $0 + $1.duration }
+        let clampedEnd = max(startDate, endDate)
+        self.endDate = clampedEnd
+        let totalElapsed = max(0, clampedEnd.timeIntervalSince(startDate))
+        let clampedPauses = pauseIntervals.compactMap { interval -> TimeIntervalWindow? in
+            let s = max(startDate, interval.start)
+            let e = min(clampedEnd, interval.end)
+            return e > s ? TimeIntervalWindow(start: s, end: e) : nil
+        }
+        let paused = SourceDeduplicator.mergedWindows(clampedPauses).reduce(0.0) { $0 + $1.duration }
         self.activeDurationSeconds = activeDurationSeconds ?? max(0, totalElapsed - paused)
         self.indoorClassification = indoorClassification
         self.source = source

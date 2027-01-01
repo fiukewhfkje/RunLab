@@ -1,6 +1,6 @@
 ---
 name: RunLab
-description: An instrument-grade personal running physiology lab for native iOS—dark carbon-obsidian surfaces, one electric-volt tint, honest provenance badges, and synchronized multi-channel telemetry.
+description: An instrument-grade personal running physiology lab for native iOS—dark carbon-obsidian surfaces, one electric-volt tint, clear flat-pace comparisons, and synchronized multi-channel telemetry.
 colors:
   canvas-bg: "#0B0D11"
   surface-primary: "#141821"
@@ -17,9 +17,6 @@ colors:
   critical: "#F87171"
   provenance-watch: "#93C5FD"
   provenance-treadmill: "#6EE7B7"
-  provenance-manual: "#FCD34D"
-  provenance-derived: "#CBD5E1"
-  demo-banner-bg: "rgba(251, 191, 36, 0.12)"
 typography:
   display:
     fontFamily: "SF Pro, -apple-system, system-ui, sans-serif"
@@ -81,38 +78,22 @@ components:
   button-primary:
     backgroundColor: "{colors.tint}"
     textColor: "{colors.on-tint}"
-    typography: "{typography.body}"
-    rounded: "{rounded.compact}"
-    padding: "0pt 16pt"
-    height: "44pt"
+    typography: "{typography.headline}"
+    rounded: "{rounded.pill}"
+    padding: "8pt 16pt"
+    height: "50pt"
   button-secondary:
     backgroundColor: "{colors.surface-elevated}"
-    rounded: "{rounded.compact}"
-    padding: "0pt 16pt"
-    height: "44pt"
-  provenance-badge:
-    textColor: "{colors.provenance-watch}"
-    typography: "{typography.label}"
     rounded: "{rounded.pill}"
-    padding: "3pt 8pt"
-  metric-card:
-    backgroundColor: "{colors.surface-primary}"
-    rounded: "{rounded.card}"
-    padding: "16pt"
-    height: "44pt"
-  withheld-row:
-    backgroundColor: "{colors.surface-primary}"
-    rounded: "{rounded.card}"
-    padding: "16pt"
+    padding: "8pt 16pt"
+    height: "50pt"
   delta-banner:
     backgroundColor: "{colors.surface-primary}"
     rounded: "{rounded.card}"
     padding: "16pt"
-    height: "44pt"
-  demo-banner:
-    backgroundColor: "{colors.demo-banner-bg}"
+  sync-banner:
     rounded: "{rounded.compact}"
-    padding: "4pt 4pt 4pt 12pt"
+    padding: "8pt 12pt"
     height: "44pt"
 ---
 
@@ -122,72 +103,69 @@ components:
 
 **Creative North Star: "The Calibration Bench"**
 
-RunLab looks and behaves like a quiet, dark biomedical calibration bench inside native iOS. Carbon-obsidian backgrounds recede completely so synchronized physiological traces, flat-equivalent pace comparisons, and compact provenance badges carry every visual decision. Every surface earns its pixel by answering a question Apple Fitness and Strava leave unanswered for indoor treadmill runners—without coaching prompts, workout ratings, activity rings, streaks, or motivational copy.
+RunLab looks and behaves like a quiet, dark biomedical calibration bench inside native iOS. Carbon-obsidian backgrounds recede completely so synchronized physiological traces, flat-pace comparisons, and crisp telemetry rows carry every visual decision. Every surface earns its pixel by answering a question Apple Fitness and Strava leave unanswered for indoor treadmill runners—without coaching prompts, workout ratings, activity rings, streaks, or motivational copy.
 
-Density is deliberate and scannable rather than airy or decorative. Data tables and readout cards rely on crisp hairline borders, flat tonal steps between canvas and surface, native SF Pro typography scaled with Dynamic Type, and tabular monospaced digits so numbers never jitter while scrubbing multi-channel telemetry charts. Where evidence is missing or eligibility criteria are unmet, the interface refuses to guess and displays an explicit `Withheld` explanation instead of a placeholder zero.
+Density is deliberate and scannable rather than airy or decorative. Data tables and readout cards rely on flat tonal steps between canvas and surface, native SF Pro typography scaled with Dynamic Type, and tabular monospaced digits so numbers never jitter while scrubbing multi-channel telemetry charts. Where evidence is missing or eligibility criteria are unmet, the interface refuses to guess and withholds the estimate with a plain-language reason instead of a placeholder zero.
 
-The visual system is dark-mode-first (defaulting to Dark in `AppearancePreference`) while providing dedicated, high-contrast light-mode adaptive pairs for every tint, telemetry channel, semantic status, and provenance pill. It uses SwiftUI native navigation chrome, standard SF Symbols, and zero custom drop shadows across interactive screens.
+The visual system is dark-mode-first (defaulting to Dark in `AppearancePreference`) while providing dedicated, high-contrast light-mode adaptive pairs for tint, telemetry channels, and semantic status colors. It uses SwiftUI native navigation chrome and standard SF Symbols.
 
 **Key Characteristics:**
-- Carbon-obsidian dark canvas with two restrained graphite surface tiers and 1pt hairline borders.
+- Dark canvas with restrained graphite surface tiers and a subtle light-mode-only shadow on elevated surfaces.
 - One committed electric-volt tint reserved strictly for primary actions, active tabs, and selection state.
-- Four disciplined, color-distinct telemetry channels paired with matching provenance tags and SF Symbol icons.
+- Four disciplined, color-distinct telemetry channels paired with SF Symbol icons and concise labels.
 - Native SF Pro / Dynamic Type hierarchy with tabular numerals (`monospacedDigit`) on every changing readout.
-- Zero nested cards, zero coaching or gamification tropes, and explicit `Withheld` states whenever inputs fall short.
-- Isolated `Demo Mode` amber ribbon that visibly separates synthetic demonstration workouts from real Apple Health records.
+- Zero nested cards, zero coaching or gamification tropes, and explicit withholding whenever inputs fall short.
+- Isolated `Overview` skeleton loading state (`OverviewSkeleton`) respecting Reduce Motion.
 
 ## Colors
 
 A dark-first, low-glare neutral chassis paired with one high-visibility action tint and disciplined semantic hues for physiology channels and data provenance. All dark-primary tokens live normatively in the frontmatter above and originate in `RunLab/Theme/RunLabTheme.swift`.
 
 ### Primary
-- **Electric Volt (`tint`)**: Primary action fill (`RunLabPrimaryButtonStyle`), active `TabView` selection tint, syncing progress indicator, and inline primary links such as `Explore Demo Mode`. Always paired with **Obsidian Ink (`on-tint`)** foreground text (`16.48:1` contrast in dark mode).
+- **Primary (`tint`)**: Primary action fill (`RunLabPrimaryButtonStyle`), active `TabView` selection tint, syncing progress indicator, and key accents. Always paired with **`on-tint`** foreground text.
 
 ### Telemetry Channels
-- **Heart Rate Crimson (`heart-rate`)**: Dedicated strictly to heart rate traces, HR summary accents, and the Apple Health permission heart icon (`5.53:1` on `surface-primary`).
-- **Belt Speed Cyan (`speed`)**: Dedicated to treadmill/Watch speed curves, informational sync banners, and speed metrics (`8.29:1` on `surface-primary`).
-- **Incline Amber (`incline`)**: Dedicated to treadmill grade/incline curves and the equivalent elevation gain mountain icon (`8.27:1` on `surface-primary`).
-- **Estimated VO₂ Violet (`vo2`)**: Dedicated to submaximal VO₂ max curves and estimates; `RunLabTheme.provenanceExperimental` directly aliases `vo2` so experimental provenance always reads as the same violet (`6.53:1` on `surface-primary`).
+- **Heart Rate Crimson (`heart-rate`)**: Dedicated strictly to heart rate traces, HR summary accents, and the Apple Health heart icon.
+- **Belt Speed Cyan (`speed`)**: Dedicated to speed/pace curves, informational sync banners, and speed metrics.
+- **Incline Amber (`incline`)**: Dedicated to treadmill grade/incline curves and the equivalent elevation gain mountain icon.
+- **Estimated VO₂ Violet (`vo2`)**: Dedicated to indoor submaximal VO₂ max curves and estimates.
 
 ### Semantic Status & Provenance
-- **Positive Delta Emerald (`positive-delta`)**: Faster flat-equivalent time deltas, successful sync notices, and `.good` quality indicators (`9.24:1` on `surface-primary`).
-- **Caution Amber (`warning`)**: Slower flat-equivalent deltas, `Demo Mode` ribbon text/icon/border, and warning quality flags (`exploratoryTeen`, `partial`, `syntheticDemo`, `stale`, `interpolated`, `ambiguous`, `insufficientData`).
-- **Signal Gap Coral (`critical`)**: Sync error banners and `.gap` telemetry dropout pills (`6.42:1` on `surface-primary`).
-- **Watch Sky (`provenance-watch`)**: Direct Apple Watch HealthKit measurements (`applewatch` icon, `9.85:1` on `surface-primary`).
-- **Treadmill Mint (`provenance-treadmill`)**: Direct Bluetooth FTMS treadmill telemetry (`figure.indoor.run` icon, `11.65:1` on `surface-primary`).
-- **Manual Gold (`provenance-manual`)**: User-entered treadmill console values (`pencil.line` icon, `12.32:1` on `surface-primary`).
-- **Derived Slate (`provenance-derived`)**: Pure deterministic calculations from measured inputs (`function` icon, `11.96:1` on `surface-primary`).
-- **Demo Ribbon Wash (`demo-banner-bg`)**: Subtle translucent amber fill used solely behind `DemoModeBanner`.
+- **Positive Delta Emerald (`positive-delta`)**: Faster flat-pace deltas, successful sync notices, and `.good` quality indicators.
+- **Caution Amber (`warning`)**: Slower flat-pace deltas and warning quality flags (`exploratoryTeen`, `partial`, `syntheticDemo`, `stale`, `interpolated`, `ambiguous`, `insufficientData`).
+- **Signal Gap Coral (`critical`)**: Sync error banners and `.gap` telemetry dropout pills.
+- **Watch Sky (`provenance-watch`)**: Direct Apple Watch HealthKit measurements and Apple Health VO₂ max series (`applewatch` icon).
+- **Treadmill Mint (`provenance-treadmill`)**: Retained as a token in `RunLabTheme.swift` (`figure.run` symbol mapping in `MeasurementProvenance`); not currently referenced in active consumer UI views after Bluetooth removal.
 
 ### Neutral
-- **Carbon Obsidian (`canvas-bg`)**: Primary app background canvas behind scroll views and lists.
-- **Graphite Primary (`surface-primary`)**: Default card and banner fill applied by `.runLabSurface()`.
-- **Graphite Elevated (`surface-elevated`)**: Elevated hero card fill (`.runLabSurface(elevated: true)`) and secondary button fill (`RunLabSecondaryButtonStyle`).
-- **Hairline Border (`hairline-border`)**: 1pt crisp stroke around cards, secondary buttons, and internal horizontal dividers.
+- **Canvas (`canvasBackground`)**: Primary app background canvas behind scroll views and lists.
+- **Primary Surface (`surfacePrimary`)**: Default card fill applied by `.runLabSurface()`.
+- **Elevated Surface (`surfaceElevated`)**: Elevated card fill (`.runLabSurface(elevated: true)`).
+- **Inset Surface (`surfaceInset`)**: Secondary capsule button fill (`RunLabSecondaryButtonStyle`) and inset controls.
+- **Hairline Border (`hairlineBorder`)**: Subtle stroke token available for hairline dividers and rules.
 
 ### Light-Mode Adaptive Variants (`RunLabTheme.swift`)
 
-RunLab supports `Light` and `System` appearance modes via `UIColor` trait providers in `RunLabTheme.swift`. Foreground colors shift to deeper hues so every token clears WCAG AA (`≥ 4.5:1`) on the white card surface (`#FFFFFF`, `secondarySystemGroupedBackground`).
+RunLab supports `Light` and `System` (`Auto`) appearance modes via `UIColor` trait providers in `RunLabTheme.swift`. Foreground colors shift to deeper hues in light mode to preserve contrast on light grouped card surfaces.
 
-| Token | Light Adaptive Value | Contrast vs `#FFFFFF` Card | Contrast vs `#F2F2F7` Grouped Canvas |
-| --- | --- | --- | --- |
-| `canvasBackground` | `systemGroupedBackground` (`#F2F2F7`) | — | — |
-| `surfacePrimary` | `secondarySystemGroupedBackground` (`#FFFFFF`) | — | — |
-| `surfaceElevated` | `tertiarySystemGroupedBackground` (`#F2F2F7`) | — | — |
-| `hairlineBorder` | `rgba(0, 0, 0, 0.08)` | — | — |
-| `tint` (Deep Olive-Volt) | `#3D7A00` | `5.27:1` | `4.73:1` |
-| `onTint` | `#FFFFFF` | `5.27:1` vs `#3D7A00` | — |
-| `heartRate` | `#D92344` | `4.91:1` | `4.40:1` (use on `#FFFFFF` card) |
-| `speed` | `#0369A1` | `5.93:1` | `5.32:1` |
-| `incline` | `#92400E` | `7.09:1` | `6.35:1` |
-| `vo2` / `provenanceExperimental` | `#6D28D9` | `7.10:1` | `6.37:1` |
-| `positiveDelta` | `#047857` | `5.48:1` | `4.91:1` |
-| `warning` / `provenanceManual` | `#92400E` | `7.09:1` | `6.35:1` |
-| `critical` | `#B91C1C` | `6.47:1` | `5.80:1` |
-| `provenanceWatch` | `#1D4ED8` | `6.70:1` | `6.01:1` |
-| `provenanceTreadmill` | `#065F46` | `7.68:1` | `6.89:1` |
-| `provenanceDerived` | `#475569` | `7.58:1` | `6.79:1` |
-| `demoBannerBackground` | `rgba(146, 64, 14, 0.08)` | — | — |
+| Token | Light Adaptive Role (`RunLabTheme.swift`) |
+| --- | --- |
+| `canvasBackground` | `systemGroupedBackground` |
+| `surfacePrimary` | `secondarySystemGroupedBackground` |
+| `surfaceElevated` | `secondarySystemGroupedBackground` |
+| `surfaceInset` | `#EFEFF4` |
+| `hairlineBorder` | `rgba(0, 0, 0, 0.08)` |
+| `tint` (Deep Olive-Volt) | `#356B00` |
+| `onTint` | `#FFFFFF` |
+| `heartRate` | `#BE123C` |
+| `speed` | `#0369A1` |
+| `incline` | `#9A3412` |
+| `vo2` | `#6D28D9` |
+| `positiveDelta` | `#065F46` |
+| `warning` | `#92400E` |
+| `critical` | `#B91C1C` |
+| `provenanceWatch` | `#1D4ED8` |
+| `provenanceTreadmill` | `#065F46` (defined in theme; unused in current UI) |
 
 ### Named Rules
 
@@ -202,12 +180,12 @@ RunLab supports `Light` and `System` appearance modes via `UIColor` trait provid
 
 ### Hierarchy
 - **Display (`.largeTitle`, Bold `700`, `34pt` default, `monospacedDigit`)**: Hero numerical readouts on Overview cards (flat-equivalent summary and primary VO₂ max figure) and native large navigation titles.
-- **Title (`.title2`, Semibold `600`, `22pt` default, `monospacedDigit`)**: Primary value readout inside `MetricReadoutCard` and the side-by-side Actual / Flat-Equiv. times in `FlatEquivalentDeltaBanner`. Allows `lineLimit(2)` and `minimumScaleFactor(0.8)` only to avoid truncating wide formatted numbers at large text sizes.
-- **Headline (`.headline`, Semibold `600`, `17pt` default)**: Card headers, banner titles (`Flat-Equivalent Time`), and permission guidance headings.
-- **Body (`.subheadline`, Regular `400` / Medium `500` / Semibold `600`, `15pt` default)**: Button labels (`RunLabPrimaryButtonStyle` semibold, `RunLabSecondaryButtonStyle` medium), card titles, units beside values, and withheld metric titles.
-- **Footnote (`.footnote`, Regular `400` / Medium `500`, `13pt` default, `monospacedDigit` when numeric)**: Supporting subtitles, withheld metric reasons and actionable guidance, `DemoModeBanner` message, and `SyncStatusBanner` headlines.
-- **Label (`.caption2`, Medium `500`, `11pt` default)**: Compact `ProvenanceBadge` pills, warning quality pills, and `Withheld` capsules.
-- **Method Code (`.caption2.monospaced()`, Regular `400`, `11pt` default)**: Reproducible algorithm version tags shown beneath `UnavailableMetricRow` explanations.
+- **Title (`.title2`, Bold/Semibold, `monospacedDigit`)**: Hero card headlines and primary `Flat Pace` value inside `FlatEquivalentDeltaBanner`. Allows `lineLimit(2)` and `minimumScaleFactor(0.8)` only to avoid truncating wide formatted numbers at large text sizes.
+- **Headline (`.headline`, Semibold `600`, `17pt` default)**: Card headers, button labels (`RunLabPrimaryButtonStyle`, `RunLabSecondaryButtonStyle`), and empty-state guidance headings.
+- **Body (`.subheadline`, Regular `400` / Medium `500` / Semibold `600`, `15pt` default)**: Row labels, subtitles, units beside values, and card titles.
+- **Footnote (`.footnote`, Regular `400` / Medium `500`, `13pt` default, `monospacedDigit` when numeric)**: Supporting subtitles, delta pills, elevation callouts, and `SyncStatusBanner` headlines.
+- **Label (`.caption` / `.caption2`, Medium `500`)**: Compact warning quality labels, chart legends, and grade/comparison captions.
+- **Method Code (`.caption2.monospaced()`, Regular `400`, `11pt` default)**: Reproducible algorithm version tags where shown.
 
 ### Exceptions Grounded in Implementation
 - **Calendar Day-Number Cap:** `RunCalendarView.swift` caps calendar grid day numerals at `.dynamicTypeSize(...DynamicTypeSize.xxxLarge)` so 7-column month grids stay aligned and legible on compact phones.
@@ -224,107 +202,88 @@ RunLab follows a native iOS **3-tab shell** (`RootTabView.swift`): `Overview`, `
 - **Spacing Scale (`RunLabSpacing`):** Built on a strict 4pt base unit—`xs` (`4pt`), `sm` (`8pt`), `md` (`12pt`), `lg` (`16pt`), `xl` (`24pt`), and `xxl` (`32pt`).
 - **Page & Section Rhythm:** Primary scroll containers (such as `OverviewTabView`) use `16pt` (`lg`) horizontal outer padding, `8pt` (`sm`) top padding, `32pt` (`xxl`) bottom padding, and `24pt` (`xl`) vertical spacing between major sections.
 - **Card Grid & Padding:** Cards pad internally by `16pt` (`lg`). Two-column summary grids use flexible columns with `12pt` (`md`) spacing (`LazyVGrid`). Internal element stacks tighten to `12pt` (`md`) between blocks, `8pt` (`sm`) between rows, and `4pt` (`xs`) within label/value pairs.
-- **Adaptive Dynamic Type Reflow:** Horizontal clusters—`ProvenanceBadge` pairs, `MetricReadoutCard` value+unit rows, `FlatEquivalentDeltaBanner` header/comparison/footer rows, `DemoModeBanner`, and permission button bars—wrap in `ViewThatFits(in: .horizontal)` and explicitly switch to vertical `VStack` stacks when `dynamicTypeSize.isAccessibilitySize` is true.
+- **Adaptive Dynamic Type Reflow:** Horizontal clusters—`FlatEquivalentDeltaBanner` rows, `OverviewTabView` compact metrics/trend rows, `OverviewSkeleton` trend columns, and `SettingsSheetView` profile rows—wrap in `ViewThatFits(in: .horizontal)` or switch to vertical stacks when `dynamicTypeSize.isAccessibilitySize` is true.
 - **Touch Targets:** Every interactive control—buttons, dismiss icons, `Exit Demo`, tappable cards, and banner actions—enforces a minimum `44×44pt` hit target (`minHeight: 44` / `minWidth: 44` with explicit `.contentShape(...)`).
 - **Mobile-Only Scope:** RunLab targets iPhone (iOS 17.0+) portrait layout natively without fixed desktop breakpoints; `390pt` is reserved exclusively for the exported `RunShareCardPoster` width.
 
 ## Elevation & Depth
 
-**Zero shadows on interactive UI.** RunLab separates hierarchy purely through flat tonal stepping and crisp 1pt hairline borders—never drop shadows, blurred glows, or frosted glass stacks inside content cards.
+RunLab separates hierarchy primarily through flat tonal stepping—adding only a restrained light-mode shadow on elevated cards and a subtle dot shadow on the race-prediction range indicator.
 
-- **Base Canvas (Level 0):** `canvas-bg` (`#0B0D11` dark / `systemGroupedBackground` light).
-- **Primary Surface (Level 1):** `surface-primary` (`#141821` dark / `#FFFFFF` light) bordered by a `1pt` inner `hairline-border` stroke via `.runLabSurface()`.
-- **Elevated Surface (Level 2):** `surface-elevated` (`#1B212E` dark / `tertiarySystemGroupedBackground` light) bordered by the same `1pt` `hairline-border`, reserved for top-priority hero cards (`.runLabSurface(elevated: true)`) and secondary buttons.
-- **Banners & Tinted Chips:** Use translucent tinted washes (`0.10`–`0.14` opacity of the semantic hue) paired with matching `0.28`–`0.35` opacity hairline strokes (`0.75pt` on compact pills, `1pt` on banners).
-- **Sole Shadow Exception:** `RunShareCardView.swift` applies a soft ambient shadow (`rgba(0, 0, 0, 0.32)`, radius `18pt`, offset `0, 10pt`) exclusively to the previewed share-card poster inside its modal export sheet so the exported image reads as a distinct artifact floating over the sheet canvas.
+- **Base Canvas (Level 0):** `canvasBackground`.
+- **Primary Surface (Level 1):** `surfacePrimary` via `.runLabSurface()`.
+- **Elevated Surface (Level 2):** `surfaceElevated` via `.runLabSurface(elevated: true)` (adds a subtle light-mode-only shadow: `Color.black.opacity(0.05)`, radius `10`, y `3`).
+- **Inset Surface:** `surfaceInset` for `RunLabSecondaryButtonStyle` capsules and inset controls.
+- **Banners & Tinted Chips:** Use translucent tinted washes (`0.10`–`0.14` opacity of the semantic hue) paired with matching `0.28` opacity `1pt` stroke borders on `SyncStatusBanner`.
+- **Export Preview & Range Marker:** `RunShareCardView.swift` applies an ambient shadow (`rgba(0, 0, 0, 0.32)`, radius `18pt`, offset `0, 10pt`) to the exported poster preview; `RacePredictionDetailSheet.swift` adds a small `3pt` tinted shadow under the range marker dot.
 
 ### Motion Notes
-Motion is minimal and functional, respecting iOS Reduce Motion defaults. Onboarding step transitions use `.easeInOut(duration: 0.25)` (`OnboardingSheetView.swift`); button press feedback uses direct opacity shifts (`0.82` on `RunLabPrimaryButtonStyle`, `0.72` on `RunLabSecondaryButtonStyle`) rather than bouncy scale transforms.
+Motion is minimal and functional, respecting `accessibilityReduceMotion`. `RunLabPrimaryButtonStyle` and `RunLabSecondaryButtonStyle` use subtle press scale (`0.98`) and opacity shifts (`0.85`) when Reduce Motion is off. `OverviewSkeleton` uses a gentle pulsing opacity animation disabled when Reduce Motion is on.
 
 ### Named Rules
 
-**The Flat-Hairline Rule.** Interactive surfaces never cast drop shadows and never nest inside another `.runLabSurface()`. Establish containment using a single surface tier, a crisp `1pt` `hairline-border`, internal `1pt` horizontal hairline rules, and spacing—never card-inside-card stacks.
+**The Flat-Surface Rule.** Interactive cards never nest inside another `.runLabSurface()`. Establish containment using a single surface tier, internal `Divider()` rules, and spacing—never card-inside-card stacks.
 
 ## Shapes
 
-Every interactive container uses **continuous-corner squircles** (`RoundedRectangle(..., style: .continuous)`) matched to native iOS hardware geometry, paired with full capsules for metadata pills.
+Every interactive container uses **continuous-corner squircles** (`RoundedRectangle(..., style: .continuous)`) matched to native iOS hardware geometry, paired with full capsules for primary/secondary buttons and delta pills.
 
-- **Card Containers (`card`, `16pt`):** All `.runLabSurface()` cards, `MetricReadoutCard`, `UnavailableMetricRow`, `FlatEquivalentDeltaBanner`, and `HealthPermissionGuidanceCard`.
-- **Compact Controls & Banners (`compact`, `12pt`):** `RunLabPrimaryButtonStyle`, `RunLabSecondaryButtonStyle`, `DemoModeBanner`, `SyncStatusBanner`, and inset tile sub-surfaces inside grids (tinted background fills without outer `.runLabSurface()` borders).
-- **Capsules (`pill`, `9999pt`):** `ProvenanceBadge` pills, `QualityFlag` warning pills, `Withheld` badges, and signed delta capsules inside `FlatEquivalentDeltaBanner`.
-- **Strokes:** `1pt` `strokeBorder` on cards, secondary buttons, and banners; `0.75pt` `strokeBorder` on compact provenance and quality capsules so tiny pills stay crisp without heavy outlines.
+- **Card Containers (`RunLabRadius.card`, `20pt`):** All `.runLabSurface()` cards, `FlatEquivalentDeltaBanner`, and the `OverviewTabView` `"Missing workouts?"` Health access hint card.
+- **Compact Banners (`RunLabRadius.compact`, `14pt`):** `SyncStatusBanner`.
+- **Capsules (`9999pt`):** `RunLabPrimaryButtonStyle`, `RunLabSecondaryButtonStyle`, and delta capsules inside `FlatEquivalentDeltaBanner`.
 
 ## Components
 
-Every component is built from SwiftUI primitives with native accessibility labels that combine title, value, unit, provenance, and quality flags into a single coherent VoiceOver utterance.
+Every component is built from SwiftUI primitives with native accessibility labels combining values, units, and context into coherent VoiceOver utterances.
 
-### Primary & Secondary Buttons
-Tactile, flat, full-height controls built for confident thumb taps after a run.
-- **Shape:** Continuous rounded rectangle (`12pt` radius), minimum height `44pt`, horizontal padding `16pt`.
-- **Primary (`RunLabPrimaryButtonStyle`):** `tint` background, `on-tint` foreground, `.subheadline.weight(.semibold)`. Opacity `0.82` when pressed; `0.40` when disabled.
-- **Secondary (`RunLabSecondaryButtonStyle`):** `surface-elevated` background, `1pt` `hairline-border`, `.primary` foreground (`.secondary` when disabled), `.subheadline.weight(.medium)`. Opacity `0.72` when pressed.
+### Primary & Secondary Buttons (`RunLabTheme.swift`)
+Tactile, capsule controls built for confident thumb taps after a run.
+- **Shape:** Full `Capsule()`, minimum height `50pt`, horizontal padding `16pt`, vertical padding `8pt`.
+- **Primary (`RunLabPrimaryButtonStyle`):** `tint` fill, `onTint` foreground, `.headline.weight(.semibold)`. Disabled opacity `0.40`; pressed scale `0.98` (when Reduce Motion is off) and opacity `0.85`.
+- **Secondary (`RunLabSecondaryButtonStyle`):** `surfaceInset` fill, `.primary` foreground (`.secondary` when disabled), `.headline.weight(.semibold)`.
 
-### Provenance Badge (`ProvenanceBadge.swift`)
-Compact, color-independent pill pair identifying data origin and optional caution flags.
-- **Shape:** Full capsule (`9999pt`), padding `3pt` vertical × `8pt` horizontal, `0.75pt` border at `0.28`–`0.32` opacity of the pill tint, background wash at `0.13`–`0.14` opacity.
-- **Origin Labels & Icons:** `Watch` (`applewatch`), `Treadmill` (`figure.indoor.run`), `Manual` (`pencil.line`), `Derived` (`function`), `Experimental` (`flask`). Uses `shortBadge` in compact card contexts and `displayName` when expanded.
-- **Optional Warning Pill:** Shown only when `quality.showsWarningPill` is true (`exploratoryTeen`, `partial`, `gap`, `syntheticDemo`). Always pairs an SF Symbol icon with text label so color is never the sole indicator.
-- **Reflow:** `ViewThatFits(in: .horizontal)` pairs pills horizontally when room permits and stacks vertically when constrained or at accessibility Dynamic Type sizes.
-
-### Metric Readout Card (`MetricCard.swift` — `MetricReadoutCard`)
-The core instrument tile for displaying a single physiological or performance figure.
-- **Container:** `surface-primary`, `16pt` continuous radius, `16pt` internal padding, `1pt` `hairline-border`, minimum height `44pt`.
-- **Anatomy:** Top row with `.subheadline.weight(.medium)` secondary title and optional `chevron.right` disclosure indicator when tappable; `.title2.weight(.semibold).monospacedDigit()` value + `.subheadline.weight(.medium)` secondary unit (vertical stack at accessibility sizes); optional `.footnote.monospacedDigit()` subtitle; trailing `ProvenanceBadge(compact: true)`.
-- **Interaction:** Tappable cards wrap in `.buttonStyle(.plain)` with `.isButton` trait and `"Opens metric details."` hint.
-
-### Withheld Metric Row (`MetricCard.swift` — `UnavailableMetricRow`)
-Explicit scientific refusal replacing fabricated estimates when data are missing or ineligible.
-- **Container:** `surface-primary` card (`16pt` radius, `16pt` padding) by default, or borderless inline row when `showsSurface: false` inside an existing card.
-- **Anatomy:** Leading `info.circle` icon, bold `.subheadline` title paired with a neutral `Withheld` capsule (`Color.secondary.opacity(0.14)`), `.footnote` reason explaining why it was withheld, optional actionable guidance, and optional `.caption2.monospaced()` method version identifier.
-
-### Flat-Equivalent Delta Banner (`FlatEquivalentDeltaBanner.swift`)
-RunLab's flagship comparison strip contrasting actual hilly treadmill duration against estimated flat-equivalent finishing time.
-- **Container:** `surface-primary`, `16pt` continuous radius, `16pt` internal padding, `1pt` `hairline-border`.
-- **Anatomy:** Header (`Flat-Equivalent Time` + compact `Experimental` `ProvenanceBadge` + optional chevron); side-by-side `Actual` and `Flat-Equiv.` `.title2.monospacedDigit()` columns joined by `arrow.right` (collapsing to vertical `arrow.down` stack at accessibility sizes); `1pt` horizontal `hairline-border` divider; footer showing a semantic delta capsule (`positive-delta` if faster, `warning` if slower, `.secondary` if within `0.5s`) paired with equivalent elevation gain (`mountain.2` in `incline` amber).
-
-### Demo Mode Ribbon (`DemoModeBanner.swift`)
-Persistent caution bar visible exclusively when synthetic demo workouts are active.
-- **Container:** `demo-banner-bg` translucent amber fill, `12pt` continuous radius, `1pt` `warning` stroke at `0.35` opacity, minimum height `44pt`.
-- **Anatomy:** `testtube.2` icon in `warning` amber, concise copy (`"Demo Mode — Synthetic Data (Isolated from Apple Health)"`), and a `44×44pt`-minimum `Exit Demo` text button on the trailing edge (stacks vertically at accessibility sizes).
+### Flat-Equivalent Pace Banner (`FlatEquivalentDeltaBanner.swift`)
+RunLab's comparison strip contrasting flat-equivalent pace against actual pace and average grade.
+- **Container:** `.runLabSurface()`, `16pt` padding, full-width leading alignment.
+- **Anatomy:** `Flat Pace` title, `.title2.bold().monospacedDigit()` flat pace readout, `"vs <actual> · <grade> grade"` caption, trailing signed pace delta pill (`positiveDelta` when faster, `warning` when slower, `.secondary` near zero), and climb readout (`mountain.2` in `incline` amber) with optional disclosure chevron. Reflows vertically via `ViewThatFits(in: .horizontal)`. Displays a `Label` warning line only when `quality.showsWarningPill` is true (`exploratoryTeen`, `partial`, `gap`).
 
 ### Sync Status Banner & Empty State (`StateBannerViews.swift`)
-Operational chrome for HealthKit/BLE state, import progress, and zero-workout guidance.
-- **SyncStatusBanner:** `12pt` radius, `0.10` opacity semantic tint wash + `0.28` opacity `1pt` border (`info` cyan, `syncing` volt spinner, `warning` amber, `error` coral, `success` emerald), optional `44×44pt` dismiss `xmark`, optional inline action button.
-- **HealthPermissionGuidanceCard:** `16pt` `.runLabSurface()` card detailing HealthKit permissions (`"Path: Health app → Sharing → Apps → RunLab"`) with `RunLabPrimaryButtonStyle` and optional `RunLabSecondaryButtonStyle` actions.
+Operational chrome for HealthKit sync state and zero-workout guidance.
+- **SyncStatusBanner:** `RunLabRadius.compact` radius, `0.10` opacity semantic tint wash + `0.28` opacity `1pt` border (`info` cyan, `syncing` volt spinner, `warning` amber, `error` coral, `success` emerald), optional `44×44pt` dismiss `xmark`, optional inline action button.
 - **RunLabEmptyStateView:** Native `ContentUnavailableView` with an optional secondary `Log a Run` button (`RunLabSecondaryButtonStyle`).
 
+### Core Screens & Flows
+- **`OverviewTabView` (`Overview` tab):** Displays `OverviewSkeleton` during launch/initial empty sync, `"Missing workouts?"` Health access hint card (with `Open Health` and `Don’t show again` after an empty full sync), `Latest Workout` hero card with optional flat-pace footer, running trends, indoor race predictions (`RacePredictionDetailSheet`), and recent workouts.
+- **`WorkoutsTabView` (`Workouts` tab):** Segmented `List | Calendar` toggle (`RunCalendarView`), activity and `Review` filter chips, month-grouped workout rows, `WorkoutDetailView` (with `SynchronizedChartsView`, `SegmentInspectorView`, `RunShareCardView`), and delete dialogs distinguishing RunLab-only vs. RunLab & Health removal for exported manual runs/walks.
+- **`LabTabView` (`Progress` tab):** Segmented `Trends | PRs` picker (`TrendsAndComparisonSectionView`, `PersonalRecordsSectionView`) plus toolbar `Compare runs` sheet (`RunCompareView`).
+- **`OnboardingSheetView`:** Single-purpose first-run Apple Health read-only connection screen (`Connect Apple Health` / `Try Again`).
+- **`ManualConsoleEntrySheet`:** Log standalone indoor/outdoor runs or walks or edit console distance, duration, grade/incline, and notes on existing runs. On Health write denial/failure for a first standalone manual save, preserves the local record and presents a `"Saved in RunLab Only"` alert with an `Open Health` recovery button.
+- **`SettingsSheetView`:** Segmented `Imperial | Metric` units picker, `Dark | Light | Auto` appearance picker, `Age` (stepper + field) and `Max HR` profile fields (no redundant observed-Max-HR row), Apple Health `Last Sync` / `Sync Now` / `Open Apple Health`, and Storage summary with `Restore Hidden Workouts` and `Delete All Saved Workouts`.
+- **`New Max HR` alert (`RootTabView.swift`):** Presented after launch/sync/sheet dismissal when `ObservedMaxHeartRateDetector` finds a qualifying sustained (`15s+`) non-cadence-locked heart rate at least `+3 bpm` above baseline (and above any dismissed value). Offers `Use <bpm> bpm` and `Cancel`.
+
 ### Navigation (`RootTabView.swift`)
-Standard iOS 3-tab `TabView` tinted with `RunLabTheme.tint`: `Overview` (`gauge.with.dots.needle.33percent`), `Workouts` (`list.bullet`), and `Progress` (`chart.line.uptrend.xyaxis`). Settings lives in a toolbar gear icon on each tab.
+Standard iOS 3-tab `TabView` tinted with `RunLabTheme.tint`: `Overview` (`gauge.with.dots.needle.33percent`), `Workouts` (`list.bullet`), and `Progress` (`chart.line.uptrend.xyaxis`). Settings lives in a toolbar gear icon on each tab; `Overview` and `Workouts` also include a `+` button for manual workout logging.
 
 ### Named Rules
 
-**The Provenance-Always Rule.** Every displayed physiological or performance figure carries a `ProvenanceBadge` (Watch, Treadmill, Manual, Derived, or Experimental) combining an SF Symbol icon, short label, and role tint so origin and uncertainty remain readable without relying on color alone.
-
-**The Honest-Withholding Rule.** Missing inputs (such as absent incline), insufficient duration, or unmet physiological criteria never trigger fabricated defaults or `0%` substitutions; render `UnavailableMetricRow` with a clear `Withheld` capsule, plain-language reason, guidance, and method version instead.
+**The Honest-Withholding Rule.** Missing inputs (such as absent incline), insufficient duration, or unmet physiological criteria never trigger fabricated defaults or `0%` substitutions; withhold the estimate with a plain-language reason instead.
 
 ## Do's and Don'ts
 
 ### Do:
-- **Do** use `RunLabTheme` adaptive tokens so every screen preserves contrast across Dark (default), Light, and System appearance preferences.
-- **Do** enforce `The One-Tint Rule`—keep Electric Volt (`tint`) exclusively on primary buttons, active tabs, sync spinners, and key inline CTAs.
-- **Do** enforce `The Provenance-Always Rule`—attach a `ProvenanceBadge` with both SF Symbol icon and text label to every displayed metric, alongside `QualityFlag` warning pills whenever `showsWarningPill` is true.
-- **Do** enforce `The Honest-Withholding Rule`—display `UnavailableMetricRow` with reason, guidance, and method version when data are missing or ineligible.
-- **Do** apply `.monospacedDigit()` (`font-variant-numeric: tabular-nums`) to every changing or aligned numeric readout and pair `ViewThatFits` with `dynamicTypeSize.isAccessibilitySize` fallbacks.
+- **Do** use `RunLabTheme` adaptive tokens so every screen preserves contrast across Dark (default), Light, and System (`Auto`) appearance preferences.
+- **Do** enforce `The One-Tint Rule`—keep Electric Volt (`tint`) exclusively on primary buttons, active tabs, sync spinners, and key accents.
+- **Do** pair warning states and faster/slower deltas with text labels or SF Symbols so color is never the sole indicator.
+- **Do** enforce `The Honest-Withholding Rule`—withhold estimates when data are missing or ineligible rather than substituting placeholder values.
+- **Do** apply `.monospacedDigit()` to every changing or aligned numeric readout and pair `ViewThatFits` with `dynamicTypeSize.isAccessibilitySize` fallbacks.
 - **Do** enforce minimum `44×44pt` touch targets on every interactive control, card, icon button, and banner action.
-- **Do** keep `DemoModeBanner` visibly anchored whenever synthetic demo data are active so synthetic metrics are never mistaken for real Apple Health records.
-- **Do** keep interactive UI flat with `1pt` `hairline-border` separation and zero nested `.runLabSurface()` cards (`The Flat-Hairline Rule`).
+- **Do** keep cards flat with zero nested `.runLabSurface()` cards (`The Flat-Surface Rule`).
 
 ### Don't:
 - **Don't** add coaching prompts, target HR zones, personalized training speeds, workout ratings, RPE questionnaires, activity rings, streaks, or gamification badges.
-- **Don't** write synthetic, derived, or experimental estimates to Apple HealthKit, and never send belt speed or incline control commands (`0x2AD9`) over Bluetooth FTMS.
-- **Don't** hardcode `.font(.system(size: ...))` point sizes on interactive screens (the sole permitted exceptions are `RunShareCardPoster`'s fixed `390pt` `ImageRenderer` export and `RunCalendarView`'s `.xxxLarge` day-number cap).
-- **Don't** nest one `.runLabSurface()` card inside another; use spacing, `1pt` hairline rules, or borderless `UnavailableMetricRow(showsSurface: false)` rows inside cards.
-- **Don't** apply drop shadows or glowing effects to interactive cards, buttons, or charts; the preview shadow in `RunShareCardView.swift` is export-sheet-only.
-- **Don't** rely on color alone to communicate provenance, warning state, or faster/slower deltas—always include the paired SF Symbol icon and descriptive label.
+- **Don't** write synthetic, derived, or experimental estimates to Apple HealthKit, and never include Bluetooth in the consumer `RunLab` build.
+- **Don't** hardcode `.font(.system(size: ...))` point sizes on interactive screens except `@ScaledMetric`-backed hero/icon sizes and the export/calendar exceptions (`RunShareCardPoster`, `RunCalendarView`).
+- **Don't** nest one `.runLabSurface()` card inside another; use spacing and `Divider()` rules inside cards.
+- **Don't** rely on color alone to communicate warning states or faster/slower deltas—always include text labels or SF Symbol icons.
 - **Don't** substitute `0%` incline or fabricated placeholder numbers when treadmill grade or Watch telemetry is missing; withhold the metric honestly.
 - **Don't** reuse `heart-rate`, `speed`, `incline`, or `vo2` channel hues for decorative backgrounds or unrelated UI chrome.

@@ -43,12 +43,12 @@ Instead of rebuilding Apple Fitness, RunLab starts from three specific gaps for 
 
 Most fitness apps bury weak math under confident badges (“Recovery Score: 84! Push Tempo Today!”). RunLab does the opposite. Every single number carries an explicit **provenance label**:
 
-- **Measured** — Came directly from a sensor (Apple Watch / HealthKit or live FTMS treadmill telemetry).
+- **Measured** — Came directly from a sensor (Apple Watch / HealthKit or legacy saved FTMS treadmill telemetry from before `pre-bluetooth-removal`).
 - **Manual Input** — Typed in by the runner from the treadmill console.
 - **Derived** — Deterministic math from measured inputs (e.g., cadence = steps ÷ active minutes).
 - **Experimental Estimate** — A statistical or physiological model with uncertainty bands and strict refusal gates (when data aren’t good enough, **RunLab says “unavailable” rather than guessing**).
 
-And what does RunLab deliberately **leave out**? No coaching prompts, no target HR zones, no personalized training speeds, no RPE/effort quizzes, no separate training-load score, and **zero Bluetooth commands that control the treadmill belt**. On Apple Health, onboarding requests read access only; write access (solely for Workouts and Walking + Running Distance) is requested on demand when saving a first standalone manual run or walk. **Cardio Fitness (VO₂ max) and experimental estimates are never written back to Apple Health** (demo workouts never touch HealthKit).
+And what does RunLab deliberately **leave out**? No coaching prompts, no target HR zones, no personalized training speeds, no RPE/effort quizzes, no separate training-load score, and **zero Bluetooth in the consumer `RunLab` build** (archived FTMS code never wrote belt-control commands `0x2AD9`, and T6 trace recording now lives separately in private `RunLabPersonal`). On Apple Health, onboarding requests read access only; write access (solely for Workouts and Walking + Running Distance) is requested on demand when saving a first standalone manual run or walk (with an **Open Health** recovery button and full refresh on return). **Cardio Fitness (VO₂ max) and experimental estimates are never written back to Apple Health** (demo workouts never touch HealthKit).
 
 > **Why this matters / How to explain this in a BME interview:**
 > “Good biomedical instrumentation starts with *epistemic honesty* — separating raw measurements from model guesses, flagging uncertainty, and knowing when to withhold an output. When two consumer sensors disagree by 4%, I don’t pretend one is ground truth; I report signed disagreement and design a repeatability test to see if the gap grows with speed.”
@@ -332,7 +332,7 @@ Faster athletes simply hit *all* physiological landmarks at higher speeds, infla
 
 ## 7. Real-World Sensor & Signal Processing Engineering
 
-Lab spreadsheets are clean. Real consumer hardware (Apple Watch + iOS HealthKit + Bluetooth treadmills) is *messy*. Here are the six hardest real-world signal problems RunLab solved in production code:
+Lab spreadsheets are clean. Real consumer hardware (Apple Watch + iOS HealthKit + archived/private Bluetooth treadmill telemetry) is *messy*. Here are the six hardest real-world signal problems RunLab solved in production code:
 
 ### 7.1 HealthKit `HKQuantitySeriesSample` Compaction & Unpacking
 
@@ -411,13 +411,13 @@ Bluetooth treadmills broadcast raw little-endian bytes under **Fitness Machine S
 
 ## 8. Hardware Validation Roadmap & 30-Second Interview Points
 
-Everything above is **software-verified** (`Packages/RunLabCore` includes 500-payload FTMS fuzzing, a 3-hour end-to-end stress test, concurrent actor storage stress tests, and 13 Python-to-Swift `< 1e-6` numerical parity vectors) and **computationally benchmarked** on open lab data. **Physical consumer-hardware validation is the next phase** — never overclaim it as already finished!
+Everything above is **software-verified** (`Packages/RunLabCore` runs `179 tests in 23 suites`, including a 3-hour end-to-end stress test, concurrent actor storage stress tests, and 13 Python-to-Swift `< 1e-6` numerical parity vectors; 500-payload FTMS fuzzing ran in the archived `pre-bluetooth-removal` build) and **computationally benchmarked** on open lab data. **Physical consumer-hardware validation is the next phase** — never overclaim it as already finished!
 
 ### Next Phase: Live Hardware Pilot
 
 Follow [`DeviceVerificationChecklist.md`](DeviceVerificationChecklist.md) with an iPhone 15, Apple Watch SE, and BowFlex T6:
 
-1. **60-Second BowFlex T6 BLE Probe:** Confirm frame/firmware, live `0x2ACC` feature flags, and actual `0x2ACD` delivery (`speed`, `incline`, `distance`, `elapsedTime`) — capabilities alone don’t guarantee delivery! Export raw JSONL logs if anything looks weird.
+1. **60-Second BowFlex T6 BLE Probe:** Via the archived `pre-bluetooth-removal` build or private `RunLabPersonal` (`research/Recorder/`), confirm frame/firmware, live `0x2ACC` feature flags, and actual `0x2ACD` delivery (`speed`, `incline`, `distance`, `elapsedTime`) — capabilities alone don’t guarantee delivery! Export raw JSONL logs if anything looks weird.
 2. **3× Easy / 3× Fast Repeatability Pilot:** Alternate **3 easy** and **3 faster** steady runs across **6 separate days** on the same machine, same duration, same grade, and same Watch placement (logging fan use, rail touch, pauses, calibration). **Each day = 1 independent observation** (don’t treat 1,000 telemetry rows from one run as 1,000 trials!). Compute `100 × (Watch − treadmill) / treadmill` and compare **faster mean minus easy mean** in percentage points.
 3. **Ethics & Distribution:** Any future study involving friends or other minors needs school-mentor review, informed consent, and a distribution path (free 7-day signing vs. enrolled team/TestFlight).
 
@@ -436,7 +436,7 @@ Follow [`DeviceVerificationChecklist.md`](DeviceVerificationChecklist.md) with a
    > “My blood-lactate validation (`n = 281`) caught a classic trap: heart-rate deflection correlated strongly (`r ≈ 0.82`), yet underestimated OBLA 4.0 by **`2.23 km/h`**, Modified Dmax by **`1.56 km/h`**, and lab `Tlac` by **`1.23 km/h`**. Same story for teens (`n = 10`): mean bias was `−0.08`, yet MAE hit `8.82`. Average error and `r` can both hide bad individual predictions.”
 
 5. **Real Signal Engineering & Hardware Discipline:**
-   > “Beyond modeling, I debugged real consumer telemetry: unpacking HealthKit `HKQuantitySeriesSample` containers, fixing a 70 spm cadence-scatter artifact caused by whole-second `.iso8601` rounding on ~2.56 s Watch intervals using a 26 s active rolling window, decoding Bluetooth FTMS (`0x1826`/`0x2ACD`) inverted flag bits and `0x7FFF` sentinels without writing to `0x2AD9`, and testing 500 fuzzed packets plus 13 Python-to-Swift parity vectors.”
+   > “Beyond modeling, I debugged real consumer telemetry: unpacking HealthKit `HKQuantitySeriesSample` containers, fixing a 70 spm cadence-scatter artifact caused by whole-second `.iso8601` rounding on ~2.56 s Watch intervals using a 26 s active rolling window, decoding Bluetooth FTMS (`0x1826`/`0x2ACD`) inverted flag bits and `0x7FFF` sentinels without writing to `0x2AD9` (now archived at `pre-bluetooth-removal`), and testing 500 fuzzed packets (archived build) plus 13 Python-to-Swift parity vectors.”
 
 ---
 

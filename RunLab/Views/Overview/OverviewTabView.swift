@@ -730,15 +730,19 @@ struct OverviewTabView: View {
     }
 
     private func flatPaceDeltaSeconds(for result: FlatEquivalentResult) -> TimeInterval? {
-        guard result.actualDistanceMeters > 0, result.equivalentFlatSpeedMetersPerSecond > 0.1 else {
+        guard result.actualDistanceMeters.isFinite, result.actualDistanceMeters > 0,
+              result.equivalentFlatSpeedMetersPerSecond.isFinite, result.equivalentFlatSpeedMetersPerSecond > 0.1,
+              result.timeDeltaSeconds.isFinite else {
             return nil
         }
         let unitMeters = units == .imperial ? RunLabFormatting.metersPerMile : 1000.0
-        return result.timeDeltaSeconds / (result.actualDistanceMeters / unitMeters)
+        let delta = result.timeDeltaSeconds / (result.actualDistanceMeters / unitMeters)
+        return delta.isFinite ? delta : nil
     }
 
     private func formatPaceDelta(_ seconds: TimeInterval) -> String {
-        abs(seconds) < 0.5
+        guard seconds.isFinite else { return "—" }
+        return abs(seconds) < 0.5
             ? "0:00\(units.paceUnitShort)"
             : "\(RunLabFormatting.formatSignedDurationDelta(seconds: seconds))\(units.paceUnitShort)"
     }

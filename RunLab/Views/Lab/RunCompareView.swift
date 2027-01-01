@@ -1171,7 +1171,7 @@ private struct ComparisonChart: View {
                     metric: active,
                     units: units
                 )
-                .id(active)
+                .id("\(sessionA.id)-\(sessionB.id)-\(active.rawValue)-\(units.rawValue)")
             } else {
                 Text("No metrics in common.")
                     .font(.subheadline)

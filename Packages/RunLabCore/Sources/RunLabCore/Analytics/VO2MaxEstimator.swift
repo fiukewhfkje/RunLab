@@ -330,18 +330,26 @@ public enum VO2MaxEstimator: Sendable {
     /// Merges Apple Watch `runningSpeed` intervals with `distanceWalkingRunning` intervals
     /// in any gaps so walk warmups, walk breaks, and pauses stay visible to the kinetics filter.
     private static func buildWatchSpeedSpans(workout: HealthKitWorkoutRecord) -> [RunSpan] {
-        let primary = workout.watchRunningSpeedSamples
-            .filter { $0.end > $0.start && $0.value.isFinite && $0.value >= 0 && $0.value <= 12 }
-            .sorted { $0.start < $1.start }
+        let selectedPrimary = SourceDeduplicator.selectSingleSourceSamples(
+            workout.watchRunningSpeedSamples.filter { $0.end > $0.start && $0.value.isFinite && $0.value >= 0 && $0.value <= 12 },
+            preferredSource: workout.source,
+            workoutWindow: workout.window
+        ).selectedSamples
+        let primary = SourceDeduplicator.nonOverlapping(selectedPrimary, cumulative: false)
             .map { RunSpan(start: $0.start, end: $0.end, speed: $0.value, grade: nil) }
 
-        let distanceSpans: [RunSpan] = workout.watchDistanceSamples.compactMap { sample in
+        let selectedDistance = SourceDeduplicator.selectSingleSourceSamples(
+            workout.watchDistanceSamples.filter { $0.duration >= 0.5 && $0.value.isFinite && $0.value >= 0 },
+            preferredSource: workout.source,
+            workoutWindow: workout.window
+        ).selectedSamples
+        let distanceSpans: [RunSpan] = SourceDeduplicator.nonOverlapping(selectedDistance, cumulative: true).compactMap { sample in
             let dt = sample.duration
             guard dt >= 0.5, sample.value.isFinite, sample.value >= 0 else { return nil }
             let speed = sample.value / dt
             guard speed.isFinite, speed <= 12 else { return nil }
             return RunSpan(start: sample.start, end: sample.end, speed: speed, grade: nil)
-        }.sorted { $0.start < $1.start }
+        }
 
         if primary.isEmpty { return distanceSpans }
         if distanceSpans.isEmpty { return primary }
