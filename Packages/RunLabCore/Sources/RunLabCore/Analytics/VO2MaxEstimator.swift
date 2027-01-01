@@ -539,9 +539,15 @@ public enum VO2MaxEstimator: Sendable {
                 return refused("Missing treadmill incline.")
             }
         } else {
-            guard workout.hasMatchingMachineDuration, workout.elevationAscendedMeters == 0,
+            guard workout.hasMatchingMachineDuration,
+                  let ascent = workout.elevationAscendedMeters,
                   let distance = workout.watchTotalDistanceMeters, distance.isFinite, distance > 0 else {
                 return refused("Missing treadmill workload.")
+            }
+            if ascent != 0 {
+                guard let grade = data.grade, grade <= 1.5 else {
+                    return refused("Needs a recorded incline history.")
+                }
             }
             spans = buildWatchSpeedSpans(workout: workout)
             expectedDistance = distance
@@ -561,7 +567,16 @@ public enum VO2MaxEstimator: Sendable {
         guard !spans.isEmpty, covered >= 0.9 * session.activeDurationSeconds, data.coverage >= 0.6 else {
             return refused("Insufficient speed or heart rate coverage.")
         }
-        return fallbackEstimate(data: data, spans: spans, profile: profile)
+        let candidate = fallbackEstimate(data: data, spans: spans, profile: profile)
+        guard expectedDistance != nil, workout.elevationAscendedMeters != 0, let estimate = candidate.value else {
+            return candidate
+        }
+        let levelSpans = spans.map { RunSpan(start: $0.start, end: $0.end, speed: $0.speed, grade: 0) }
+        guard let level = fallbackEstimate(data: data, spans: levelSpans, profile: profile).value,
+              abs(estimate.vo2MaxMLKgMin - level.vo2MaxMLKgMin) <= 0.05 * level.vo2MaxMLKgMin else {
+            return refused("Estimate depends too much on assumed incline.")
+        }
+        return candidate
     }
 
     public static func estimateSingleRun(session: MatchedRunSession, profile: UserPhysiologyProfile) -> MetricAvailability<VO2MaxEstimate> {

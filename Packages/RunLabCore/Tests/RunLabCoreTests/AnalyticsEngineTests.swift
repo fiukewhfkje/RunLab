@@ -70,7 +70,14 @@ struct AnalyticsEngineTests {
         #expect(!snapshot().vo2Max.isAvailable)
         #expect(!snapshot().flatEquivalent.isAvailable)
         session.healthKitWorkout?.elevationAscendedMeters = 0
-        #expect(snapshot().vo2Max.isAvailable)
+        let level = try #require(snapshot().vo2Max.value)
+        session.healthKitWorkout?.elevationAscendedMeters = 36
+        let mild = try #require(snapshot().vo2Max.value)
+        #expect(mild.vo2MaxMLKgMin > level.vo2MaxMLKgMin)
+        #expect(mild.vo2MaxMLKgMin <= level.vo2MaxMLKgMin * 1.05)
+        session.healthKitWorkout?.elevationAscendedMeters = 50
+        #expect(!snapshot().vo2Max.isAvailable)
+        session.healthKitWorkout?.elevationAscendedMeters = 36
         let original = session
         session.healthKitWorkout?.watchDistanceSamples.removeLast(60)
         session.healthKitWorkout?.watchTotalDistanceMeters = 2700
