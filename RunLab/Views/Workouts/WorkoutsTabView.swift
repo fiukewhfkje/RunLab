@@ -5,6 +5,7 @@ struct WorkoutsTabView: View {
     @Bindable var appStore: RunLabAppStore
     var resetToken: UUID = UUID()
     let onOpenSettings: () -> Void
+    var onOpenHealth: (() -> Void)? = nil
 
     private enum Filter: Hashable {
         case all
@@ -110,7 +111,7 @@ struct WorkoutsTabView: View {
                 }
             }
             .sheet(isPresented: $adding) {
-                ManualConsoleEntrySheet(appStore: appStore, existingSessionID: nil)
+                ManualConsoleEntrySheet(appStore: appStore, existingSessionID: nil, onOpenHealth: onOpenHealth)
             }
             .onChange(of: resetToken) { _, _ in
                 path = []

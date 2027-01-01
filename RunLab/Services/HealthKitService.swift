@@ -11,6 +11,7 @@ private let healthKitLogger = Logger(subsystem: "com.ashtonchang.RunLab", catego
 public actor HealthKitService: HealthKitServiceProtocol {
     private let healthStore: HKHealthStore
     private static let manualPrefix = "com.ashtonchang.RunLab.manual-workout."
+    private var writeAuthTask: Task<Void, any Error>?
 
     public init(healthStore: HKHealthStore = HKHealthStore()) {
         self.healthStore = healthStore
@@ -132,17 +133,26 @@ public actor HealthKitService: HealthKitServiceProtocol {
     private func ensureManualWritePermissions() async throws {
         guard isHealthDataAvailable else { throw ManualWorkoutError.permission }
         if canSaveManualWorkouts { return }
-        if let status = try? await healthStore.statusForAuthorizationRequest(toShare: Self.writeObjectTypes, read: []),
-           status == .shouldRequest {
-            try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, any Error>) in
-                healthStore.requestAuthorization(toShare: Self.writeObjectTypes, read: []) { _, error in
-                    if let error {
-                        continuation.resume(throwing: error)
-                    } else {
-                        continuation.resume()
+        if let existing = writeAuthTask {
+            try await existing.value
+        } else {
+            let task = Task<Void, any Error> {
+                if let status = try? await healthStore.statusForAuthorizationRequest(toShare: Self.writeObjectTypes, read: []),
+                   status == .shouldRequest {
+                    try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, any Error>) in
+                        healthStore.requestAuthorization(toShare: Self.writeObjectTypes, read: []) { _, error in
+                            if let error {
+                                continuation.resume(throwing: error)
+                            } else {
+                                continuation.resume()
+                            }
+                        }
                     }
                 }
             }
+            writeAuthTask = task
+            defer { writeAuthTask = nil }
+            try await task.value
         }
         guard canSaveManualWorkouts else { throw ManualWorkoutError.permission }
     }

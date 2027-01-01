@@ -20,6 +20,7 @@ struct ManualConsoleEntrySheet: View {
     @Bindable var appStore: RunLabAppStore
     let existingSessionID: UUID?
     var focusIncline: Bool = false
+    var onOpenHealth: (() -> Void)? = nil
 
     @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -306,7 +307,11 @@ struct ManualConsoleEntrySheet: View {
             )) {
                 if !linkFailed {
                     Button("Open Health") {
-                        RunLabTheme.openAppleHealth()
+                        if let onOpenHealth {
+                            onOpenHealth()
+                        } else {
+                            RunLabTheme.openAppleHealth()
+                        }
                         dismiss()
                     }
                 }

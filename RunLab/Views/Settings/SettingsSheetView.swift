@@ -327,9 +327,6 @@ struct SettingsSheetView: View {
                     .monospacedDigit()
                     .accessibilityLabel("Custom maximum heart rate in beats per minute")
             }
-            if edits[.maximum] == nil, let suggestion = appStore.observedMaxHeartRateSuggestion {
-                observedMaxHRRow(suggestion)
-            }
             if let error = parsedProfile.error ?? saveError {
                 Text(error).font(.footnote).foregroundStyle(RunLabTheme.critical)
                 if parsedProfile.error != nil {
@@ -351,47 +348,6 @@ struct SettingsSheetView: View {
                 }
             }
         }
-    }
-
-    private func observedMaxHRRow(_ suggestion: ObservedMaxHeartRateSuggestion) -> some View {
-        VStack(alignment: .leading, spacing: RunLabSpacing.sm) {
-            HStack(alignment: .firstTextBaseline) {
-                Text("Observed peak · \(suggestion.date.formatted(.dateTime.month(.abbreviated).day()))")
-                    .font(.subheadline.weight(.medium))
-                Spacer(minLength: RunLabSpacing.sm)
-                Text("\(suggestion.bpm) bpm")
-                    .font(.subheadline.weight(.semibold))
-                    .monospacedDigit()
-                    .foregroundStyle(RunLabTheme.heartRate)
-            }
-            HStack(spacing: RunLabSpacing.md) {
-                Button("Use \(suggestion.bpm) bpm") {
-                    Task {
-                        isSaving = true
-                        defer { isSaving = false }
-                        let ok = await appStore.acceptObservedMaxHeartRate(suggestion.bpm)
-                        saveError = ok ? nil : "Profile changes weren’t saved."
-                    }
-                }
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(RunLabTheme.tint)
-                .buttonStyle(.borderless)
-                .disabled(isSaving || appStore.isDeletingAll)
-
-                Button("Cancel") {
-                    Task {
-                        await appStore.dismissObservedMaxHeartRate(suggestion.bpm)
-                    }
-                }
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
-                .buttonStyle(.borderless)
-                .disabled(isSaving || appStore.isDeletingAll)
-            }
-        }
-        .padding(.vertical, 4)
-        .listRowBackground(RunLabTheme.tint.opacity(0.05))
-        .accessibilityElement(children: .contain)
     }
 
     private var appleHealthSection: some View {

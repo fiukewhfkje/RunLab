@@ -27,7 +27,8 @@ struct RootTabView: View {
     @State private var showingSettings: Bool = false
     @State private var returningFromHealth = false
     @State private var showingManualEntry: Bool = false
-    @State private var handledMaxHRBPM: Int?
+    @State private var maxHRPrompt: ObservedMaxHeartRateSuggestion?
+    @State private var maxHRPromptError: String?
 
     var body: some View {
         Group {
@@ -120,7 +121,8 @@ struct RootTabView: View {
             WorkoutsTabView(
                 appStore: appStore,
                 resetToken: workoutsResetToken,
-                onOpenSettings: { showingSettings = true }
+                onOpenSettings: { showingSettings = true },
+                onOpenHealth: openHealth
             )
             .tabItem { Label("Workouts", systemImage: "list.bullet") }
             .tag(RootTab.workouts)
@@ -142,35 +144,50 @@ struct RootTabView: View {
             )
         }
         .sheet(isPresented: $showingManualEntry) {
-            ManualConsoleEntrySheet(appStore: appStore, existingSessionID: nil)
+            ManualConsoleEntrySheet(appStore: appStore, existingSessionID: nil, onOpenHealth: openHealth)
         }
+        .onChange(of: launchStage) { _, _ in refreshMaxHRPrompt() }
+        .onChange(of: appStore.lastHealthSyncAt) { _, _ in refreshMaxHRPrompt() }
+        .onChange(of: appStore.realSessions.count) { _, _ in refreshMaxHRPrompt() }
+        .onChange(of: showingSettings) { _, isOpen in if !isOpen { refreshMaxHRPrompt() } }
+        .onChange(of: showingManualEntry) { _, isOpen in if !isOpen { refreshMaxHRPrompt() } }
         .alert(
-            maxHRAlertTitle,
+            maxHRPrompt.map { "New Max HR: \($0.bpm) bpm" } ?? "New Max HR",
             isPresented: Binding(
-                get: {
-                    guard launchStage == .ready, !showingSettings, !showingManualEntry,
-                          let suggestion = appStore.observedMaxHeartRateSuggestion else { return false }
-                    return suggestion.bpm != handledMaxHRBPM
-                },
-                set: { _ in }
+                get: { maxHRPrompt != nil && maxHRPromptError == nil },
+                set: { if !$0 { maxHRPrompt = nil } }
             ),
-            presenting: appStore.observedMaxHeartRateSuggestion
+            presenting: maxHRPrompt
         ) { suggestion in
             Button("Use \(suggestion.bpm) bpm") {
-                handledMaxHRBPM = suggestion.bpm
-                Task { _ = await appStore.acceptObservedMaxHeartRate(suggestion.bpm) }
+                maxHRPrompt = nil
+                Task {
+                    if await appStore.acceptObservedMaxHeartRate(suggestion.bpm) {
+                        maxHRPromptError = nil
+                    } else {
+                        maxHRPromptError = "Couldn’t save Max HR."
+                    }
+                }
             }
             Button("Cancel", role: .cancel) {
-                handledMaxHRBPM = suggestion.bpm
+                maxHRPrompt = nil
                 Task { await appStore.dismissObservedMaxHeartRate(suggestion.bpm) }
             }
         } message: { suggestion in
             Text("\(suggestion.sustainedSeconds)s+ on \(suggestion.date.formatted(.dateTime.month(.abbreviated).day())).")
         }
+        .alert("Save Failed", isPresented: Binding(
+            get: { maxHRPromptError != nil },
+            set: { if !$0 { maxHRPromptError = nil } }
+        )) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(maxHRPromptError ?? "Couldn’t save Max HR.")
+        }
     }
 
-    private var maxHRAlertTitle: String {
-        guard let bpm = appStore.observedMaxHeartRateSuggestion?.bpm else { return "New Max HR" }
-        return "New Max HR: \(bpm) bpm"
+    private func refreshMaxHRPrompt() {
+        guard launchStage == .ready, !showingSettings, !showingManualEntry, maxHRPromptError == nil else { return }
+        maxHRPrompt = appStore.observedMaxHeartRateSuggestion
     }
 }

@@ -71,14 +71,18 @@ public enum ObservedMaxHeartRateDetector: Sendable {
                     let span = segment[endIdx].timestamp.timeIntervalSince(segment[startIdx].timestamp)
                     guard span >= minimumSustainedSeconds, endIdx - startIdx + 1 >= 3 else { continue }
                     let slice = segment[startIdx...endIdx]
-                    guard let floor = slice.map(\.bpm).min() else { continue }
+                    guard Set(slice.map(\.timestamp)).count >= 3,
+                          let floor = slice.map(\.bpm).min() else { continue }
                     let bpm = Int(floor.rounded())
                     guard bpm >= thresholdBPM, bpm <= 230 else { continue }
 
                     if isCadenceLocked(windowStart: segment[startIdx].timestamp,
                                        windowEnd: segment[endIdx].timestamp,
                                        bpmValues: slice.map(\.bpm),
-                                       steps: steps) {
+                                       steps: steps,
+                                       watch: watch,
+                                       active: active,
+                                       pauses: pauses) {
                         continue
                     }
 
@@ -86,7 +90,7 @@ public enum ObservedMaxHeartRateDetector: Sendable {
                         bpm: bpm,
                         sessionID: session.id,
                         date: watch.startDate,
-                        sustainedSeconds: Int(span.rounded())
+                        sustainedSeconds: Int(span)
                     )
                     if let currentBest = best {
                         if candidate.bpm > currentBest.bpm ||
@@ -106,25 +110,54 @@ public enum ObservedMaxHeartRateDetector: Sendable {
         windowStart: Date,
         windowEnd: Date,
         bpmValues: [Double],
-        steps: [QuantityIntervalSample]
+        steps: [QuantityIntervalSample],
+        watch: HealthKitWorkoutRecord,
+        active: [TimeIntervalWindow],
+        pauses: [TimeIntervalWindow]
     ) -> Bool {
         let span = windowEnd.timeIntervalSince(windowStart)
-        guard span > 0, !steps.isEmpty, let meanBPM = bpmValues.runMean, let minBPM = bpmValues.min() else {
+        guard span > 0, let meanBPM = bpmValues.runMean, let minBPM = bpmValues.min() else {
             return false
         }
-        var covered = 0.0
-        var totalSteps = 0.0
-        for sample in steps where sample.duration > 0 {
-            let start = max(windowStart, sample.start)
-            let end = min(windowEnd, sample.end)
-            let overlap = end.timeIntervalSince(start)
-            guard overlap > 0 else { continue }
-            covered += overlap
-            totalSteps += sample.value * (overlap / sample.duration)
+        let stepGroups: [[QuantityIntervalSample]]
+        if !steps.isEmpty {
+            stepGroups = [steps]
+        } else {
+            let candidates = watch.stepCountSamples.filter { sample in
+                sample.source != nil && sample.value > 0 && sample.value.isFinite &&
+                active.contains { $0.intersects(.init(start: sample.start, end: sample.end)) }
+            }
+            stepGroups = Dictionary(grouping: candidates) { $0.source! }.values.map { group in
+                let sorted = group.sorted { $0.start == $1.start ? $0.end < $1.end : $0.start < $1.start }
+                let unique = SourceDeduplicator.nonOverlapping(sorted, cumulative: true)
+                guard !pauses.isEmpty else { return unique }
+                return unique.flatMap { sample -> [QuantityIntervalSample] in
+                    guard sample.duration > 0 else { return [sample] }
+                    let window = TimeIntervalWindow(start: sample.start, end: sample.end)
+                    return SourceDeduplicator.subtractWindows(from: [window], removing: pauses).map {
+                        QuantityIntervalSample(start: $0.start, end: $0.end, value: sample.value * ($0.duration / sample.duration), source: sample.source)
+                    }
+                }
+            }
         }
-        guard covered >= span * 0.5, covered > 0 else { return false }
-        let cadenceSPM = totalSteps / covered * 60.0
-        return abs(meanBPM - cadenceSPM) <= cadenceLockToleranceBPM ||
-            abs(minBPM - cadenceSPM) <= cadenceLockToleranceBPM
+        for group in stepGroups {
+            var covered = 0.0
+            var totalSteps = 0.0
+            for sample in group where sample.duration > 0 {
+                let start = max(windowStart, sample.start)
+                let end = min(windowEnd, sample.end)
+                let overlap = end.timeIntervalSince(start)
+                guard overlap > 0 else { continue }
+                covered += overlap
+                totalSteps += sample.value * (overlap / sample.duration)
+            }
+            guard covered >= span * 0.5, covered > 0 else { continue }
+            let cadenceSPM = totalSteps / covered * 60.0
+            if abs(meanBPM - cadenceSPM) <= cadenceLockToleranceBPM ||
+                abs(minBPM - cadenceSPM) <= cadenceLockToleranceBPM {
+                return true
+            }
+        }
+        return false
     }
 }
