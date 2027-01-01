@@ -92,6 +92,7 @@ public struct AppPreferences: Codable, Sendable, Equatable, Hashable {
     public var isDemoModeEnabled: Bool
     public var healthHistoryBackfillVersion: Int
     public var retiredHealthAccessHint = false
+    public var dismissedObservedMaxHRBPM: Int?
     public var profile: UserPhysiologyProfile
 
     public init(
@@ -99,17 +100,19 @@ public struct AppPreferences: Codable, Sendable, Equatable, Hashable {
         appearance: AppearancePreference = .dark,
         isDemoModeEnabled: Bool = false,
         healthHistoryBackfillVersion: Int = 0,
+        dismissedObservedMaxHRBPM: Int? = nil,
         profile: UserPhysiologyProfile = UserPhysiologyProfile()
     ) {
         self.units = units
         self.appearance = appearance
         self.isDemoModeEnabled = isDemoModeEnabled
         self.healthHistoryBackfillVersion = healthHistoryBackfillVersion
+        self.dismissedObservedMaxHRBPM = dismissedObservedMaxHRBPM
         self.profile = profile
     }
 
     private enum CodingKeys: String, CodingKey {
-        case units, appearance, isDemoModeEnabled, healthHistoryBackfillVersion, profile, retiredHealthAccessHint
+        case units, appearance, isDemoModeEnabled, healthHistoryBackfillVersion, profile, retiredHealthAccessHint, dismissedObservedMaxHRBPM
     }
 
     public init(from decoder: Decoder) throws {
@@ -118,6 +121,7 @@ public struct AppPreferences: Codable, Sendable, Equatable, Hashable {
         appearance = try c.decodeIfPresent(AppearancePreference.self, forKey: .appearance) ?? .dark
         isDemoModeEnabled = try c.decodeIfPresent(Bool.self, forKey: .isDemoModeEnabled) ?? false
         retiredHealthAccessHint = try c.decodeIfPresent(Bool.self, forKey: .retiredHealthAccessHint) ?? false
+        dismissedObservedMaxHRBPM = try c.decodeIfPresent(Int.self, forKey: .dismissedObservedMaxHRBPM)
         healthHistoryBackfillVersion = try c.decodeIfPresent(Int.self, forKey: .healthHistoryBackfillVersion) ?? 0
         profile = try c.decodeIfPresent(UserPhysiologyProfile.self, forKey: .profile) ?? UserPhysiologyProfile()
     }

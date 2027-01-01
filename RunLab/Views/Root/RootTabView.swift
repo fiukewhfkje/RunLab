@@ -27,6 +27,7 @@ struct RootTabView: View {
     @State private var showingSettings: Bool = false
     @State private var returningFromHealth = false
     @State private var showingManualEntry: Bool = false
+    @State private var handledMaxHRBPM: Int?
 
     var body: some View {
         Group {
@@ -143,5 +144,33 @@ struct RootTabView: View {
         .sheet(isPresented: $showingManualEntry) {
             ManualConsoleEntrySheet(appStore: appStore, existingSessionID: nil)
         }
+        .alert(
+            maxHRAlertTitle,
+            isPresented: Binding(
+                get: {
+                    guard launchStage == .ready, !showingSettings, !showingManualEntry,
+                          let suggestion = appStore.observedMaxHeartRateSuggestion else { return false }
+                    return suggestion.bpm != handledMaxHRBPM
+                },
+                set: { _ in }
+            ),
+            presenting: appStore.observedMaxHeartRateSuggestion
+        ) { suggestion in
+            Button("Use \(suggestion.bpm) bpm") {
+                handledMaxHRBPM = suggestion.bpm
+                Task { _ = await appStore.acceptObservedMaxHeartRate(suggestion.bpm) }
+            }
+            Button("Cancel", role: .cancel) {
+                handledMaxHRBPM = suggestion.bpm
+                Task { await appStore.dismissObservedMaxHeartRate(suggestion.bpm) }
+            }
+        } message: { suggestion in
+            Text("\(suggestion.sustainedSeconds)s+ on \(suggestion.date.formatted(.dateTime.month(.abbreviated).day())).")
+        }
+    }
+
+    private var maxHRAlertTitle: String {
+        guard let bpm = appStore.observedMaxHeartRateSuggestion?.bpm else { return "New Max HR" }
+        return "New Max HR: \(bpm) bpm"
     }
 }

@@ -1234,9 +1234,6 @@ private struct RecoveryHistory: View {
                 if points.indices.contains(next) { selection = points[next].date }
             }
             .accessibilityAction(named: "Show latest") { selection = nil }
-            Text("Apple Health’s estimate of how far your heart rate dropped in one minute. Compare runs with similar cooldowns.")
-                .font(.footnote)
-                .foregroundStyle(.secondary)
         }
     }
 }

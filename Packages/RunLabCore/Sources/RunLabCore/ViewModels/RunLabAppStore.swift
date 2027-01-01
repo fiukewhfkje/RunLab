@@ -431,6 +431,25 @@ public final class RunLabAppStore {
         return true
     }
 
+    public var observedMaxHeartRateSuggestion: ObservedMaxHeartRateSuggestion? {
+        ObservedMaxHeartRateDetector.suggest(
+            sessions: realSessions,
+            profile: preferences.profile,
+            dismissedBPM: preferences.dismissedObservedMaxHRBPM
+        )
+    }
+
+    public func acceptObservedMaxHeartRate(_ bpm: Int) async -> Bool {
+        guard (130...230).contains(bpm) else { return false }
+        return await editProfile { $0.customMaxHeartRateBPM = Double(bpm) }
+    }
+
+    public func dismissObservedMaxHeartRate(_ bpm: Int) async {
+        _ = await savePreferences {
+            $0.dismissedObservedMaxHRBPM = max($0.dismissedObservedMaxHRBPM ?? 0, bpm)
+        }
+    }
+
     public func dismissStatusNotice() {
         statusNotice = nil
     }

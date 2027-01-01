@@ -32,10 +32,6 @@ struct RacePredictionDetailSheet: View {
                         Text(quality.displayLabel)
                             .font(.footnote)
                             .foregroundStyle(.secondary)
-                    } else {
-                        Text("Fast to conservative.")
-                            .font(.footnote)
-                            .foregroundStyle(.secondary)
                     }
                 }
 
