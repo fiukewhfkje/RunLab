@@ -7,9 +7,12 @@ import tempfile
 from pathlib import Path
 
 import evaluate_dublin as lab
+from running_cost import STARTS, patch_estimator
 
 parser = argparse.ArgumentParser()
-parser.add_argument("--leger", action="store_true", help="Try alternate flat running cost in a temporary build")
+models = parser.add_mutually_exclusive_group()
+models.add_argument("--leger", action="store_const", const="leger", dest="model")
+models.add_argument("--blend", choices=[*STARTS, "acsm_ratio", "leger_ratio"], dest="model")
 args = parser.parse_args()
 root = Path(__file__).resolve().parent
 archive, _, _ = lab.fetch_and_verify_zenodo(root / "cache")
@@ -28,18 +31,14 @@ for index, baseline in eligible.items():
 
 build = root.parent / "Packages/RunLabCore/.build/debug"
 with tempfile.TemporaryDirectory() as tmp:
-    if args.leger:
+    if args.model:
         package = Path(tmp) / "RunLabCore"
         original = root.parent / "Packages/RunLabCore"
         for folder in ["Sources", "Tests"]:
             shutil.copytree(original / folder, package / folder)
         shutil.copy(original / "Package.swift", package)
         estimator = package / "Sources/RunLabCore/Analytics/VO2MaxEstimator.swift"
-        source = estimator.read_text()
-        formula = "return 3.5 + 0.2 * v + 0.9 * v * g"
-        if source.count(formula) != 1:
-            raise RuntimeError("Recheck running cost implementation before replay")
-        estimator.write_text(source.replace(formula, "return 2.209 + 3.1633 * speed * 3.6 + 0.9 * v * g"))
+        patch_estimator(estimator, args.model)
         subprocess.run(["swift", "build", "--package-path", package, "-j", "2"], check=True)
         build = package / ".build/debug"
     binary = Path(tmp) / "replay"

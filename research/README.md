@@ -124,3 +124,25 @@ Run `python3 research/check_running_cost.py`. [Brill and Kram (2020), CC BY 4.0]
 Errors are trial means in mL/kg/min for oxygen use at the recorded workload. The ten trained male runners contributed multiple trials. Flat speeds were 1.9–2.3 m/s. This checks one part of the model, with no measured maximum or mild inclines between level and 8.75%. It gives no switching threshold for GymKit. Keep both sides of any incline sensitivity check on the same base equation. Switching formulas only at exactly zero would count the equation change itself as an incline effect.
 
 The same script checks [Lanferdini et al. (2020), supplemental workbook](https://doi.org/10.3389/fphys.2020.00979.s001), CC BY 4.0. All 20 participant records have both fixed-speed oxygen measurements. The exact grade was unclear in the [protocol](https://doi.org/10.3389/fphys.2020.00979), so we tested two assumptions. At 12 km/h current vs alternate errors were 3.72 vs 1.99 assuming level and 4.94 vs 2.80 assuming 1%. At 16 km/h they were 4.91 vs 2.44 and 7.03 vs 3.68 respectively. These are the same observations under two assumptions. The file includes peak oxygen uptake but lacks corresponding steady-stage heart rates for the app's full calculation.
+
+### Smooth uphill experiments
+
+Run `python3 research/check_running_cost.py` and `python3 research/replay_dynamic.py --blend terrain`. The latter builds a disposable Swift package. The app is unchanged. The replay changes only the dynamic running equation at nonnegative grades. Do not apply these prototypes to downhill transitions.
+
+- `current` and `leger` use the same uphill addition with different flat costs. `acsm_ratio` and `leger_ratio` instead multiply the cost above resting by RunLab's Minetti ratio.
+- `smooth` fades from leger to current from 0% to 8.75%. `delayed` starts at 3%. `terrain` fades from leger to leger_ratio over 3–8.75%. The weight is t²(3−2t), where t is the fraction of that interval traversed, clipped to [0,1]. All retain an uphill adjustment throughout. The endpoints are study grades chosen for exploration. They are not physiological thresholds.
+- The script checks increasing cost without abrupt jumps every 0.01 percentage point up to 25% for five speeds. The flat Dublin replay cannot distinguish blends sharing the same flat equation.
+
+Additional group averages come from [Jones & Doust, Table 1](https://www.czech-kt.cz/wp-content/uploads/2016/03/avaliacao_03.pdf#page=3) and [Lemire et al., supplementary tables, CC BY 4.0](https://doi.org/10.3389/fphys.2021.697315.s001). The latter reports corrected oxygen use. Each speed receives equal weight. Errors against group averages cannot measure individual accuracy. Do not pool them with individual trials.
+
+| Mean absolute oxygen cost error (mL/kg/min) | Current | Smooth | Delayed | Terrain |
+|---|---:|---:|---:|---:|
+| Jones & Doust, 1% | 8.00 | 4.43 | 4.29 | 4.29 |
+| Jones & Doust, 3% | 7.50 | 4.79 | 3.78 | 3.78 |
+| Lemire, level | 0.51 | 3.67 | 3.67 | 3.67 |
+| Lemire, 5% | 0.91 | 2.00 | 3.04 | 3.40 |
+| Lemire, 10% | 5.23 | 5.23 | 5.23 | 3.26 |
+| Brill & Kram, 8.75% | 1.71 | 1.71 | 1.71 | 1.71 |
+| Brill & Kram, 17.63% | 8.06 | 8.06 | 8.06 | 2.62 |
+
+Keep the current beta equation. The direction of improvement varies across studies even on level ground. The terrain candidate warrants further study on steep runs with time-resolved incline. GymKit imports with only total ascent already stop at 1.5% average grade, below the delayed and terrain transitions. Switching these curves cannot recover missing hill timing. Validate on independent runners before selecting a replacement.
