@@ -219,7 +219,7 @@ RunLab supports `Light` and `System` appearance modes via `UIColor` trait provid
 
 ## Layout
 
-RunLab follows a native iOS **Operate 4-tab shell** (`RootTabView.swift`): `Overview`, `Workouts`, `Capture`, and `Lab`, with a persistent toolbar `Settings` gear button opening `SettingsSheetView` as a modal sheet. Manual console logging (`ManualConsoleEntrySheet`) and first-run onboarding (`OnboardingSheetView`) also present as native sheets.
+RunLab follows a native iOS **3-tab shell** (`RootTabView.swift`): `Overview`, `Workouts`, and `Progress`, with a persistent toolbar `Settings` gear button opening `SettingsSheetView` as a modal sheet. Manual console logging (`ManualConsoleEntrySheet`) and first-run onboarding (`OnboardingSheetView`) also present as native sheets. (The earlier 4-tab layout with `Capture` and `Lab` is archived at git tag `pre-bluetooth-removal`.)
 
 - **Spacing Scale (`RunLabSpacing`):** Built on a strict 4pt base unit—`xs` (`4pt`), `sm` (`8pt`), `md` (`12pt`), `lg` (`16pt`), `xl` (`24pt`), and `xxl` (`32pt`).
 - **Page & Section Rhythm:** Primary scroll containers (such as `OverviewTabView`) use `16pt` (`lg`) horizontal outer padding, `8pt` (`sm`) top padding, `32pt` (`xxl`) bottom padding, and `24pt` (`xl`) vertical spacing between major sections.
@@ -296,10 +296,10 @@ Persistent caution bar visible exclusively when synthetic demo workouts are acti
 Operational chrome for HealthKit/BLE state, import progress, and zero-workout guidance.
 - **SyncStatusBanner:** `12pt` radius, `0.10` opacity semantic tint wash + `0.28` opacity `1pt` border (`info` cyan, `syncing` volt spinner, `warning` amber, `error` coral, `success` emerald), optional `44×44pt` dismiss `xmark`, optional inline action button.
 - **HealthPermissionGuidanceCard:** `16pt` `.runLabSurface()` card detailing HealthKit permissions (`"Path: Health app → Sharing → Apps → RunLab"`) with `RunLabPrimaryButtonStyle` and optional `RunLabSecondaryButtonStyle` actions.
-- **RunLabEmptyStateView:** Native `ContentUnavailableView` with primary `Connect Treadmill` button, secondary `Log Manual Console Run` button, and plain volt `Explore Demo Mode` action.
+- **RunLabEmptyStateView:** Native `ContentUnavailableView` with an optional secondary `Log a Run` button (`RunLabSecondaryButtonStyle`).
 
 ### Navigation (`RootTabView.swift`)
-Standard iOS 4-tab `TabView` tinted with `RunLabTheme.tint`: `Overview` (`gauge.with.dots.needle.33percent`), `Workouts` (`figure.indoor.run`), `Capture` (`dot.radiowaves.left.and.right`), and `Lab` (`waveform.path.ecg`). Settings lives in a toolbar gear icon on each tab.
+Standard iOS 3-tab `TabView` tinted with `RunLabTheme.tint`: `Overview` (`gauge.with.dots.needle.33percent`), `Workouts` (`list.bullet`), and `Progress` (`chart.line.uptrend.xyaxis`). Settings lives in a toolbar gear icon on each tab.
 
 ### Named Rules
 

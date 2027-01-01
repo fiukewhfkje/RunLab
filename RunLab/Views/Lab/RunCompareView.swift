@@ -15,13 +15,6 @@ private enum RunSlot: String, Identifiable {
         }
     }
 
-    var shortLabel: String {
-        switch self {
-        case .a: "A"
-        case .b: "B"
-        }
-    }
-
     var accent: Color {
         switch self {
         case .a: RunLabTheme.speed

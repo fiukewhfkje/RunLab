@@ -48,7 +48,7 @@ Most fitness apps bury weak math under confident badges (“Recovery Score: 84! 
 - **Derived** — Deterministic math from measured inputs (e.g., cadence = steps ÷ active minutes).
 - **Experimental Estimate** — A statistical or physiological model with uncertainty bands and strict refusal gates (when data aren’t good enough, **RunLab says “unavailable” rather than guessing**).
 
-And what does RunLab deliberately **leave out**? No coaching prompts, no target HR zones, no personalized training speeds, no RPE/effort quizzes, no separate training-load score, and **zero Bluetooth commands that control the treadmill belt**. On Apple Health, reading is non-destructive and **Cardio Fitness write-back is strictly off unless the user explicitly enables it and grants write permission** (demo workouts never touch HealthKit).
+And what does RunLab deliberately **leave out**? No coaching prompts, no target HR zones, no personalized training speeds, no RPE/effort quizzes, no separate training-load score, and **zero Bluetooth commands that control the treadmill belt**. On Apple Health, onboarding requests read access only; write access (solely for Workouts and Walking + Running Distance) is requested on demand when saving a first standalone manual run or walk. **Cardio Fitness (VO₂ max) and experimental estimates are never written back to Apple Health** (demo workouts never touch HealthKit).
 
 > **Why this matters / How to explain this in a BME interview:**
 > “Good biomedical instrumentation starts with *epistemic honesty* — separating raw measurements from model guesses, flagging uncertainty, and knowing when to withhold an output. When two consumer sensors disagree by 4%, I don’t pretend one is ground truth; I report signed disagreement and design a repeatability test to see if the gap grows with speed.”
@@ -342,7 +342,7 @@ When Apple Health stores dense or older workout data (Apple compacts older high-
 
 ### 7.2 Whole-Second ISO8601 Quantization Noise on ~2.56 s Watch Intervals
 
-[`LocalSessionStore.swift`](../Packages/RunLabCore/Sources/RunLabCore/Storage/LocalSessionStore.swift) encodes timestamps with Swift’s default `.iso8601` strategy — **whole-second precision** (fractional seconds get truncated). When an Apple Watch emits high-frequency step or distance intervals roughly **~2.56 seconds** wide, rounding `start` and `end` to whole seconds turns the denominator into either **2 s** or **3 s**!
+[`LocalSessionStore.swift`](../Packages/RunLabCore/Sources/RunLabCore/Storage/LocalSessionStore.swift) originally encoded timestamps with Swift’s default `.iso8601` strategy — **whole-second precision** (fractional seconds got truncated; current builds encode fractional seconds while decoding both formats). When an Apple Watch emits high-frequency step or distance intervals roughly **~2.56 seconds** wide, rounding `start` and `end` to whole seconds turns the denominator into either **2 s** or **3 s**!
 
 Watch what happens to **7 steps** recorded in **2.56 seconds** (true cadence **`164.1 spm`**):
 - Rounded to **`dt = 2 s`** → `7 / 2 × 60 =` **`210.0 spm`** (+28% error!)
@@ -389,7 +389,7 @@ Notice the subtle distinction enforced by [`HealthKitService.swift`](../RunLab/S
 
 Bluetooth treadmills broadcast raw little-endian bytes under **Fitness Machine Service (`0x1826`)**, reporting capabilities on **`0x2ACC`** and streaming live data on **`0x2ACD`**. RunLab **never** writes to the **Fitness Machine Control Point (`0x2AD9`)** — the console stays safely in charge of the belt.
 
-[`FTMSParser.swift`](../Packages/RunLabCore/Sources/RunLabCore/BLE/FTMSParser.swift) handles several classic embedded-systems gotchas:
+`FTMSParser.swift` (archived at git tag `pre-bluetooth-removal`) handles several classic embedded-systems gotchas:
 
 | FTMS Quirk | What It Does | Why Naive Parsers Break |
 | --- | --- | --- |
@@ -397,7 +397,7 @@ Bluetooth treadmills broadcast raw little-endian bytes under **Fitness Machine S
 | **`uint24` Distance** | 3-byte little-endian integer (metres) | Most languages only have `uint16` / `uint32` helpers |
 | **`sint16` + `0x7FFF` Sentinel** | Incline & ramp angle are signed 16-bit ints scaled by `10`; **`0x7FFF` (`Int16.max`) means *missing*** | Reading `0x7FFF` literally reports **`3,276.7%` incline**! |
 | **16-bit Pace Ambiguity** | Spec uses 8-bit pace, but some treadmills emit 16-bit pace | `FTMSParser` checks remaining byte length against suffix size and warns when decoding 16-bit pace |
-| **Split Packets (`0.4 s` merge)** | [`FTMSSessionAssembler.swift`](../Packages/RunLabCore/Sources/RunLabCore/BLE/FTMSSessionAssembler.swift) joins complementary frames within `0.4 s` with no overlapping fields | Treating continuation frames as full samples creates half-empty rows |
+| **Split Packets (`0.4 s` merge)** | `FTMSSessionAssembler.swift` (archived at `pre-bluetooth-removal`) joins complementary frames within `0.4 s` with no overlapping fields | Treating continuation frames as full samples creates half-empty rows |
 | **Counter Resets & Dropouts** | Detects > 5 m backward jumps (confirming resets past 20 m before adding offset); integrates speed via trapezoid rule *only* when distance is missing and `dt ≤ 5 s` | A console reset would look like running backwards; bridging a dropout fabricates fake distance |
 
 **Try decoding two real-format packets right now:**
@@ -443,6 +443,6 @@ Follow [`DeviceVerificationChecklist.md`](DeviceVerificationChecklist.md) with a
 ### Verified Sources & Reproducibility
 
 - **Repo docs:** [Methods.md](Methods.md) · [PortfolioSummary.md](PortfolioSummary.md) · [ScienceWalkthrough.md](ScienceWalkthrough.md) · [DeviceVerificationChecklist.md](DeviceVerificationChecklist.md)
-- **Key Swift files:** [VO2MaxEstimator.swift](../Packages/RunLabCore/Sources/RunLabCore/Analytics/VO2MaxEstimator.swift) · [FlatEquivalentPaceEngine.swift](../Packages/RunLabCore/Sources/RunLabCore/Analytics/FlatEquivalentPaceEngine.swift) · [RaceTimePredictor.swift](../Packages/RunLabCore/Sources/RunLabCore/Analytics/RaceTimePredictor.swift) · [LactateThresholdEstimator.swift](../Packages/RunLabCore/Sources/RunLabCore/Analytics/LactateThresholdEstimator.swift) · [SplitCalculator.swift](../Packages/RunLabCore/Sources/RunLabCore/Analytics/SplitCalculator.swift) · [SourceDeduplicator.swift](../Packages/RunLabCore/Sources/RunLabCore/Health/SourceDeduplicator.swift) · [FTMSParser.swift](../Packages/RunLabCore/Sources/RunLabCore/BLE/FTMSParser.swift) · [FTMSSessionAssembler.swift](../Packages/RunLabCore/Sources/RunLabCore/BLE/FTMSSessionAssembler.swift) · [LocalSessionStore.swift](../Packages/RunLabCore/Sources/RunLabCore/Storage/LocalSessionStore.swift) · [HealthKitService.swift](../RunLab/Services/HealthKitService.swift) · [SynchronizedChartsView.swift](../RunLab/Views/Workouts/SynchronizedChartsView.swift)
+- **Key Swift files:** [VO2MaxEstimator.swift](../Packages/RunLabCore/Sources/RunLabCore/Analytics/VO2MaxEstimator.swift) · [FlatEquivalentPaceEngine.swift](../Packages/RunLabCore/Sources/RunLabCore/Analytics/FlatEquivalentPaceEngine.swift) · [RaceTimePredictor.swift](../Packages/RunLabCore/Sources/RunLabCore/Analytics/RaceTimePredictor.swift) · [LactateThresholdEstimator.swift](../Packages/RunLabCore/Sources/RunLabCore/Analytics/LactateThresholdEstimator.swift) · [SplitCalculator.swift](../Packages/RunLabCore/Sources/RunLabCore/Analytics/SplitCalculator.swift) · [SourceDeduplicator.swift](../Packages/RunLabCore/Sources/RunLabCore/Health/SourceDeduplicator.swift) · `FTMSParser.swift` & `FTMSSessionAssembler.swift` (archived at `pre-bluetooth-removal`) · [LocalSessionStore.swift](../Packages/RunLabCore/Sources/RunLabCore/Storage/LocalSessionStore.swift) · [HealthKitService.swift](../RunLab/Services/HealthKitService.swift) · [SynchronizedChartsView.swift](../RunLab/Views/Workouts/SynchronizedChartsView.swift)
 - **Reproducible benchmarks:** [dublin_benchmark_summary.json](../research/dublin_benchmark_summary.json) · [vo2_model_exploration_summary.json](../research/vo2_model_exploration_summary.json) · [evaluate_dublin.py](../research/evaluate_dublin.py) · [explore_vo2_models.py](../research/explore_vo2_models.py) · [generate_figures.py](../research/generate_figures.py)
 - **External lab dataset:** Trinity College Dublin Human Performance Laboratory Graded Incremental Test Dataset, [`doi:10.5281/zenodo.10841412`](https://doi.org/10.5281/zenodo.10841412) (CC BY 4.0, Donne et al., 2024).

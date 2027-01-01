@@ -603,7 +603,7 @@ public struct MatchedRunSession: Codable, Sendable, Equatable, Identifiable {
         if let hk = healthKitWorkout {
             guard let pauses = treadmillSession?.manualPauseIntervals, !pauses.isEmpty else { return hk.activeDurationSeconds }
             let offset = matchMetadata?.clockOffsetSeconds ?? 0
-            let shifted = pauses.map {
+            let shifted = SourceDeduplicator.mergedWindows(pauses).map {
                 TimeIntervalWindow(start: $0.start.addingTimeInterval(offset), end: $0.end.addingTimeInterval(offset))
             }
             let active = SourceDeduplicator.subtractWindows(from: [hk.window], removing: hk.pauseIntervals)

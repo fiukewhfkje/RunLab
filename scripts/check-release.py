@@ -31,9 +31,9 @@ for key in ("com.apple.developer.healthkit", "com.apple.developer.healthkit.back
         sys.exit(f"Missing {key}")
 for binary in [app / info["CFBundleExecutable"], *app.glob("*.dylib")]:
     data = binary.read_bytes()
-    if any(marker in data for marker in (b"CoreBluetooth.framework/", b"RecorderModePicker", b"TraceControl")):
+    if any(marker in data for marker in (b"CoreBluetooth.framework/", b"RecorderModePicker", b"TraceControl", b"SavedTraceLabel")):
         sys.exit(f"Personal recorder found in {binary.name}")
-    for label in (b"Preview Onboarding", b"BLE Diagnostics", b"Start Replay", b"Record T6", b"T6 Recorder"):
+    for label in (b"Preview Onboarding", b"BLE Diagnostics", b"Start Replay", b"Record T6", b"T6 Recorder", b"T6 trace saved"):
         if label in data:
             sys.exit(f"Developer control found in {binary.name}: {label.decode()}")
 print("Signature, privacy descriptions and manifest, HealthKit entitlements and developer label checks passed.")

@@ -365,7 +365,7 @@ struct RunCalendarView<Row: View>: View {
                             pendingOpenSessionID = session.id
                             dayPicker = nil
                         } label: {
-                            dayPickerRow(session, isMatching: isMatching)
+                            dayPickerRow(session)
                                 .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
@@ -392,7 +392,7 @@ struct RunCalendarView<Row: View>: View {
         .presentationDragIndicator(.visible)
     }
 
-    private func dayPickerRow(_ session: MatchedRunSession, isMatching: Bool) -> some View {
+    private func dayPickerRow(_ session: MatchedRunSession) -> some View {
         let heroText: String = {
             if let distance = session.displayDistance {
                 return WorkoutTelemetryFormatting.formatDistance(

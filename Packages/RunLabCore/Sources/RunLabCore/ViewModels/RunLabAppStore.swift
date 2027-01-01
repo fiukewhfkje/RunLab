@@ -852,7 +852,7 @@ public final class RunLabAppStore {
             throw LocalStoreError.writeFailed("Session not found for export.")
         }
         let csv = csvExporter.exportSessionCSV(session, analysis: analysisBySessionID[sessionID])
-        let dateStamp = Self.exportDateStamp(session.startDate)
+        let dateStamp = ExportPrivacySanitizer.exportTimestampSlug(session.startDate)
         let prefix = session.isDemo ? "runlab-demo" : "runlab-run"
         return try csvExporter.exportToTemporaryFile(csv: csv, filename: "\(prefix)-\(dateStamp).csv")
     }
@@ -860,7 +860,7 @@ public final class RunLabAppStore {
     public func exportAllSessionsCSVFile() throws -> URL {
         let sessions = activeSessions
         let csv = csvExporter.exportLongitudinalSummaryCSV(sessions: sessions, analyses: analysisBySessionID)
-        let dateStamp = Self.exportDateStamp(nowProvider())
+        let dateStamp = ExportPrivacySanitizer.exportTimestampSlug(nowProvider())
         let prefix = isDemoMode ? "runlab-demo-summary" : "runlab-summary"
         return try csvExporter.exportToTemporaryFile(csv: csv, filename: "\(prefix)-\(dateStamp).csv")
     }
@@ -972,13 +972,5 @@ public final class RunLabAppStore {
         racePredictions = result.predictions
         deviceAgreementSummary = result.agreement
         statsByScope = result.stats
-    }
-
-    private static func exportDateStamp(_ date: Date) -> String {
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.timeZone = TimeZone(secondsFromGMT: 0)
-        formatter.dateFormat = "yyyy-MM-dd-HHmm"
-        return formatter.string(from: date)
     }
 }

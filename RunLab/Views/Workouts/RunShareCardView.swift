@@ -12,7 +12,6 @@ private enum RunShareCardPalette {
     static let surfaceStrip = Color(red: 0x18 / 255.0, green: 0x1D / 255.0, blue: 0x28 / 255.0)
     static let hairline = Color.white.opacity(0.10)
     static let guideLine = Color.white.opacity(0.08)
-    static let gapFill = Color.white.opacity(0.08)
 
     static let tint = Color(red: 0xC8 / 255.0, green: 0xFF / 255.0, blue: 0x2E / 255.0)
     static let heartRate = Color(red: 0xFF / 255.0, green: 0x4D / 255.0, blue: 0x6D / 255.0)
@@ -1091,5 +1090,8 @@ struct RunShareCardSheet: View {
             try? fm.removeItem(at: parent)
         }
         renderedURL = nil
+        #if canImport(UIKit)
+        renderedUIImage = nil
+        #endif
     }
 }

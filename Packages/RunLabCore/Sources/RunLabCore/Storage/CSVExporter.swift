@@ -20,6 +20,7 @@ public struct CSVExporter: Sendable {
     private static let sourceFTMSTreadmill = "ftms_treadmill"
     private static let sourceManualConsole = "manual_console"
     private static let sourceRunLabAnalytics = "runlab_analytics"
+    private static let tempDirectoryPrefix = "runlab-export-"
     private static let lineSeparator = "\r\n"
     private static let posixLocale = Locale(identifier: "en_US_POSIX")
     private static let isoStyle = Date.ISO8601FormatStyle(includingFractionalSeconds: true, timeZone: .gmt)
@@ -338,31 +339,11 @@ public struct CSVExporter: Sendable {
             cleanName += ".csv"
         }
 
-        let uniqueDir = FileManager.default.temporaryDirectory
-            .appendingPathComponent("runlab-export-\(UUID().uuidString.lowercased())", isDirectory: true)
-        try FileManager.default.createDirectory(at: uniqueDir, withIntermediateDirectories: true)
-
-        var dirURL = uniqueDir
-        var dirValues = URLResourceValues()
-        dirValues.isExcludedFromBackup = true
-        try? dirURL.setResourceValues(dirValues)
-
-        let fileURL = uniqueDir.appendingPathComponent(cleanName, isDirectory: false)
-        let data = Data(csv.utf8)
-        try data.write(to: fileURL, options: .atomic)
-
-        var mutableFileURL = fileURL
-        var fileValues = URLResourceValues()
-        fileValues.isExcludedFromBackup = true
-        try? mutableFileURL.setResourceValues(fileValues)
-
-        #if os(iOS)
-        try? FileManager.default.setAttributes(
-            [.protectionKey: FileProtectionType.completeUnlessOpen],
-            ofItemAtPath: fileURL.path
+        let fileURL = try ExportPrivacySanitizer.safeTempFileURL(
+            directoryPrefix: Self.tempDirectoryPrefix,
+            filename: cleanName
         )
-        #endif
-
+        try ExportPrivacySanitizer.writeProtectedTempFile(content: csv, to: fileURL)
         return fileURL
     }
 
@@ -392,22 +373,7 @@ public struct CSVExporter: Sendable {
     }
 
     public func cleanupTemporaryExport(at url: URL) {
-        let fm = FileManager.default
-        let tempRoot = fm.temporaryDirectory.standardizedFileURL.path
-        let target = url.standardizedFileURL
-        guard target.path.hasPrefix(tempRoot) else { return }
-
-        if fm.fileExists(atPath: target.path) {
-            try? fm.removeItem(at: target)
-        }
-
-        let parent = target.deletingLastPathComponent()
-        if parent.lastPathComponent.hasPrefix("runlab-export-"),
-           parent.standardizedFileURL.path.hasPrefix(tempRoot) {
-            if let remaining = try? fm.contentsOfDirectory(atPath: parent.path), remaining.isEmpty {
-                try? fm.removeItem(at: parent)
-            }
-        }
+        ExportPrivacySanitizer.cleanupTempFile(at: url, directoryPrefix: Self.tempDirectoryPrefix)
     }
 
     public func parseCSV(_ text: String) -> [[String]] {

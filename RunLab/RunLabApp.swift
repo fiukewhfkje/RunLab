@@ -20,12 +20,6 @@ final class WorkoutDelivery: NSObject, UIApplicationDelegate {
         case failed(domain: String, code: Int, at: Date)
     }
 
-    struct ObserverErrorDiagnostic: Equatable {
-        let domain: String
-        let code: Int
-        let at: Date
-    }
-
     private let healthStore = HKHealthStore()
     let localStore = LocalSessionStore()
     lazy var healthService = HealthKitService(healthStore: healthStore)
@@ -34,7 +28,6 @@ final class WorkoutDelivery: NSObject, UIApplicationDelegate {
     private var startup: Task<Void, Never>?
     private var deferredSync = false
     private(set) var backgroundDeliveryState: BackgroundDeliveryRegistrationState = .idle
-    private(set) var lastObserverError: ObserverErrorDiagnostic?
     private var isRegisteringBackgroundDelivery = false
 
     func application(_ application: UIApplication,
@@ -66,9 +59,6 @@ final class WorkoutDelivery: NSObject, UIApplicationDelegate {
                     let domain = nsError.domain
                     let code = nsError.code
                     workoutDeliveryLogger.error("Workout observer error: domain=\(domain, privacy: .public) code=\(code, privacy: .public)")
-                    Task { @MainActor in
-                        self?.recordObserverError(domain: domain, code: code)
-                    }
                     completion()
                     return
                 }
@@ -113,10 +103,6 @@ final class WorkoutDelivery: NSObject, UIApplicationDelegate {
             backgroundDeliveryState = .declined(at: now)
             workoutDeliveryLogger.error("Background delivery registration returned false without error")
         }
-    }
-
-    private func recordObserverError(domain: String, code: Int) {
-        lastObserverError = ObserverErrorDiagnostic(domain: domain, code: code, at: Date())
     }
 
     private func receiveWorkoutUpdate() async {

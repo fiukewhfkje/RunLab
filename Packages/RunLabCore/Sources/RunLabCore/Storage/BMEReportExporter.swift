@@ -27,14 +27,6 @@ internal enum ExportPrivacySanitizer {
         return trimmed.isEmpty ? fallback : trimmed
     }
 
-    static func sanitizeDeviceLabel(_ raw: String, fallback: String = "FTMS Treadmill") -> String {
-        let sanitized = sanitizeText(raw, fallback: fallback)
-        if sanitized.count > 64 {
-            return String(sanitized.prefix(64)).trimmingCharacters(in: .whitespacesAndNewlines)
-        }
-        return sanitized
-    }
-
     static func safeTempFileURL(directoryPrefix: String, filename: String) throws -> URL {
         let rawBase = (filename as NSString).lastPathComponent
         let sanitizedCharacters = rawBase.map { ch -> Character in
@@ -380,7 +372,6 @@ public struct BMEReportExporter: Sendable {
         blockquote { border-left: 3px solid #d97706; margin: 16px 0; padding: 8px 14px; background: rgba(217, 119, 6, 0.12); }
         table { border-collapse: collapse; width: 100%; margin: 16px 0; font-size: 0.92rem; }
         th, td { border: 1px solid rgba(128, 128, 128, 0.35); padding: 6px 10px; text-align: left; }
-        td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
         code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.9em; }
         footer { margin-top: 32px; font-size: 0.8rem; opacity: 0.72; }
         </style>

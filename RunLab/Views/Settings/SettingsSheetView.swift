@@ -339,10 +339,7 @@ struct SettingsSheetView: View {
                 } else {
                     Button("Try Again") { saveProfile() }.disabled(isSaving)
                     Button("Close Without Saving") {
-                        stepperSaveTask?.cancel()
-                        stepperSaveTask = nil
-                        edits.removeAll()
-                        dismiss()
+                        discardAndClose()
                     }
                     .disabled(isSaving)
                 }

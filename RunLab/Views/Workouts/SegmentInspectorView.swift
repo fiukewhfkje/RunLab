@@ -318,7 +318,6 @@ struct SegmentInspectorView: View {
                 let startX = xFor(clampedStart)
                 let endX = xFor(clampedEnd)
 
-                // Shade pauses subtly across timeline
                 for band in pauseBands {
                     let left = xFor(band.lowerBound)
                     let right = xFor(band.upperBound)
@@ -330,7 +329,6 @@ struct SegmentInspectorView: View {
                     }
                 }
 
-                // Draw Speed and HR traces across full duration
                 if let range = spdSeries.range {
                     drawMiniLine(
                         context: &context,
@@ -354,7 +352,6 @@ struct SegmentInspectorView: View {
                     )
                 }
 
-                // Dim outside regions
                 if startX > 0 {
                     context.fill(
                         Path(CGRect(x: 0, y: 0, width: startX, height: size.height)),
@@ -368,7 +365,6 @@ struct SegmentInspectorView: View {
                     )
                 }
 
-                // Highlight selected border
                 let selectionRect = CGRect(
                     x: startX,
                     y: 1.5,
@@ -428,7 +424,6 @@ struct SegmentInspectorView: View {
             segments.append(current)
         }
 
-        // Light 3-point moving-average smoothing strictly inside contiguous non-gap segments
         let smoothedSegments: [[TimelinePoint]] = segments.map { seg in
             guard seg.count >= 3 else { return seg }
             var out = seg
@@ -511,7 +506,6 @@ struct SegmentInspectorView: View {
                 return CGPoint(x: x, y: y)
             }
 
-            // Smooth Catmull-Rom cubic Bezier path
             var linePath = Path()
             linePath.move(to: points[0])
             for i in 0..<(points.count - 1) {

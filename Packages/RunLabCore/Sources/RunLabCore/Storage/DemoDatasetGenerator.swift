@@ -74,7 +74,6 @@ public struct DemoDatasetGenerator: Sendable {
         )
     }
 
-    // 1. Rolling Hills 5K (1 day ago): 5.02 km, ~26:50 actual -> ~24:40 flat-equivalent
     private func activityExample(_ activity: WorkoutActivity, _ location: IndoorClassification, slot: Int,
                                  distance: Double?, calories: Double, referenceDate: Date) -> MatchedRunSession {
         let start = referenceDate.addingTimeInterval(-Double(slot - 14) * 39600)

@@ -131,7 +131,7 @@ struct WorkoutsTabView: View {
                     classify(session.id, indoor: false)
                 }
                 Button("Cancel", role: .cancel) {}
-            } message: { session in
+            } message: { _ in
                 Text("This workout will stay in your history.")
             }
             .alert(deletion.map { "Delete \(WorkoutDisplaySummary.singularNoun(for: $0.activity).capitalized)?" } ?? "Delete Workout?", isPresented: .init(

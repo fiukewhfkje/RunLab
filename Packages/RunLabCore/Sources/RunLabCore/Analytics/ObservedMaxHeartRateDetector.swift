@@ -71,14 +71,15 @@ public enum ObservedMaxHeartRateDetector: Sendable {
                     let span = segment[endIdx].timestamp.timeIntervalSince(segment[startIdx].timestamp)
                     guard span >= minimumSustainedSeconds, endIdx - startIdx + 1 >= 3 else { continue }
                     let slice = segment[startIdx...endIdx]
+                    let bpmValues = slice.map(\.bpm)
                     guard Set(slice.map(\.timestamp)).count >= 3,
-                          let floor = slice.map(\.bpm).min() else { continue }
+                          let floor = bpmValues.min() else { continue }
                     let bpm = Int(floor.rounded())
                     guard bpm >= thresholdBPM, bpm <= 230 else { continue }
 
                     if isCadenceLocked(windowStart: segment[startIdx].timestamp,
                                        windowEnd: segment[endIdx].timestamp,
-                                       bpmValues: slice.map(\.bpm),
+                                       bpmValues: bpmValues,
                                        steps: steps,
                                        watch: watch,
                                        active: active,
@@ -151,7 +152,7 @@ public enum ObservedMaxHeartRateDetector: Sendable {
                 covered += overlap
                 totalSteps += sample.value * (overlap / sample.duration)
             }
-            guard covered >= span * 0.5, covered > 0 else { continue }
+            guard covered >= span * 0.5 else { continue }
             let cadenceSPM = totalSteps / covered * 60.0
             if abs(meanBPM - cadenceSPM) <= cadenceLockToleranceBPM ||
                 abs(minBPM - cadenceSPM) <= cadenceLockToleranceBPM {

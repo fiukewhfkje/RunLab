@@ -29,7 +29,7 @@ Use an unlocked iPhone and paired Apple Watch to verify the **Apple Health-first
 - [ ] Check mile/km splits across a pause. Confirm a distance total alone produces no fabricated split series.
 - [ ] Tap **Log Workout** (manual console entry) and save a treadmill entry with console distance, duration, grade, and notes. Verify it is labeled **Manual** and persists after relaunch.
 - [ ] Open an imported Watch run, add/edit incline or console notes via **Add Incline** / **Edit Run**, and confirm manual edits stay distinguished from Watch data.
-- [ ] If testing on an upgrade device with pre-`pre-bluetooth-removal` saved treadmill sessions, confirm legacy sessions still open with their original timestamps, telemetry, provenance labels, and any previously saved match metadata.
+- [ ] If testing on an upgrade device with treadmill sessions saved prior to `pre-bluetooth-removal`, confirm legacy sessions still open with their original timestamps, telemetry, provenance labels, and any previously saved match metadata.
 
 ## 5. Overview, Progress & Comparisons
 

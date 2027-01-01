@@ -20,22 +20,22 @@ RunLab treats **measurement honesty** as a primary systems constraint: it distin
 
 ## 2. System Architecture & Engineering Safeguards
 
-RunLab separates pure computational logic from Apple hardware APIs via a cross-platform Swift Package ([`Packages/RunLabCore`](../Packages/RunLabCore)) embedded in a native 4-tab SwiftUI iOS target (**Overview**, **Workouts**, **Capture**, **Lab**). Everything runs locally on-device with zero accounts, servers, or analytics.
+RunLab separates pure computational logic from Apple hardware APIs via a cross-platform Swift Package ([`Packages/RunLabCore`](../Packages/RunLabCore)) embedded in a native 3-tab SwiftUI iOS target (**Overview**, **Workouts**, **Progress**). The earlier 4-tab Bluetooth FTMS capture and manual matching build is archived at git tag `pre-bluetooth-removal`. Everything runs locally on-device with zero accounts, servers, or analytics.
 
 | Safeguard | Implementation | Why It Matters |
 | --- | --- | --- |
-| **HealthKit permissions** | Required write access covers workouts and walking/running distance | Experimental estimates and synthetic demo runs can never pollute Apple Health |
-| **Read-only FTMS BLE** | `FTMSTreadmillManager` reads `0x1826` / `0x2ACC` and subscribes to `0x2ACD` only — zero `0x2AD9` writes | Console retains sole control of belt speed and incline; honors inverted Bit 0 ("More Data") |
+| **HealthKit permissions** | Read-only onboarding; write access (workouts and walking/running distance only) requested on demand on the first standalone manual save | Experimental estimates and synthetic demo runs can never pollute Apple Health |
+| **Read-only FTMS BLE *(archived)*** | Archived `FTMSTreadmillManager` (`pre-bluetooth-removal`) read `0x1826` / `0x2ACC` and subscribed to `0x2ACD` only — zero `0x2AD9` writes (removed from consumer build) | Console retains sole control of belt speed and incline; honors inverted Bit 0 ("More Data") |
 | **Single-source deduplication** | `SourceDeduplicator` picks owning Watch → best-coverage Watch → single fallback | Prevents Watch + pocketed iPhone step counts from doubling cadence |
 | **Physiological timestamp fidelity** | `SessionMatcher` matches absolute overlap with user confirmation; **zero auto-shifting** | Aligning HR peaks to belt changes erases true physiological lag and corrupts HRR |
 | **Decoupled race predictions** | `RaceTimePredictor` (Riegel `k = 1.06` / `1.08`) uses measured/flat-equivalent efforts only | Prevents ±5–12 mL/kg/min VO₂ max error from contaminating race-time predictions |
 | **Local isolation & privacy** | `LocalSessionStore` uses atomic writes, `isExcludedFromBackup`, `completeUnlessOpen`, and `.syntheticDemo` quarantine | Demo Mode runs stay strictly in memory; `ExportPrivacySanitizer` scrubs MACs, UUIDs, and serials |
 
-**Software Verification:** `cd Packages/RunLabCore && swift test` executes **95 automated tests across 18 suites** without a simulator, including:
-- **500-payload deterministic FTMS binary fuzzing** (no crashes, only finite parsed fields)
+**Software Verification:** `swift test --package-path Packages/RunLabCore --jobs 2` executes **179 automated tests across 23 suites** without a simulator, including:
 - **3-hour end-to-end matched-run stress test** (full analysis + strict-width CSV export)
 - **30-operation concurrent actor storage stress test** (race-free persistence & backup exclusion)
 - **13 Python-to-Swift numerical parity vectors** (`10` VO₂ stage lists + `3` HR-deflection curves, tolerance `< 1e-6`)
+- *(500-payload deterministic FTMS binary fuzzing ran in the archived `pre-bluetooth-removal` build.)*
 
 ---
 
@@ -97,7 +97,7 @@ Even mechanistic M1 showed bias inversion across adult fitness tertiles (`+3.68`
 2. **Population coverage:** Dublin contains **0 adults aged 45+** and only **10 eligible `< 18` tests**; individual Model A 95% LoA span **26.9 mL/kg/min**, with **44.7%** missing by more than ±5 mL/kg/min.
 3. **Upcoming physical execution (see [DeviceVerificationChecklist.md](DeviceVerificationChecklist.md)):**
    - **BowFlex T6 live FTMS verification:** Confirm frame/firmware, live `0x2ACC` capabilities and `0x2ACD` delivery (`speed`, `incline`, `distance`, `elapsedTime`), reconnects, and screen-lock behavior; archive sanitized raw JSONL logs if anomalies appear.
-   - **Apple Watch SE real HealthKit sync:** Confirm SE generation/OS, zero write toggles, sample density, optical HR noise/gaps, and `.motionPaused` events.
+   - **Apple Watch SE real HealthKit sync:** Confirm SE generation/OS, read-only onboarding, on-demand manual workout writes, sample density, optical HR noise/gaps, and `.motionPaused` events.
    - **Personal repeatability pilot (`3× Easy` / `3× Fast`):** Run six alternating, steady sessions across separate days on the same machine with fixed Watch placement and calibration; analyze one observation per day and export via `BMEReportExporter` / `CSVExporter`.
    - **Distribution & ethics:** Decide between 7-day personal signing and enrolled team/TestFlight; obtain school-mentor review, consent, and protections for minors before collecting any external participant data.
 
