@@ -222,8 +222,8 @@ struct WorkoutDetailView: View {
                 heroSummary(run, analysis: analysis)
 
                 #if PERSONAL
-                if run.isIndoorFootWorkout && !run.isDemo {
-                    SavedTraceLabel(start: run.startDate, end: run.endDate)
+                if run.isIndoorFootWorkout, !run.isDemo, let watch = run.healthKitWorkout {
+                    SavedTraceLabel(start: watch.startDate, end: watch.endDate)
                 }
                 #endif
                 warningsBanner(run)

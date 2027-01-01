@@ -87,6 +87,22 @@ struct TraceControl: View {
 
 }
 
+enum TraceCoverage: Equatable {
+    case complete
+    case partial(Int)
+
+    static func best(start: Date, end: Date, traces: [DateInterval]) -> Self? {
+        let duration = end.timeIntervalSince(start)
+        guard duration > 0, duration.isFinite else { return nil }
+        let overlap = traces.reduce(0.0) { best, trace in
+            max(best, min(trace.end, end).timeIntervalSince(max(trace.start, start)))
+        }
+        guard overlap > 0 else { return nil }
+        if overlap >= duration * 0.9 { return .complete }
+        return .partial(min(89, Int((overlap / duration * 100).rounded())))
+    }
+}
+
 struct SavedTraceLabel: View {
     let start: Date
     let end: Date
@@ -94,12 +110,16 @@ struct SavedTraceLabel: View {
     @ObservedObject private var recorder = Recorder.shared
 
     var body: some View {
-        if enabled && recorder.saved.contains(where: { interval in
-            let overlap = min(interval.end, end).timeIntervalSince(max(interval.start, start))
-            return overlap > 0 && overlap >= min(interval.duration, end.timeIntervalSince(start)) / 2
-        }) {
-            Label("T6 trace saved", systemImage: "checkmark.circle.fill")
-                .font(.subheadline).foregroundStyle(RunLabTheme.tint)
+        if enabled, let coverage = TraceCoverage.best(start: start, end: end, traces: recorder.saved) {
+            switch coverage {
+            case .complete:
+                Label("T6 trace saved", systemImage: "checkmark.circle.fill")
+                    .font(.subheadline).foregroundStyle(RunLabTheme.tint)
+            case .partial(let percent):
+                let value = percent == 0 ? "<1%" : "\(percent)%"
+                Label("Partial T6 trace · \(value)", systemImage: "exclamationmark.triangle.fill")
+                    .font(.subheadline).foregroundStyle(RunLabTheme.warning)
+            }
         }
     }
 }
