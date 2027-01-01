@@ -28,6 +28,17 @@ struct ModelContractTests {
         #expect(RunLabFormatting.formatPace(metersPerSecond: 1609.344 / 480.0, units: .imperial) == "8:00/mi")
     }
 
+    @Test("The same treadmill run displays consistent speed, pace and elevation in either system")
+    func treadmillUnits() {
+        let speed = RunLabFormatting.metersPerMile / 600
+        #expect(RunLabFormatting.formatSpeed(metersPerSecond: speed, units: .imperial) == "6.0 mph")
+        #expect(RunLabFormatting.formatSpeed(metersPerSecond: speed, units: .metric) == "9.7 km/h")
+        #expect(RunLabFormatting.formatPace(metersPerSecond: speed, units: .imperial) == "10:00/mi")
+        #expect(RunLabFormatting.formatPace(metersPerSecond: speed, units: .metric) == "6:13/km")
+        #expect(RunLabFormatting.formatElevation(meters: 30.48, units: .imperial) == "100 ft")
+        #expect(RunLabFormatting.formatElevation(meters: 30.48, units: .metric) == "30 m")
+    }
+
     @Test("MatchedRunSession preserves primary distance provenance precedence")
     func primaryDistancePrecedence() {
         let now = Date()

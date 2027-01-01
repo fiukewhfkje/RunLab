@@ -24,7 +24,7 @@ RunLab separates pure computational logic from Apple hardware APIs via a cross-p
 
 | Safeguard | Implementation | Why It Matters |
 | --- | --- | --- |
-| **HealthKit permissions** | Optional writes cover manual workouts and their distances | Experimental estimates and synthetic demo runs can never pollute Apple Health |
+| **HealthKit permissions** | Required write access covers workouts and walking/running distance | Experimental estimates and synthetic demo runs can never pollute Apple Health |
 | **Read-only FTMS BLE** | `FTMSTreadmillManager` reads `0x1826` / `0x2ACC` and subscribes to `0x2ACD` only — zero `0x2AD9` writes | Console retains sole control of belt speed and incline; honors inverted Bit 0 ("More Data") |
 | **Single-source deduplication** | `SourceDeduplicator` picks owning Watch → best-coverage Watch → single fallback | Prevents Watch + pocketed iPhone step counts from doubling cadence |
 | **Physiological timestamp fidelity** | `SessionMatcher` matches absolute overlap with user confirmation; **zero auto-shifting** | Aligning HR peaks to belt changes erases true physiological lag and corrupts HRR |

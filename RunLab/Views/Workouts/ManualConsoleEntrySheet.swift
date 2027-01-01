@@ -17,7 +17,6 @@ struct ManualConsoleEntrySheet: View {
         var notes: String
     }
 
-    @AppStorage("saveManualWorkoutsToHealth") private var exportManualWorkouts = false
     @Bindable var appStore: RunLabAppStore
     let existingSessionID: UUID?
     var focusIncline: Bool = false
@@ -152,9 +151,9 @@ struct ManualConsoleEntrySheet: View {
         return (value, true)
     }
 
-    private var impliedPaceText: String {
-        guard let duration, let meters = distanceMeters, duration > 0 else { return "—" }
-        return RunLabFormatting.formatPace(metersPerSecond: meters / duration, units: units)
+    private var impliedSpeed: Double? {
+        guard let duration, let meters = distanceMeters, duration > 0 else { return nil }
+        return meters / duration
     }
 
     private var validationMessage: String? {
@@ -232,10 +231,10 @@ struct ManualConsoleEntrySheet: View {
                         field("Incline (%)", placeholder: "0.0", text: $grade, keyboard: .numbersAndPunctuation, focus: .grade)
                     }
                     LabeledContent("Pace") {
-                        Text(impliedPaceText)
-                            .fontWeight(.semibold)
-                            .fontDesign(.rounded)
-                            .foregroundStyle(impliedPaceText == "—" ? Color.secondary : RunLabTheme.speed)
+                        Text(impliedSpeed.map { RunLabFormatting.formatPace(metersPerSecond: $0, units: units) } ?? "—")
+                    }
+                    LabeledContent("Avg Speed") {
+                        Text(impliedSpeed.map { RunLabFormatting.formatSpeed(metersPerSecond: $0, units: units) } ?? "—")
                     }
                 } footer: {
                     if let message = validationMessage {
@@ -425,7 +424,6 @@ struct ManualConsoleEntrySheet: View {
             do {
                 let note = notes.trimmingCharacters(in: .whitespacesAndNewlines)
                 let runTitle = existing?.hasDistinctDisplayTitle == true ? existing?.title ?? "" : ""
-                let export = existingSessionID == nil && exportManualWorkouts && !appStore.isDemoMode
                 let saved = try await appStore.saveManualConsoleEntry(
                     forSessionID: existingSessionID,
                     title: runTitle,
@@ -433,10 +431,9 @@ struct ManualConsoleEntrySheet: View {
                     durationSeconds: duration,
                     entry: entry,
                     activity: existing?.activity ?? activity,
-                    notes: existingSessionID == nil ? (note.isEmpty ? nil : note) : note,
-                    exportToHealth: export
+                    notes: existingSessionID == nil ? (note.isEmpty ? nil : note) : note
                 )
-                if export && saved.exportedWorkoutID == nil {
+                if existingSessionID == nil && !saved.isDemo && saved.exportedWorkoutID == nil {
                     healthFailure = appStore.statusNotice?.detail ?? "Couldn’t save to Apple Health."
                     appStore.dismissStatusNotice()
                     return

@@ -31,42 +31,26 @@ struct ManualWorkoutExportTests {
             title: "", startDate: fixedNow, durationSeconds: 3600, entry: entry, activity: .walking
         )
         let copy = try JSONDecoder().decode(MatchedRunSession.self, from: JSONEncoder().encode(walk))
+        #expect(await health.savedWorkouts.count == 1)
         #expect(copy.displayTitle == "Outdoor Walk")
         #expect(!copy.isIndoorFootWorkout)
         #expect(app.unmatchedTreadmillSessions.isEmpty)
     }
 
     @MainActor
-    @Test func localOnlyManualEntryDoesNotExportToHealth() async throws {
+    @Test func manualWorkoutIsExportedOnlyOnceAcrossRelaunch() async throws {
         let store = MockSessionStore()
         let health = ManualExportHealthService()
-        let app = RunLabAppStore(store: store, healthService: health, nowProvider: { [fixedNow] in fixedNow })
+        let app = RunLabAppStore(store: store, healthService: health)
         await app.bootstrap()
-
-        let defaultSaved = try await app.saveManualConsoleEntry(
-            title: "Default Local Run",
-            startDate: fixedNow.addingTimeInterval(-3600),
-            durationSeconds: 1800,
-            entry: makeEntry()
+        let run = try await app.saveManualConsoleEntry(
+            title: "", startDate: fixedNow, durationSeconds: 1800, entry: makeEntry()
         )
-        let explicitLocalSaved = try await app.saveManualConsoleEntry(
-            title: "Explicit Local Run",
-            startDate: fixedNow.addingTimeInterval(-1800),
-            durationSeconds: 1800,
-            entry: makeEntry(distanceMeters: 4000),
-            exportToHealth: false
-        )
-
-        #expect(defaultSaved.exportedWorkoutID == nil)
-        #expect(defaultSaved.isManualOnly)
-        #expect(explicitLocalSaved.exportedWorkoutID == nil)
-        #expect(explicitLocalSaved.isManualOnly)
-        #expect(await health.savedWorkouts.isEmpty)
-
-        let persisted = try await store.loadAllSessions()
-        #expect(persisted.count == 2)
-        #expect(persisted.first { $0.id == defaultSaved.id }?.exportedWorkoutID == nil)
-        #expect(persisted.first { $0.id == explicitLocalSaved.id }?.exportedWorkoutID == nil)
+        let reopened = RunLabAppStore(store: store, healthService: health)
+        await reopened.bootstrap()
+        #expect(run.exportedWorkoutID != nil)
+        #expect(reopened.session(byID: run.id)?.exportedWorkoutID == run.exportedWorkoutID)
+        #expect(await health.savedWorkouts.count == 1)
     }
 
     @MainActor
@@ -83,8 +67,7 @@ struct ManualWorkoutExportTests {
             title: "Exported Manual Run",
             startDate: start,
             durationSeconds: 1800,
-            entry: entry,
-            exportToHealth: true
+            entry: entry
         )
 
         #expect(saved.exportedWorkoutID == expectedWorkoutID)
@@ -119,8 +102,7 @@ struct ManualWorkoutExportTests {
             title: "Failed Export Run",
             startDate: fixedNow.addingTimeInterval(-1800),
             durationSeconds: 1800,
-            entry: makeEntry(),
-            exportToHealth: true
+            entry: makeEntry()
         )
 
         #expect(saved.exportedWorkoutID == nil)
@@ -142,7 +124,7 @@ struct ManualWorkoutExportTests {
         let app = RunLabAppStore(store: store, healthService: health)
         await app.bootstrap()
         let saved = try await app.saveManualConsoleEntry(
-            title: "", startDate: fixedNow, durationSeconds: 1800, entry: makeEntry(), exportToHealth: true
+            title: "", startDate: fixedNow, durationSeconds: 1800, entry: makeEntry()
         )
         let link = try #require(saved.exportedWorkoutID)
         #expect(app.unmatchedTreadmillSessions.isEmpty)
@@ -150,7 +132,7 @@ struct ManualWorkoutExportTests {
         entry.isOutdoor = true
         let edit = try await app.saveManualConsoleEntry(
             forSessionID: saved.id, title: "", startDate: fixedNow, durationSeconds: 1800,
-            entry: entry, exportToHealth: true
+            entry: entry
         )
         #expect(edit.exportedWorkoutID == link)
         #expect(edit.displayTitle == "Outdoor Run")
@@ -180,15 +162,13 @@ struct ManualWorkoutExportTests {
             title: "First Exported Run",
             startDate: fixedNow.addingTimeInterval(-3600),
             durationSeconds: 1800,
-            entry: makeEntry(),
-            exportToHealth: true
+            entry: makeEntry()
         )
         let second = try await app.saveManualConsoleEntry(
             title: "Second Exported Run",
             startDate: fixedNow.addingTimeInterval(-1800),
             durationSeconds: 1800,
-            entry: makeEntry(),
-            exportToHealth: true
+            entry: makeEntry()
         )
 
         try await app.deleteSession(id: first.id)
@@ -213,8 +193,7 @@ struct ManualWorkoutExportTests {
             title: "Delete Both Run",
             startDate: fixedNow.addingTimeInterval(-1800),
             durationSeconds: 1800,
-            entry: makeEntry(),
-            exportToHealth: true
+            entry: makeEntry()
         )
         #expect(saved.exportedWorkoutID == exportedID)
 
@@ -227,7 +206,7 @@ struct ManualWorkoutExportTests {
     @MainActor
     @Test func deletingLocalOnlyManualEntryWithAlsoDeleteFromHealthSkipsHealthDelete() async throws {
         let store = MockSessionStore()
-        let health = ManualExportHealthService()
+        let health = ManualExportHealthService(saveError: LocalStoreError.writeFailed("Denied"))
         let app = RunLabAppStore(store: store, healthService: health, nowProvider: { [fixedNow] in fixedNow })
         await app.bootstrap()
 
@@ -235,8 +214,7 @@ struct ManualWorkoutExportTests {
             title: "Local Only Run",
             startDate: fixedNow.addingTimeInterval(-1800),
             durationSeconds: 1800,
-            entry: makeEntry(),
-            exportToHealth: false
+            entry: makeEntry()
         )
 
         try await app.deleteSession(id: saved.id, alsoDeleteFromHealth: true)
@@ -266,8 +244,7 @@ struct ManualWorkoutExportTests {
             title: "Fast Exported Manual Run",
             startDate: fixedNow.addingTimeInterval(-1800),
             durationSeconds: 1800,
-            entry: makeEntry(distanceMeters: 12000, inclinePercent: 2.0),
-            exportToHealth: true
+            entry: makeEntry(distanceMeters: 12000, inclinePercent: 2.0)
         )
 
         #expect(exportedManual.exportedWorkoutID == exportedID)

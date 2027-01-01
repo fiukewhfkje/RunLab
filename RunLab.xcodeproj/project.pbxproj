@@ -312,7 +312,7 @@
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_CFBundleDisplayName = RunLab;
 				INFOPLIST_KEY_NSHealthShareUsageDescription = "RunLab reads your workouts, heart rate, cardio recovery, active and resting energy, distance, steps, running metrics, date of birth, and cardio fitness to analyze workouts on this iPhone.";
-				INFOPLIST_KEY_NSHealthUpdateUsageDescription = "RunLab saves manual runs and walks to Apple Health when you enable this in Settings.";
+				INFOPLIST_KEY_NSHealthUpdateUsageDescription = "RunLab saves new manual runs and walks and their distances to Apple Health.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations = UIInterfaceOrientationPortrait;
@@ -456,7 +456,7 @@
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_CFBundleDisplayName = RunLab;
 				INFOPLIST_KEY_NSHealthShareUsageDescription = "RunLab reads your workouts, heart rate, cardio recovery, active and resting energy, distance, steps, running metrics, date of birth, and cardio fitness to analyze workouts on this iPhone.";
-				INFOPLIST_KEY_NSHealthUpdateUsageDescription = "RunLab saves manual runs and walks to Apple Health when you enable this in Settings.";
+				INFOPLIST_KEY_NSHealthUpdateUsageDescription = "RunLab saves new manual runs and walks and their distances to Apple Health.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations = UIInterfaceOrientationPortrait;

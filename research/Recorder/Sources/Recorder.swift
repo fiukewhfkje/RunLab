@@ -1,3 +1,4 @@
+import RunLabCore
 import SwiftUI
 import CoreBluetooth
 
@@ -25,6 +26,7 @@ struct RecorderModePicker: View {
 }
 
 struct TraceControl: View {
+    let units: UnitPreference
     @AppStorage("personalMode") private var enabled = true
     @ObservedObject private var recorder = Recorder.shared
     @Environment(\.scenePhase) private var phase
@@ -71,7 +73,12 @@ struct TraceControl: View {
                 } else if recorder.didSave {
                     Image(systemName: "checkmark.circle.fill").foregroundStyle(RunLabTheme.tint)
                 }
-                Text(status)
+                if let speed = recorder.beltSpeed, speed > 0 {
+                    Text("Recording · \(RunLabFormatting.formatSpeed(metersPerSecond: speed, units: units))")
+                        .monospacedDigit()
+                } else {
+                    Text(status)
+                }
             }
             .font(.subheadline)
             .foregroundStyle(.secondary)
@@ -114,6 +121,7 @@ final class Recorder: NSObject, ObservableObject, @preconcurrency CBCentralManag
             return DateInterval(start: start, end: end)
         }
     }
+    @Published private(set) var beltSpeed: Double?
     @Published private(set) var hasReadings = false
     @Published private(set) var didSave = false
     @Published private(set) var active = false
@@ -144,6 +152,7 @@ final class Recorder: NSObject, ObservableObject, @preconcurrency CBCentralManag
 
     func stop(_ message: String? = nil) {
         active = false
+        beltSpeed = nil
         timer?.invalidate()
         timer = nil
         central?.stopScan()
@@ -222,7 +231,8 @@ final class Recorder: NSObject, ObservableObject, @preconcurrency CBCentralManag
         checkTimeout()
         guard active, error == nil, let bytes = characteristic.value else { return }
         guard bytes.count == 28, bytes.starts(with: [0xfe, 0x07]) else { stop("Unexpected T6 format"); return }
-        let moving = bytes[2] != 0 || bytes[3] != 0
+        let speed = Double(UInt16(bytes[2]) | (UInt16(bytes[3]) << 8)) / 360
+        let moving = speed > 0
         guard moving || file != nil else { return }
         if moving { deadline = Date().addingTimeInterval(90) }
         do {
@@ -242,6 +252,7 @@ final class Recorder: NSObject, ObservableObject, @preconcurrency CBCentralManag
                        "timestampISO8601": Date().ISO8601Format(.iso8601(timeZone: .gmt, includingFractionalSeconds: true))]
             try file?.write(contentsOf: JSONEncoder().encode(row) + Data([10]))
             if !hasReadings { hasReadings = true }
+            if beltSpeed != speed { beltSpeed = speed }
             let next = moving ? "Recording" : "Belt stopped"
             if status != next { status = next }
         } catch { stop("Save failed · check storage") }

@@ -8,10 +8,6 @@ struct SettingsSheetView: View {
     let healthService: HealthKitService
     let onOpenHealth: () -> Void
     private var healthAvailable: Bool { healthService.isHealthDataAvailable }
-    @Environment(\.scenePhase) private var scenePhase
-    @State private var canSaveManualWorkouts: Bool?
-    @AppStorage("saveManualWorkoutsToHealth") private var exportManualWorkouts = false
-
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.dismiss) private var dismiss
 
@@ -256,8 +252,8 @@ struct SettingsSheetView: View {
                     .font(.caption.weight(.medium))
                     .foregroundStyle(.secondary)
                 Picker("Units", selection: unitsBinding) {
-                    Text("Miles").tag(UnitPreference.imperial)
-                    Text("Kilometers").tag(UnitPreference.metric)
+                    Text("Imperial").tag(UnitPreference.imperial)
+                    Text("Metric").tag(UnitPreference.metric)
                 }
                 .pickerStyle(.segmented)
                 .labelsHidden()
@@ -349,19 +345,6 @@ struct SettingsSheetView: View {
 
     private var appleHealthSection: some View {
         Section("Apple Health") {
-            if healthAvailable {
-                Toggle("Save manual workouts to Health", isOn: $exportManualWorkouts)
-                    .task(id: scenePhase) {
-                        if scenePhase == .active {
-                            canSaveManualWorkouts = await healthService.canSaveManualWorkouts
-                        }
-                    }
-                if exportManualWorkouts && canSaveManualWorkouts == false {
-                    Text("Allow RunLab to write Workouts and Walking + Running Distance in Health.")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                }
-            }
             LabeledContent("Last Sync") {
                 if let lastSync = appStore.lastHealthSyncAt {
                     Text(lastSync.formatted(date: .abbreviated, time: .shortened))

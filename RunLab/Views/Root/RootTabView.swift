@@ -9,7 +9,7 @@ struct RootTabView: View {
     let delivery: WorkoutDelivery
 
     private enum LaunchStage {
-        case loading, needsHealthAccess, ready
+        case loading, needsHealthAccess, needsWrites, ready
     }
 
     private enum RootTab: Hashable {
@@ -33,8 +33,12 @@ struct RootTabView: View {
             switch launchStage {
             case .loading where !completedOnboarding:
                 RunLabTheme.canvasBackground.ignoresSafeArea()
-            case .needsHealthAccess:
-                OnboardingSheetView(healthService: healthService, onAuthorized: openAndSync)
+            case .needsHealthAccess, .needsWrites:
+                OnboardingSheetView(
+                    healthService: healthService,
+                    needsWrites: launchStage == .needsWrites,
+                    onRequestFinished: openAndSync
+                )
             case .loading, .ready:
                 tabs
                     .disabled(launchStage == .loading)
@@ -43,13 +47,8 @@ struct RootTabView: View {
         .tint(RunLabTheme.tint)
         .preferredColorScheme(appStore.preferences.appearance.preferredColorScheme)
         .onChange(of: scenePhase) { _, newPhase in
-            guard newPhase == .active, launchStage == .ready else { return }
-            if returningFromHealth {
-                returningFromHealth = false
-                Task { await appStore.syncHealthKit(forceFullRefresh: true) }
-            } else {
-                Task { await appStore.syncIfStale() }
-            }
+            guard newPhase == .active, launchStage == .ready || launchStage == .needsWrites else { return }
+            Task { await openAndSync() }
         }
         .task(id: scenePhase == .background) {
             guard scenePhase != .background, launchStage == .loading else { return }
@@ -60,33 +59,40 @@ struct RootTabView: View {
             if appStore.isDemoMode {
                 await appStore.toggleDemoMode(false)
             }
+            guard !Task.isCancelled else { return }
             switch await healthService.authorizationPromptStatus() {
             case .shouldRequest, .unknown:
-                guard completedOnboarding else {
+                guard completedOnboarding,
+                      case .requested = try? await healthService.requestReadAuthorization() else {
                     launchStage = .needsHealthAccess
                     return
                 }
-                launchStage = .ready
-                if case .requested = try? await healthService.requestReadAuthorization() {
-                    openAndSync()
-                } else {
-                    await appStore.syncIfStale()
-                }
-            case .alreadyRequested:
-                appStore.markHealthAuthorizationAlreadyRequested()
-                openAndSync()
-            case .unavailable:
-                launchStage = .ready
+            case .alreadyRequested, .unavailable:
+                break
             }
+            await openAndSync()
         }
     }
 
-    private func openAndSync() {
-        appStore.markHealthAuthorizationAlreadyRequested()
-        completedOnboarding = true
-        delivery.observeWorkouts()
-        launchStage = .ready
-        Task { await appStore.syncHealthKit(forceFullRefresh: false) }
+    private func openAndSync() async {
+        guard await healthService.canSaveManualWorkouts else {
+            launchStage = .needsWrites
+            return
+        }
+        let firstSync = launchStage != .ready
+        let refreshHistory = returningFromHealth || launchStage == .needsWrites
+        returningFromHealth = false
+        if firstSync {
+            appStore.markHealthAuthorizationAlreadyRequested()
+            completedOnboarding = true
+            delivery.observeWorkouts()
+            launchStage = .ready
+        }
+        if firstSync || refreshHistory {
+            await appStore.syncHealthKit(forceFullRefresh: refreshHistory)
+        } else {
+            await appStore.syncIfStale()
+        }
     }
 
     private func openHealth() {

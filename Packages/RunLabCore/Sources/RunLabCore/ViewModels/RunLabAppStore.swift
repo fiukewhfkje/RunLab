@@ -425,8 +425,7 @@ public final class RunLabAppStore {
         durationSeconds: TimeInterval,
         entry: ManualConsoleEntry,
         activity: WorkoutActivity = .running,
-        notes: String? = nil,
-        exportToHealth: Bool = false
+        notes: String? = nil
     ) async throws -> MatchedRunSession {
         let now = nowProvider()
         let clampedDuration = max(60, durationSeconds)
@@ -484,7 +483,7 @@ public final class RunLabAppStore {
         }
         defer { pendingManualWrites.remove(updated.id) }
         try await upsertSession(updated)
-        guard sessionID == nil, exportToHealth, updated.isManualOnly, !updated.isDemo else { return updated }
+        guard sessionID == nil, updated.isManualOnly, !updated.isDemo else { return updated }
         do {
             updated.exportedWorkoutID = try await healthService.saveManualWorkout(updated)
         } catch {

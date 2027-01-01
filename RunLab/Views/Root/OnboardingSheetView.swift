@@ -3,11 +3,17 @@ import SwiftUI
 
 struct OnboardingSheetView: View {
     let healthService: HealthKitService
-    let onAuthorized: () -> Void
+    let needsWrites: Bool
+    let onRequestFinished: () async -> Void
 
     @ScaledMetric(relativeTo: .largeTitle) private var iconSize: CGFloat = 36
     @State private var isRequesting = false
     @State private var requestFailed = false
+
+    private var buttonTitle: String {
+        if !healthService.isHealthDataAvailable || requestFailed { return "Try Again" }
+        return needsWrites ? "Open Health" : "Connect Apple Health"
+    }
 
     var body: some View {
         GeometryReader { geometry in
@@ -20,12 +26,20 @@ struct OnboardingSheetView: View {
                         .background(RunLabTheme.tint.opacity(0.14), in: Circle())
                         .accessibilityHidden(true)
                     VStack(spacing: RunLabSpacing.sm) {
-                        Text("RunLab")
+                        Text(needsWrites ? "Apple Health Access" : "RunLab")
                             .font(.largeTitle.bold())
                             .fontDesign(.rounded)
                             .accessibilityAddTraits(.isHeader)
-                        Text("Your Apple Watch runs, indoors and out.")
-                            .foregroundStyle(.secondary)
+                        Group {
+                            if !healthService.isHealthDataAvailable {
+                                Text("Apple Health is unavailable on this device.")
+                            } else if needsWrites {
+                                Text("In Health, go to your profile → Apps → RunLab. Turn on Workouts and Walking + Running Distance under Write.")
+                            } else {
+                                Text("Your Apple Watch runs, indoors and out.")
+                            }
+                        }
+                        .foregroundStyle(.secondary)
                     }
                     if requestFailed {
                         Text("Couldn’t open Apple Health.")
@@ -42,12 +56,17 @@ struct OnboardingSheetView: View {
         }
         .safeAreaInset(edge: .bottom) {
             Button {
+                if needsWrites && healthService.isHealthDataAvailable {
+                    RunLabTheme.openAppleHealth()
+                    return
+                }
                 isRequesting = true
                 Task {
                     defer { isRequesting = false }
                     switch try? await healthService.requestReadAuthorization() {
                     case .requested, .notAvailableOnDevice:
-                        onAuthorized()
+                        requestFailed = false
+                        await onRequestFinished()
                     default:
                         requestFailed = true
                     }
@@ -55,7 +74,7 @@ struct OnboardingSheetView: View {
             } label: {
                 HStack(spacing: RunLabSpacing.sm) {
                     if isRequesting { ProgressView().tint(RunLabTheme.onTint) }
-                    Text(requestFailed ? "Try Again" : "Connect Apple Health")
+                    Text(buttonTitle)
                 }
                 .frame(maxWidth: .infinity)
             }
