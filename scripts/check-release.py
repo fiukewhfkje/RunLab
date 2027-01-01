@@ -10,6 +10,8 @@ if not info.get("NSHealthShareUsageDescription", "").strip():
     sys.exit("Missing Apple Health read description")
 if not info.get("NSHealthUpdateUsageDescription", "").strip():
     sys.exit("Missing manual workout write description")
+if info.get("ITSAppUsesNonExemptEncryption") is not False:
+    sys.exit("Expected ITSAppUsesNonExemptEncryption to be false")
 if any(key in info for key in ("NSBluetoothAlwaysUsageDescription", "NSBluetoothPeripheralUsageDescription", "TreadmillName")) or "bluetooth-central" in info.get("UIBackgroundModes", []):
     sys.exit("Unexpected Bluetooth access in consumer build")
 manifest_path = app / "PrivacyInfo.xcprivacy"

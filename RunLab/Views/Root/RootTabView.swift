@@ -9,7 +9,7 @@ struct RootTabView: View {
     let delivery: WorkoutDelivery
 
     private enum LaunchStage {
-        case loading, needsHealthAccess, needsWrites, ready
+        case loading, needsHealthAccess, ready
     }
 
     private enum RootTab: Hashable {
@@ -33,10 +33,9 @@ struct RootTabView: View {
             switch launchStage {
             case .loading where !completedOnboarding:
                 RunLabTheme.canvasBackground.ignoresSafeArea()
-            case .needsHealthAccess, .needsWrites:
+            case .needsHealthAccess:
                 OnboardingSheetView(
                     healthService: healthService,
-                    needsWrites: launchStage == .needsWrites,
                     onRequestFinished: openAndSync
                 )
             case .loading, .ready:
@@ -47,7 +46,7 @@ struct RootTabView: View {
         .tint(RunLabTheme.tint)
         .preferredColorScheme(appStore.preferences.appearance.preferredColorScheme)
         .onChange(of: scenePhase) { _, newPhase in
-            guard newPhase == .active, launchStage == .ready || launchStage == .needsWrites else { return }
+            guard newPhase == .active, launchStage == .ready else { return }
             Task { await openAndSync() }
         }
         .task(id: scenePhase == .background) {
@@ -75,12 +74,8 @@ struct RootTabView: View {
     }
 
     private func openAndSync() async {
-        guard await healthService.canSaveManualWorkouts else {
-            launchStage = .needsWrites
-            return
-        }
         let firstSync = launchStage != .ready
-        let refreshHistory = returningFromHealth || launchStage == .needsWrites
+        let refreshHistory = returningFromHealth
         returningFromHealth = false
         if firstSync {
             appStore.markHealthAuthorizationAlreadyRequested()

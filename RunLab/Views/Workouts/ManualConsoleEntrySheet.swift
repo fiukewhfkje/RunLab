@@ -304,6 +304,12 @@ struct ManualConsoleEntrySheet: View {
             .alert(linkFailed ? "Workout Saved" : "Saved in RunLab Only", isPresented: .init(
                 get: { healthFailure != nil }, set: { if !$0 { healthFailure = nil } }
             )) {
+                if !linkFailed {
+                    Button("Open Health") {
+                        RunLabTheme.openAppleHealth()
+                        dismiss()
+                    }
+                }
                 Button("Done") { dismiss() }
             } message: { Text(healthFailure ?? "") }
             .alert("Save Failed", isPresented: .init(

@@ -11,9 +11,9 @@ Use an unlocked iPhone and paired Apple Watch to verify the **Apple Health-first
 
 ## 2. Apple Health Onboarding
 
-- [ ] On a fresh install, tap **Connect Apple Health** and verify the system Health sheet lists expected read types and requests writes only for Workouts and Walking + Running Distance.
+- [ ] On a fresh install, tap **Connect Apple Health** and verify the system Health sheet lists read types only (no write permissions during onboarding).
 - [ ] On an empty Health account, check that completing onboarding leads to an empty history without a permission error. With reads denied, use **Open Apple Health**, grant workout reads and return. Confirm available workouts appear without a relaunch.
-- [ ] Deny each write permission separately and confirm the app stays on the access screen until both are granted. Revoke one after onboarding and verify recovery on return from Health. Log disposable indoor and outdoor entries. Verify each appears once after sync and relaunch. Check distance and location in Health. Test both deletion choices and verify only **Delete from RunLab & Health** removes the Health workout and its distance.
+- [ ] On your first standalone manual workout save, confirm the system Health write sheet requests only Workouts and Walking + Running Distance. Test denying writes (verify **Saved in RunLab Only** with **Open Health** recovery), then granting both. Log disposable indoor and outdoor entries. Verify each appears once after sync and relaunch. Check distance and location in Health. Test both deletion choices and verify only **Delete from RunLab & Health** removes the Health workout and its distance.
 - [ ] Test **limited Health access** first, then expand access in Apple Health and tap **Settings → Sync Now**. Confirm each workout appears once (no Watch/iPhone duplicates).
 
 ## 3. Background Delivery, Pauses & Sync

@@ -81,7 +81,7 @@ public actor HealthKitService: HealthKitServiceProtocol {
     public func authorizationPromptStatus() async -> AuthorizationPromptStatus {
         guard isHealthDataAvailable else { return .unavailable }
         do {
-            switch try await healthStore.statusForAuthorizationRequest(toShare: Self.writeObjectTypes, read: Self.readObjectTypes) {
+            switch try await healthStore.statusForAuthorizationRequest(toShare: [], read: Self.readObjectTypes) {
             case .shouldRequest: return .shouldRequest
             case .unnecessary: return .alreadyRequested
             default: return .unknown
@@ -101,7 +101,7 @@ public actor HealthKitService: HealthKitServiceProtocol {
         do {
             try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, any Error>) in
                 healthStore.requestAuthorization(
-                    toShare: Self.writeObjectTypes,
+                    toShare: [],
                     read: Self.readObjectTypes
                 ) { _, error in
                     if let error {
@@ -129,12 +129,30 @@ public actor HealthKitService: HealthKitServiceProtocol {
         guard canSaveManualWorkouts else { throw ManualWorkoutError.permission }
     }
 
+    private func ensureManualWritePermissions() async throws {
+        guard isHealthDataAvailable else { throw ManualWorkoutError.permission }
+        if canSaveManualWorkouts { return }
+        if let status = try? await healthStore.statusForAuthorizationRequest(toShare: Self.writeObjectTypes, read: []),
+           status == .shouldRequest {
+            try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, any Error>) in
+                healthStore.requestAuthorization(toShare: Self.writeObjectTypes, read: []) { _, error in
+                    if let error {
+                        continuation.resume(throwing: error)
+                    } else {
+                        continuation.resume()
+                    }
+                }
+            }
+        }
+        guard canSaveManualWorkouts else { throw ManualWorkoutError.permission }
+    }
+
     public func saveManualWorkout(_ session: MatchedRunSession) async throws -> UUID {
         guard !session.isDemo, session.isManualOnly, session.activity.supportsTreadmill,
               let record = session.treadmillSession, let entry = record.manualEntry,
               record.endDate > record.startDate, entry.totalDistanceMeters.isFinite,
               entry.totalDistanceMeters > 0 else { throw ManualWorkoutError.invalid }
-        try requireManualPermissions()
+        try await ensureManualWritePermissions()
         let syncID = Self.manualPrefix + session.id.uuidString
         let configuration = HKWorkoutConfiguration()
         configuration.activityType = session.isRun ? .running : .walking

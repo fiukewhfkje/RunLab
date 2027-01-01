@@ -31,5 +31,6 @@ targets:
         INFOPLIST_KEY_UISupportedInterfaceOrientations: UIInterfaceOrientationPortrait
         INFOPLIST_KEY_NSHealthShareUsageDescription: "RunLab reads your workouts, heart rate, cardio recovery, active and resting energy, distance, steps, running metrics, date of birth, and cardio fitness to analyze workouts on this iPhone."
         INFOPLIST_KEY_NSHealthUpdateUsageDescription: "RunLab saves new manual runs and walks and their distances to Apple Health."
+        INFOPLIST_KEY_ITSAppUsesNonExemptEncryption: "NO"
         MARKETING_VERSION: "0.2.0"
         CURRENT_PROJECT_VERSION: 2

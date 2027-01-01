@@ -3,7 +3,6 @@ import SwiftUI
 
 struct OnboardingSheetView: View {
     let healthService: HealthKitService
-    let needsWrites: Bool
     let onRequestFinished: () async -> Void
 
     @ScaledMetric(relativeTo: .largeTitle) private var iconSize: CGFloat = 36
@@ -11,8 +10,7 @@ struct OnboardingSheetView: View {
     @State private var requestFailed = false
 
     private var buttonTitle: String {
-        if requestFailed { return "Try Again" }
-        return needsWrites ? "Open Health" : "Connect Apple Health"
+        requestFailed ? "Try Again" : "Connect Apple Health"
     }
 
     var body: some View {
@@ -26,15 +24,13 @@ struct OnboardingSheetView: View {
                         .background(RunLabTheme.tint.opacity(0.14), in: Circle())
                         .accessibilityHidden(true)
                     VStack(spacing: RunLabSpacing.sm) {
-                        Text(needsWrites ? "Apple Health Access" : "RunLab")
+                        Text("RunLab")
                             .font(.largeTitle.bold())
                             .fontDesign(.rounded)
                             .accessibilityAddTraits(.isHeader)
                         Group {
                             if !healthService.isHealthDataAvailable {
                                 Text("Apple Health is unavailable on this device.")
-                            } else if needsWrites {
-                                Text("In Health, go to your profile → Apps → RunLab. Turn on Workouts and Walking + Running Distance under Write.")
                             } else {
                                 Text("Your Apple Watch runs, indoors and out.")
                             }
@@ -57,10 +53,6 @@ struct OnboardingSheetView: View {
         .safeAreaInset(edge: .bottom) {
             if healthService.isHealthDataAvailable {
                 Button {
-                    if needsWrites {
-                        RunLabTheme.openAppleHealth()
-                        return
-                    }
                     isRequesting = true
                     Task {
                         defer { isRequesting = false }

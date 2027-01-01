@@ -12,7 +12,7 @@ Archive only the public RunLab.xcodeproj. RunLabPersonal.xcodeproj compiles in l
 ## Physical Device Checks Before Inviting Testers
 
 - Confirm the **3-tab shell** (**Overview**, **Workouts**, **Progress**) launches with no Bluetooth prompt, no Capture/Treadmill tab, and no manual Watch/treadmill matching UI.
-- On a clean test device, walk through onboarding with limited read access and both writes granted, then expand read access and refresh. Verify each workout appears once.
+- On a clean test device, walk through read-only onboarding with limited read access, expand read access and refresh, and verify each workout appears once. Then log a first manual workout to verify the write-permission prompt appears only at save time.
 - Save a Watch workout containing a pause while RunLab is in the background. Confirm delivery after unlock and via **Settings → Sync Now**, and compare active time and pause placement against Apple Fitness.
 - Verify manual console entry (standalone workout logging and editing incline/notes on a Watch run) persists across relaunch with manual provenance intact.
 - On an upgraded store containing pre-`pre-bluetooth-removal` treadmill sessions, confirm legacy sessions decode and display with their original traces and provenance.
