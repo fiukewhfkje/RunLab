@@ -1,5 +1,13 @@
 import Foundation
 
+public struct TemporaryHealthReadError: Error {
+    public let underlying: any Error
+
+    public init(_ underlying: any Error) {
+        self.underlying = underlying
+    }
+}
+
 public struct HealthReconciliationNotice: Sendable, Equatable, Identifiable {
     public enum Kind: String, Sendable, Equatable {
         case workoutAdded
@@ -399,7 +407,13 @@ public enum HealthSyncCoordinator: Sendable {
         now: Date = Date()
     ) async throws -> HealthSyncExecutionSummary {
         let anchor = try await store.loadHealthKitAnchor()
-        let delta = try await healthService.fetchWorkoutDelta(anchorData: anchor, forceFullRefresh: forceFullRefresh)
+        let delta: HealthSyncDelta
+        do {
+            delta = try await healthService.fetchWorkoutDelta(anchorData: anchor, forceFullRefresh: forceFullRefresh)
+        } catch is TemporaryHealthReadError {
+            try await Task.sleep(for: .milliseconds(800))
+            delta = try await healthService.fetchWorkoutDelta(anchorData: anchor, forceFullRefresh: forceFullRefresh)
+        }
         var existingSessions = try await store.loadAllSessions()
         let hiddenWorkoutIDs = try await store.loadHiddenHealthKitWorkoutIDs()
 

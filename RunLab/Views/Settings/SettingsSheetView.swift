@@ -5,7 +5,11 @@ struct SettingsSheetView: View {
     @Bindable var appStore: RunLabAppStore
 
     let localStore: LocalSessionStore
-    let healthAvailable: Bool
+    let healthService: HealthKitService
+    let onOpenHealth: () -> Void
+    private var healthAvailable: Bool { healthService.isHealthDataAvailable }
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var canSaveManualWorkouts: Bool?
     @AppStorage("saveManualWorkoutsToHealth") private var exportManualWorkouts = false
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -346,6 +350,16 @@ struct SettingsSheetView: View {
         Section("Apple Health") {
             if healthAvailable {
                 Toggle("Save manual workouts to Health", isOn: $exportManualWorkouts)
+                    .task(id: scenePhase) {
+                        if scenePhase == .active {
+                            canSaveManualWorkouts = await healthService.canSaveManualWorkouts
+                        }
+                    }
+                if exportManualWorkouts && canSaveManualWorkouts == false {
+                    Text("Allow RunLab to write Workouts and Walking + Running Distance in Health.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
             }
             LabeledContent("Last Sync") {
                 if let lastSync = appStore.lastHealthSyncAt {
@@ -381,7 +395,7 @@ struct SettingsSheetView: View {
 
             #if canImport(UIKit)
             Button {
-                RunLabTheme.openAppleHealth()
+                onOpenHealth()
             } label: {
                 Label {
                     Text("Open Apple Health")

@@ -119,10 +119,14 @@ public actor HealthKitService: HealthKitServiceProtocol {
         }
     }
 
+    public var canSaveManualWorkouts: Bool {
+        isHealthDataAvailable && Self.writeObjectTypes.allSatisfy {
+            healthStore.authorizationStatus(for: $0) == .sharingAuthorized
+        }
+    }
+
     private func requireManualPermissions() throws {
-        guard isHealthDataAvailable,
-              Self.writeObjectTypes.allSatisfy({ healthStore.authorizationStatus(for: $0) == .sharingAuthorized })
-        else { throw ManualWorkoutError.permission }
+        guard canSaveManualWorkouts else { throw ManualWorkoutError.permission }
     }
 
     public func saveManualWorkout(_ session: MatchedRunSession) async throws -> UUID {
@@ -189,6 +193,20 @@ public actor HealthKitService: HealthKitServiceProtocol {
     public func fetchWorkoutDelta(anchorData: Data?, forceFullRefresh: Bool) async throws -> HealthSyncDelta {
         guard isHealthDataAvailable else { return HealthSyncDelta() }
 
+        do {
+            return try await readWorkoutDelta(anchorData: anchorData, forceFullRefresh: forceFullRefresh)
+        } catch {
+            let ns = error as NSError
+            healthKitLogger.error("Workout read failed. Domain=\(ns.domain, privacy: .public) code=\(ns.code, privacy: .public)")
+            if (error as? HKError)?.code == .errorDatabaseInaccessible ||
+                (error as? CocoaError)?.code == .xpcConnectionInterrupted {
+                throw TemporaryHealthReadError(error)
+            }
+            throw error
+        }
+    }
+
+    private func readWorkoutDelta(anchorData: Data?, forceFullRefresh: Bool) async throws -> HealthSyncDelta {
         let (anchor, legacyAnchor) = Self.unarchiveAnchors(from: anchorData)
         let batch = try await executeAnchoredWorkoutQuery(predicate: nil, anchor: anchor)
         var deletedIDs = Set(batch.deletedWorkoutIDs)

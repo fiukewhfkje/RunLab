@@ -3,6 +3,7 @@ import SwiftUI
 
 struct OverviewTabView: View {
     @Bindable var appStore: RunLabAppStore
+    let onOpenHealth: () -> Void
     let onOpenManualEntry: () -> Void
     let onOpenWorkouts: () -> Void
     let onOpenLab: (LabSection, LabTrendAnchor?) -> Void
@@ -32,6 +33,8 @@ struct OverviewTabView: View {
                             tone: bannerTone(for: notice.tone),
                             message: notice.message,
                             detail: notice.detail,
+                            actionTitle: notice.retryHealthSync && !appStore.activeSessions.isEmpty ? "Retry" : nil,
+                            action: { Task { await appStore.syncHealthKit() } },
                             onDismiss: { appStore.dismissStatusNotice() }
                         )
                     }
@@ -106,31 +109,28 @@ struct OverviewTabView: View {
 
     @ViewBuilder
     private var emptyContent: some View {
-        if appStore.healthAuthState == .requested || appStore.healthAuthState == .failed {
+        if appStore.isSyncingHealth {
+            ProgressView("Syncing workouts…")
+                .frame(maxWidth: .infinity)
+                .padding(.top, RunLabSpacing.xl)
+        } else if appStore.healthAuthState == .requested || appStore.healthAuthState == .failed || appStore.statusNotice?.retryHealthSync == true {
             ContentUnavailableView {
                 Label("No Workouts Found", systemImage: "sportscourt")
             } description: {
-                Text("Record a workout on Apple Watch or check Apple Health access.")
+                Text("Missing workouts? Check RunLab’s access in Apple Health.")
             } actions: {
                 VStack(spacing: RunLabSpacing.sm) {
                     Button {
-                        Task { await appStore.syncHealthKit(forceFullRefresh: false) }
+                        Task { await appStore.syncHealthKit(forceFullRefresh: true) }
                     } label: {
-                        HStack(spacing: RunLabSpacing.xs) {
-                            if appStore.isSyncingHealth {
-                                ProgressView()
-                                    .controlSize(.small)
-                                    .tint(RunLabTheme.onTint)
-                            }
-                            Text(appStore.isSyncingHealth ? "Refreshing…" : "Refresh")
-                        }
-                        .frame(maxWidth: .infinity)
+                        Text(appStore.statusNotice?.retryHealthSync == true ? "Retry" : "Refresh")
+                            .frame(maxWidth: .infinity)
                     }
                     .buttonStyle(RunLabPrimaryButtonStyle())
                     .disabled(appStore.isSyncingHealth)
 
                     Button {
-                        RunLabTheme.openAppleHealth()
+                        onOpenHealth()
                     } label: {
                         Label("Open Apple Health", systemImage: "heart.fill")
                             .frame(maxWidth: .infinity)

@@ -4,6 +4,40 @@ import Testing
 
 @Suite("Health sync and Cardio Fitness")
 struct HealthSyncCoordinatorTests {
+    @MainActor
+    @Test func temporaryReadRetriesOnceAndEmptyHistoryIsNotAnError() async throws {
+        let health = BackfillRecordingHealthService()
+        await health.failTemporaryReads(1)
+        let app = RunLabAppStore(store: MockSessionStore(), healthService: health)
+        await app.bootstrap()
+        await app.requestHealthAccessAndSync()
+        #expect(await health.calls.count == 2)
+        #expect(app.lastHealthSyncAt != nil)
+        #expect(app.healthAuthState == .requested)
+        #expect(app.statusNotice == nil)
+    }
+
+    @MainActor
+    @Test func repeatedReadFailureOffersRetryWithoutAdvancingAnchor() async throws {
+        let anchor = Data([1])
+        let store = MockSessionStore(anchor: anchor)
+        let health = BackfillRecordingHealthService()
+        await health.failTemporaryReads(2)
+        await health.setNextDelta(HealthSyncDelta(newAnchorData: Data([2])))
+        let app = RunLabAppStore(store: store, healthService: health)
+        await app.bootstrap()
+        await app.syncHealthKit()
+        #expect(await health.calls.count == 2)
+        #expect(try await store.loadHealthKitAnchor() == anchor)
+        #expect(app.statusNotice?.tone == .info)
+        #expect(app.statusNotice?.retryHealthSync == true)
+        #expect(app.lastHealthSyncAt == nil)
+        await app.syncHealthKit()
+        #expect(await health.calls.count == 3)
+        #expect(try await store.loadHealthKitAnchor() == Data([2]))
+        #expect(app.statusNotice == nil)
+    }
+
     @Test func olderSparseWorkoutRefreshesAndUsesWorkoutStatistics() {
         let now = Date()
         let start = now.addingTimeInterval(-10 * 86400)
@@ -575,6 +609,9 @@ private actor BackfillRecordingHealthService: HealthKitServiceProtocol {
     private(set) var calls: [FetchCall] = []
     private var nextDelta = HealthSyncDelta()
     private var shouldFail = false
+    private var temporaryFailures = 0
+
+    func failTemporaryReads(_ count: Int) { temporaryFailures = count }
 
     func setNextDelta(_ delta: HealthSyncDelta) { nextDelta = delta }
     func setShouldFail(_ fail: Bool) { shouldFail = fail }
@@ -587,6 +624,10 @@ private actor BackfillRecordingHealthService: HealthKitServiceProtocol {
 
     func fetchWorkoutDelta(anchorData: Data?, forceFullRefresh: Bool) async throws -> HealthSyncDelta {
         calls.append(FetchCall(anchor: anchorData, forceFullRefresh: forceFullRefresh))
+        if temporaryFailures > 0 {
+            temporaryFailures -= 1
+            throw TemporaryHealthReadError(CocoaError(.xpcConnectionInterrupted))
+        }
         if shouldFail {
             throw LocalStoreError.writeFailed("Simulated HealthKit failure")
         }

@@ -25,6 +25,7 @@ struct RootTabView: View {
     @State private var labDeepLink: LabDeepLink?
     @State private var workoutsResetToken = UUID()
     @State private var showingSettings: Bool = false
+    @State private var returningFromHealth = false
     @State private var showingManualEntry: Bool = false
 
     var body: some View {
@@ -45,7 +46,12 @@ struct RootTabView: View {
         .preferredColorScheme(appStore.preferences.appearance.preferredColorScheme)
         .onChange(of: scenePhase) { _, newPhase in
             guard newPhase == .active, launchStage == .ready else { return }
-            Task { await appStore.syncIfStale() }
+            if returningFromHealth {
+                returningFromHealth = false
+                Task { await appStore.syncHealthKit(forceFullRefresh: true) }
+            } else {
+                Task { await appStore.syncIfStale() }
+            }
         }
         .task(id: scenePhase == .background) {
             guard scenePhase != .background, launchStage == .loading else { return }
@@ -78,16 +84,23 @@ struct RootTabView: View {
     }
 
     private func openAndSync() {
+        appStore.markHealthAuthorizationAlreadyRequested()
         completedOnboarding = true
         delivery.observeWorkouts()
         launchStage = .ready
         Task { await appStore.syncHealthKit(forceFullRefresh: false) }
     }
 
+    private func openHealth() {
+        returningFromHealth = true
+        RunLabTheme.openAppleHealth()
+    }
+
     private var tabs: some View {
         TabView(selection: $selectedTab) {
             OverviewTabView(
                 appStore: appStore,
+                onOpenHealth: openHealth,
                 onOpenManualEntry: { showingManualEntry = true },
                 onOpenWorkouts: {
                     workoutsResetToken = UUID()
@@ -124,7 +137,8 @@ struct RootTabView: View {
             SettingsSheetView(
                 appStore: appStore,
                 localStore: localStore,
-                healthAvailable: healthService.isHealthDataAvailable
+                healthService: healthService,
+                onOpenHealth: openHealth
             )
         }
         .sheet(isPresented: $showingManualEntry) {

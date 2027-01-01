@@ -1,5 +1,8 @@
 import Foundation
 import Observation
+import OSLog
+
+private let syncLogger = Logger(subsystem: "com.ashtonchang.RunLab", category: "Sync")
 
 public enum AppNoticeTone: String, Sendable, Equatable {
     case info
@@ -14,12 +17,14 @@ public struct AppStatusNotice: Sendable, Equatable, Identifiable {
     public let tone: AppNoticeTone
     public let message: String
     public let detail: String?
+    public let retryHealthSync: Bool
 
-    public init(id: UUID = UUID(), tone: AppNoticeTone, message: String, detail: String? = nil) {
+    public init(id: UUID = UUID(), tone: AppNoticeTone, message: String, detail: String? = nil, retryHealthSync: Bool = false) {
         self.id = id
         self.tone = tone
         self.message = message
         self.detail = detail
+        self.retryHealthSync = retryHealthSync
     }
 }
 
@@ -282,6 +287,8 @@ public final class RunLabAppStore {
     }
 
     private func runHealthSync(forceFullRefresh: Bool) async -> Bool {
+        if statusNotice?.retryHealthSync == true { statusNotice = nil }
+        var step = "import"
         let effectiveFullRefresh = forceFullRefresh || needsHealthHistoryBackfill
         do {
             let summary = try await HealthSyncCoordinator.performSync(
@@ -290,7 +297,9 @@ public final class RunLabAppStore {
                 forceFullRefresh: effectiveFullRefresh,
                 now: nowProvider()
             )
+            step = "reload"
             try await reloadRealData()
+            step = "link"
             try await linkIndoorWalks()
             lastHealthSyncAt = summary.syncedAt
             reconciliationNotices = summary.reconciliation.notices
@@ -319,22 +328,17 @@ public final class RunLabAppStore {
                     message: "Apple Health workout deleted; local treadmill data preserved.",
                     detail: "\(unlinked) matched session(s) kept their local treadmill record."
                 )
-            } else if realSessions.isEmpty && !isDemoMode {
-                statusNotice = AppStatusNotice(
-                    tone: .info,
-                    message: "No workouts returned from Apple Health.",
-                    detail: "Because Apple Health hides denied permissions as empty results, verify RunLab's read access in the Health app if you expected workouts."
-                )
             } else {
                 statusNotice = nil
             }
             return true
         } catch {
-            statusNotice = AppStatusNotice(
-                tone: .error,
-                message: "Apple Health sync failed.",
-                detail: error.localizedDescription
-            )
+            guard !(error is CancellationError), !Task.isCancelled else { return false }
+            let ns = ((error as? TemporaryHealthReadError)?.underlying ?? error) as NSError
+            syncLogger.error("Sync step=\(step, privacy: .public) domain=\(ns.domain, privacy: .public) code=\(ns.code, privacy: .public)")
+            if !pendingHealthSync {
+                statusNotice = AppStatusNotice(tone: .info, message: "Couldn’t refresh workouts.", retryHealthSync: true)
+            }
             return false
         }
     }
