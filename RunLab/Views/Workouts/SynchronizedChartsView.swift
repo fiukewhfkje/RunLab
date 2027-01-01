@@ -619,7 +619,7 @@ private struct TelemetryTrack {
         var crossedPause = false
 
         for point in trace {
-            if point.qualityFlag == .paused { crossedPause = true }
+            if point.qualityFlag == .paused || point.isGap { crossedPause = true }
             guard !point.isGap, let y = value(point), y.isFinite else {
                 continue
             }
@@ -1160,12 +1160,9 @@ struct SynchronizedChartsView: View {
     }
 
     private var xAxisTicks: [Double] {
-        let mid1 = end / 3.0
-        let mid2 = end * 2.0 / 3.0
-        if end < 120 {
-            return [0, end / 2.0, end]
-        }
-        return [0, mid1, mid2, end]
+        let steps: [Double] = [1, 2, 5, 10, 15, 30, 60, 120, 180, 300, 600, 900, 1200, 1800, 3600]
+        let step = steps.first { $0 >= end / 4 } ?? end / 3
+        return Array(stride(from: 0.0, through: end * 0.96, by: step))
     }
 
     private func nearestTraceIndex(to target: Double) -> Int? {
@@ -1312,7 +1309,7 @@ struct SynchronizedChartsView: View {
                     "Speed",
                     RunLabTheme.speed,
                     unit: units.speedUnitShort,
-                    formatSelection: { WorkoutTelemetryFormatting.formatSpeedOrPace(metersPerSecond: $0, activity: activity, units: units) },
+                    stepped: !speedFromWatchFallback,
                     rangeFractionDigits: 1...1,
                     height: 136,
                     yDomain: speedDomain,
@@ -1322,7 +1319,7 @@ struct SynchronizedChartsView: View {
                     inlineScrubReadout: isSingleTrack && isScrubbing,
                     selectedValue: { sec, point in
                         guard !isPaused(at: sec, point: point) else { return nil }
-                        return speedMPS(at: sec, point: point)
+                        return speedMPS(at: sec, point: point).map { RunLabFormatting.speedValue(metersPerSecond: $0, units: units) }
                     }
                 )
             }
@@ -1352,6 +1349,7 @@ struct SynchronizedChartsView: View {
                     "Grade",
                     RunLabTheme.incline,
                     unit: "%",
+                    stepped: true,
                     rangeFractionDigits: 1...1,
                     height: 88,
                     yDomain: gradeDomain,
@@ -1588,7 +1586,7 @@ struct SynchronizedChartsView: View {
         _ label: String,
         _ color: Color,
         unit: String,
-        formatSelection: ((Double) -> String)? = nil,
+        stepped: Bool = false,
         rangeFractionDigits: ClosedRange<Int>,
         height: CGFloat,
         yDomain: ClosedRange<Double>,
@@ -1641,7 +1639,7 @@ struct SynchronizedChartsView: View {
                             statusPill()
                         } else if let scrubVal {
                             let formatted = scrubVal.formatted(.number.precision(.fractionLength(rangeFractionDigits)))
-                            Text(formatSelection?(scrubVal) ?? "\(formatted)\(unitSuffix)")
+                            Text("\(formatted)\(unitSuffix)")
                                 .font(.subheadline.weight(.bold))
                                 .fontDesign(.rounded)
                                 .foregroundStyle(color)
@@ -1675,6 +1673,7 @@ struct SynchronizedChartsView: View {
             plot(
                 data,
                 title: label,
+                stepped: stepped,
                 unit: unit,
                 rangeFractionDigits: rangeFractionDigits,
                 color: color,
@@ -1691,6 +1690,7 @@ struct SynchronizedChartsView: View {
     private func plot(
         _ data: TelemetryTrack,
         title: String,
+        stepped: Bool,
         unit: String,
         rangeFractionDigits: ClosedRange<Int>,
         color: Color,
@@ -1741,7 +1741,16 @@ struct SynchronizedChartsView: View {
                 .accessibilityHidden(true)
             }
             ForEach(data.samples) { sample in
-                if sample.isRangeCapsule {
+                if stepped && sample.segmentCount > 1 {
+                    LineMark(
+                        x: .value("Time", sample.second),
+                        y: .value("Value", sample.value),
+                        series: .value("Segment", sample.segment)
+                    )
+                    .interpolationMethod(.stepCenter)
+                    .foregroundStyle(color)
+                    .lineStyle(StrokeStyle(lineWidth: 2.5, lineCap: .round, lineJoin: .round))
+                } else if sample.isRangeCapsule {
                     RuleMark(
                         x: .value("Time", sample.second),
                         yStart: .value("Low", sample.low),
@@ -1786,8 +1795,8 @@ struct SynchronizedChartsView: View {
                 }
             }
         }
-        .chartXScale(domain: 0...end, range: .plotDimension(startPadding: 4, endPadding: 4))
-        .chartYScale(domain: yDomain, range: .plotDimension(startPadding: 4, endPadding: 4))
+        .chartXScale(domain: 0...end, range: .plotDimension(startPadding: 9, endPadding: 9))
+        .chartYScale(domain: yDomain, range: .plotDimension(startPadding: 9, endPadding: 9))
         .chartPlotStyle { plotArea in
             plotArea.clipped()
         }
@@ -1800,7 +1809,7 @@ struct SynchronizedChartsView: View {
                         Text(number.formatted(.number.precision(.fractionLength(axisFractionDigits))))
                             .font(.caption2)
                             .fontDesign(.rounded)
-                            .foregroundStyle(.secondary.opacity(0.85))
+                            .foregroundStyle(.secondary)
                     }
                 }
             }
@@ -1813,7 +1822,7 @@ struct SynchronizedChartsView: View {
                             Text(RunLabFormatting.formatDuration(seconds: second))
                                 .font(.caption2)
                                 .fontDesign(.rounded)
-                                .foregroundStyle(.secondary.opacity(0.85))
+                                .foregroundStyle(.secondary)
                         }
                     }
                 }

@@ -19,16 +19,14 @@ struct TraceControl: View {
 
     var body: some View {
         if enabled {
-            VStack(alignment: .leading, spacing: 4) {
-                Button {
-                    if recorder.active { recorder.stop() } else { recorder.start() }
-                } label: {
-                    Label(recorder.active ? "Finish recording" : "Record T6",
-                          systemImage: recorder.active ? "stop.circle.fill" : "record.circle")
-                        .frame(minHeight: 44)
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 12) {
+                    control
+                    statusLabel.fixedSize()
                 }
-                if let status = recorder.status {
-                    Text(status).font(.subheadline).foregroundStyle(.secondary)
+                VStack(alignment: .leading, spacing: 4) {
+                    control
+                    statusLabel
                 }
             }
             .onChange(of: phase, initial: true) { _, value in
@@ -36,6 +34,38 @@ struct TraceControl: View {
             }
         }
     }
+    private var control: some View {
+        Button {
+            if recorder.active { recorder.stop() } else { recorder.start() }
+        } label: {
+            Label(recorder.active ? (recorder.hasReadings ? "Finish" : "Cancel") : "Record T6",
+                  systemImage: recorder.active ? (recorder.hasReadings ? "stop.circle.fill" : "xmark.circle") : "record.circle")
+                .font(.subheadline.weight(.semibold))
+                .fixedSize()
+                .padding(.horizontal, 15)
+                .frame(minHeight: 44)
+                .background(RunLabTheme.tint.opacity(0.12), in: Capsule())
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(RunLabTheme.tint)
+    }
+
+    @ViewBuilder
+    private var statusLabel: some View {
+        if let status = recorder.status {
+            HStack(spacing: 6) {
+                if recorder.active && recorder.hasReadings {
+                    Circle().fill(RunLabTheme.heartRate).frame(width: 8, height: 8)
+                } else if recorder.didSave {
+                    Image(systemName: "checkmark.circle.fill").foregroundStyle(RunLabTheme.tint)
+                }
+                Text(status)
+            }
+            .font(.subheadline)
+            .foregroundStyle(.secondary)
+        }
+    }
+
 }
 
 struct SavedTraceLabel: View {
@@ -49,8 +79,8 @@ struct SavedTraceLabel: View {
             let overlap = min(interval.end, end).timeIntervalSince(max(interval.start, start))
             return overlap > 0 && overlap >= min(interval.duration, end.timeIntervalSince(start)) / 2
         }) {
-            Label("T6 trace saved on this iPhone", systemImage: "checkmark.circle")
-                .font(.subheadline).foregroundStyle(.secondary)
+            Label("T6 trace saved", systemImage: "checkmark.circle.fill")
+                .font(.subheadline).foregroundStyle(RunLabTheme.tint)
         }
     }
 }
@@ -72,7 +102,8 @@ final class Recorder: NSObject, ObservableObject, @preconcurrency CBCentralManag
             return DateInterval(start: start, end: end)
         }
     }
-    private var count = 0
+    @Published private(set) var hasReadings = false
+    @Published private(set) var didSave = false
     @Published private(set) var active = false
     private var central: CBCentralManager?
     private var device: CBPeripheral?
@@ -86,7 +117,8 @@ final class Recorder: NSObject, ObservableObject, @preconcurrency CBCentralManag
     func start() {
         guard !active, let name, !name.isEmpty else { status = "Configure a T6 first"; return }
         active = true
-        count = 0
+        hasReadings = false
+        didSave = false
         status = "Finding T6…"
         deadline = Date().addingTimeInterval(120)
         timer = Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] _ in Task { @MainActor in self?.checkTimeout() } }
@@ -107,8 +139,11 @@ final class Recorder: NSObject, ObservableObject, @preconcurrency CBCentralManag
         device = nil
         central?.delegate = nil
         central = nil
-        status = message ?? (count > 0 ? "Trace saved on this iPhone" : "No movement recorded")
-        do { try file?.close() } catch { status = "Check saved trace" }
+        status = message ?? (hasReadings ? "Trace saved" : "No movement recorded")
+        do {
+            try file?.close()
+            didSave = hasReadings && message == nil
+        } catch { status = "Check saved trace" }
         file = nil
         saved = Self.readIntervals()
     }
@@ -142,7 +177,7 @@ final class Recorder: NSObject, ObservableObject, @preconcurrency CBCentralManag
     }
 
     func centralManager(_ central: CBCentralManager, didDisconnectPeripheral peripheral: CBPeripheral, error: Error?) {
-        if peripheral === device { stop(count > 0 ? "Disconnected · trace saved" : "Disconnected") }
+        if peripheral === device { stop(hasReadings ? "Disconnected · trace saved" : "Disconnected") }
     }
 
     func peripheral(_ peripheral: CBPeripheral, didDiscoverServices error: Error?) {
@@ -190,7 +225,7 @@ final class Recorder: NSObject, ObservableObject, @preconcurrency CBCentralManag
             let row = ["characteristicUUID": "2ACD", "rawHex": bytes.map { String(format: "%02X", $0) }.joined(separator: " "),
                        "timestampISO8601": Date().ISO8601Format(.iso8601(timeZone: .gmt, includingFractionalSeconds: true))]
             try file?.write(contentsOf: JSONEncoder().encode(row) + Data([10]))
-            count += 1
+            if !hasReadings { hasReadings = true }
             let next = moving ? "Recording" : "Belt stopped"
             if status != next { status = next }
         } catch { stop("Save failed · check storage") }

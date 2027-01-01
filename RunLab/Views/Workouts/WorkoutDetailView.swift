@@ -812,6 +812,7 @@ struct WorkoutDetailView: View {
             guard let maxSpeed, let minSpeed else { return false }
             return maxSpeed - minSpeed > 0.05
         }()
+        let showAvgHR = result.splits.contains { $0.averageHeartRateBPM != nil }
 
         VStack(alignment: .leading, spacing: RunLabSpacing.sm) {
             heading("Splits")
@@ -830,8 +831,10 @@ struct WorkoutDetailView: View {
                             .frame(maxWidth: .infinity, alignment: .leading)
                         Text("Time")
                             .frame(width: 56, alignment: .trailing)
-                        Text("Avg HR")
-                            .frame(width: 46, alignment: .trailing)
+                        if showAvgHR {
+                            Text("Avg HR")
+                                .frame(width: 46, alignment: .trailing)
+                        }
                     }
                     .font(.caption2.weight(.semibold))
                     .foregroundStyle(.secondary)
@@ -847,7 +850,8 @@ struct WorkoutDetailView: View {
                         split,
                         unit: result.unit,
                         run: run,
-                        maxSpeed: showBars ? maxSpeed : nil
+                        maxSpeed: showBars ? maxSpeed : nil,
+                        showAvgHR: showAvgHR
                     )
                 }
             }
@@ -863,7 +867,8 @@ struct WorkoutDetailView: View {
         _ split: WorkoutSplit,
         unit: UnitPreference,
         run: MatchedRunSession,
-        maxSpeed: Double?
+        maxSpeed: Double?,
+        showAvgHR: Bool
     ) -> some View {
         let paceText: String = {
             guard let speed = split.averageSpeedMetersPerSecond else { return "—" }
@@ -990,13 +995,15 @@ struct WorkoutDetailView: View {
                         .minimumScaleFactor(0.8)
                         .frame(width: 56, alignment: .trailing)
 
-                    Text(bpm(split.averageHeartRateBPM))
-                        .font(.subheadline)
-                        .fontDesign(.rounded)
-                        .foregroundStyle(split.averageHeartRateBPM != nil ? RunLabTheme.heartRate : .secondary)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.8)
-                        .frame(width: 46, alignment: .trailing)
+                    if showAvgHR {
+                        Text(bpm(split.averageHeartRateBPM))
+                            .font(.subheadline)
+                            .fontDesign(.rounded)
+                            .foregroundStyle(split.averageHeartRateBPM != nil ? RunLabTheme.heartRate : .secondary)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.8)
+                            .frame(width: 46, alignment: .trailing)
+                    }
 
                 }
             }
