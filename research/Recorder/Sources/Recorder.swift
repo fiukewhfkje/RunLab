@@ -130,12 +130,25 @@ final class Recorder: NSObject, ObservableObject, @preconcurrency CBCentralManag
     private let service = CBUUID(string: "1826")
     private let telemetry = CBUUID(string: "2ACD")
     private var file: FileHandle?
+    private enum Startup {
+        case connecting, waitingForData, waitingForMovement
+
+        var timeoutMessage: String {
+            switch self {
+            case .connecting: "T6 connection timed out"
+            case .waitingForData: "Timed out · no T6 readings"
+            case .waitingForMovement: "Timed out · no belt movement detected"
+            }
+        }
+    }
+    private var startup = Startup.connecting
     private var deadline = Date.distantPast
     private var timer: Timer?
     private let name = Bundle.main.object(forInfoDictionaryKey: "TreadmillName") as? String
 
     func start() {
         guard !active, let name, !name.isEmpty else { status = "Configure a T6 first"; return }
+        startup = .connecting
         active = true
         hasReadings = false
         didSave = false
@@ -147,10 +160,10 @@ final class Recorder: NSObject, ObservableObject, @preconcurrency CBCentralManag
 
     func checkTimeout() {
         guard active, !hasReadings, Date() >= deadline else { return }
-        stop(quiet: true)
+        stop(startup.timeoutMessage)
     }
 
-    func stop(_ message: String? = nil, quiet: Bool = false) {
+    func stop(_ message: String? = nil) {
         active = false
         beltSpeed = nil
         timer?.invalidate()
@@ -161,7 +174,7 @@ final class Recorder: NSObject, ObservableObject, @preconcurrency CBCentralManag
         device = nil
         central?.delegate = nil
         central = nil
-        status = quiet ? nil : (message ?? (hasReadings ? "Trace saved" : "No movement recorded"))
+        status = message ?? (hasReadings ? "Trace saved" : "No movement recorded")
         do {
             try file?.close()
             didSave = hasReadings && message == nil
@@ -221,8 +234,9 @@ final class Recorder: NSObject, ObservableObject, @preconcurrency CBCentralManag
 
     func peripheral(_ peripheral: CBPeripheral, didUpdateNotificationStateFor characteristic: CBCharacteristic, error: Error?) {
         guard peripheral === device else { return }
-        guard characteristic.isNotifying else { stop("Couldn’t subscribe"); return }
+        guard error == nil, characteristic.isNotifying else { stop("Couldn’t subscribe"); return }
         deadline = Date().addingTimeInterval(120)
+        startup = .waitingForData
         status = "Start the belt"
     }
 
@@ -233,7 +247,13 @@ final class Recorder: NSObject, ObservableObject, @preconcurrency CBCentralManag
         guard bytes.count == 28, bytes.starts(with: [0xfe, 0x07]) else { stop("Unexpected T6 format"); return }
         let speed = Double(UInt16(bytes[2]) | (UInt16(bytes[3]) << 8)) / 360
         let moving = speed > 0
-        guard moving || file != nil else { return }
+        guard moving || file != nil else {
+            if startup != .waitingForMovement {
+                startup = .waitingForMovement
+                status = "Connected · belt stopped"
+            }
+            return
+        }
         do {
             if file == nil {
                 var folder = Self.folder
