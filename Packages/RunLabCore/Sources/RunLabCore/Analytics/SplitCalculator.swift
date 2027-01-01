@@ -203,7 +203,10 @@ public enum SplitCalculator: Sendable {
         }
 
         var finished: [(acc: SplitAccumulator, isPartial: Bool)] = []
-        var current = SplitAccumulator()
+        let coversWatchDistance = source.provenance == .watchMeasured &&
+            source.expectedTotalDistanceMeters.map { abs($0 - totalRecorded) < 0.01 } == true &&
+            abs(data.windows.reduce(0.0) { $0 + $1.duration } - session.activeDurationSeconds) < 0.01
+        var current = SplitAccumulator(lastSpanEnd: coversWatchDistance ? data.windows.first?.start : nil)
 
         for span in source.spans {
             let spanDuration = span.duration
@@ -246,6 +249,14 @@ public enum SplitCalculator: Sendable {
                     current.append(start: cursor, end: span.end, meters: remainingMeters, grade: span.grade)
                     break
                 }
+            }
+        }
+
+        if coversWatchDistance, let end = data.windows.last?.end {
+            if current.distanceMeters > 0 {
+                current.addGapIfNeeded(before: end, pauseWindows: data.pauses, gapToleranceSeconds: .infinity)
+            } else if !finished.isEmpty {
+                finished[finished.count - 1].acc.addGapIfNeeded(before: end, pauseWindows: data.pauses, gapToleranceSeconds: .infinity)
             }
         }
 

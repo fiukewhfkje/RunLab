@@ -820,6 +820,7 @@ struct WorkoutDetailView: View {
     private func splitsSection(_ result: WorkoutSplitsResult, run: MatchedRunSession) -> some View {
         let mode = WorkoutTelemetryFormatting.speedDisplayMode(for: run.activity)
         let speedLabel = mode == .speed ? "Speed" : "Pace"
+        let splitTimes = RunLabFormatting.splitTimes(result.splits.map(\.durationSeconds))
         let fullSpeeds = result.splits.filter { !$0.isPartial }.compactMap(\.averageSpeedMetersPerSecond)
         let allSpeeds = result.splits.compactMap(\.averageSpeedMetersPerSecond)
         let maxSpeed = (fullSpeeds.isEmpty ? allSpeeds : fullSpeeds).max()
@@ -864,6 +865,7 @@ struct WorkoutDetailView: View {
                     }
                     splitRow(
                         split,
+                        timeText: splitTimes[index],
                         unit: result.unit,
                         run: run,
                         maxSpeed: showBars ? maxSpeed : nil,
@@ -881,6 +883,7 @@ struct WorkoutDetailView: View {
     @ViewBuilder
     private func splitRow(
         _ split: WorkoutSplit,
+        timeText: String,
         unit: UnitPreference,
         run: MatchedRunSession,
         maxSpeed: Double?,
@@ -906,7 +909,7 @@ struct WorkoutDetailView: View {
         let accessibilityParts: [String] = [
             splitLabel,
             paceText,
-            "active time \(RunLabFormatting.formatWorkoutTime(split.durationSeconds))",
+            "active time \(timeText)",
             split.averageHeartRateBPM.map { "average heart rate \(bpm($0)) bpm" },
             split.averageInclinePercent.map { "grade \(RunLabFormatting.formatGrade(percent: $0))" },
             split.hasGap ? "signal gap \(time(split.gapDurationSeconds))" : nil
@@ -927,7 +930,7 @@ struct WorkoutDetailView: View {
                         }
                         Spacer()
                     }
-                    Text("\(paceText) · \(RunLabFormatting.formatWorkoutTime(split.durationSeconds))")
+                    Text("\(paceText) · \(timeText)")
                         .font(.subheadline.weight(.semibold))
                         .fontDesign(.rounded)
                     HStack(spacing: RunLabSpacing.sm) {
@@ -1003,7 +1006,7 @@ struct WorkoutDetailView: View {
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
 
-                    Text(RunLabFormatting.formatWorkoutTime(split.durationSeconds))
+                    Text(timeText)
                         .font(.subheadline.weight(.medium))
                         .fontDesign(.rounded)
                         .foregroundStyle(.primary)

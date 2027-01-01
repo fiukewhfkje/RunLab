@@ -101,6 +101,40 @@ enum TraceCoverage: Equatable {
         if overlap >= duration * 0.9 { return .complete }
         return .partial(min(89, Int((overlap / duration * 100).rounded())))
     }
+
+    static func best(for session: MatchedRunSession, enabled: Bool, traces: [DateInterval]) -> Self? {
+        guard enabled, session.isIndoorFootWorkout, !session.isDemo,
+              let watch = session.healthKitWorkout else { return nil }
+        return best(start: watch.startDate, end: watch.endDate, traces: traces)
+    }
+
+    var symbolName: String {
+        switch self {
+        case .complete: "checkmark.circle.fill"
+        case .partial: "exclamationmark.triangle.fill"
+        }
+    }
+
+    var tint: Color {
+        switch self {
+        case .complete: RunLabTheme.tint
+        case .partial: RunLabTheme.warning
+        }
+    }
+
+    var label: String {
+        switch self {
+        case .complete: "T6 trace saved"
+        case .partial(let percent): "Partial T6 trace · \(percent == 0 ? "<1%" : "\(percent)%")"
+        }
+    }
+
+    var accessibilityText: String {
+        switch self {
+        case .complete: "T6 trace saved"
+        case .partial(let percent): "Partial T6 trace, \(percent == 0 ? "less than 1%" : "\(percent)%")"
+        }
+    }
 }
 
 struct SavedTraceLabel: View {
@@ -111,16 +145,23 @@ struct SavedTraceLabel: View {
 
     var body: some View {
         if enabled, let coverage = TraceCoverage.best(start: start, end: end, traces: recorder.saved) {
-            switch coverage {
-            case .complete:
-                Label("T6 trace saved", systemImage: "checkmark.circle.fill")
-                    .font(.subheadline).foregroundStyle(RunLabTheme.tint)
-            case .partial(let percent):
-                let value = percent == 0 ? "<1%" : "\(percent)%"
-                Label("Partial T6 trace · \(value)", systemImage: "exclamationmark.triangle.fill")
-                    .font(.subheadline).foregroundStyle(RunLabTheme.warning)
-            }
+            Label(coverage.label, systemImage: coverage.symbolName)
+                .font(.subheadline)
+                .foregroundStyle(coverage.tint)
         }
+    }
+}
+
+struct SavedTraceIcon: View {
+    let coverage: TraceCoverage
+    var font: Font = .caption.weight(.semibold)
+
+    var body: some View {
+        Image(systemName: coverage.symbolName)
+            .font(font)
+            .foregroundStyle(coverage.tint)
+            .fixedSize()
+            .accessibilityLabel(coverage.accessibilityText)
     }
 }
 
@@ -288,7 +329,7 @@ final class Recorder: NSObject, ObservableObject, @preconcurrency CBCentralManag
                 try file?.seekToEnd()
             }
             let row = ["characteristicUUID": "2ACD", "rawHex": bytes.map { String(format: "%02X", $0) }.joined(separator: " "),
-                       "timestampISO8601": Date().ISO8601Format(.iso8601(timeZone: .gmt, includingFractionalSeconds: true))]
+                       "timestampISO8601": Date().ISO8601Format(Date.ISO8601FormatStyle(includingFractionalSeconds: true))]
             try file?.write(contentsOf: JSONEncoder().encode(row) + Data([10]))
             if !hasReadings {
                 hasReadings = true

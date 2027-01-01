@@ -725,6 +725,10 @@ private struct RunSelectionSheet: View {
     let onSelect: (UUID) -> Void
 
     @Environment(\.dismiss) private var dismiss
+    #if PERSONAL
+    @AppStorage("personalMode") private var personalMode = true
+    @ObservedObject private var recorder = Recorder.shared
+    #endif
 
     var body: some View {
         NavigationStack {
@@ -763,6 +767,9 @@ private struct RunSelectionSheet: View {
         let analysis = analysisProvider(session.id)
         let statsSummary = buildStatsSummary(session: session, analysis: analysis)
         let dateText = session.startDate.formatted(.dateTime.month(.abbreviated).day().year())
+        #if PERSONAL
+        let traceCoverage = traceCoverage(for: session)
+        #endif
 
         return HStack(spacing: RunLabSpacing.md) {
             Image(systemName: session.activitySymbol)
@@ -775,12 +782,24 @@ private struct RunSelectionSheet: View {
                 ViewThatFits(in: .horizontal) {
                     HStack(spacing: RunLabSpacing.xs) {
                         Text(session.displayTitle).font(.subheadline.weight(.semibold))
+                        #if PERSONAL
+                        if let traceCoverage {
+                            SavedTraceIcon(coverage: traceCoverage)
+                        }
+                        #endif
                         Text("·").foregroundStyle(.tertiary)
                         Text(dateText).font(.caption).foregroundStyle(.secondary)
                     }
                     .fixedSize()
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(session.displayTitle).font(.subheadline.weight(.semibold))
+                        HStack(alignment: .firstTextBaseline, spacing: RunLabSpacing.xs) {
+                            Text(session.displayTitle).font(.subheadline.weight(.semibold))
+                            #if PERSONAL
+                            if let traceCoverage {
+                                SavedTraceIcon(coverage: traceCoverage)
+                            }
+                            #endif
+                        }
                         Text(dateText).font(.caption).foregroundStyle(.secondary)
                     }
                 }
@@ -859,6 +878,11 @@ private struct RunSelectionSheet: View {
         isOtherSlot: Bool
     ) -> String {
         var parts = [session.displayTitle, dateText]
+        #if PERSONAL
+        if let traceCoverage = traceCoverage(for: session) {
+            parts.append(traceCoverage.accessibilityText)
+        }
+        #endif
         if !stats.isEmpty { parts.append(stats) }
         if isSelected {
             parts.append("Selected for \(slot.label)")
@@ -868,6 +892,12 @@ private struct RunSelectionSheet: View {
         }
         return parts.joined(separator: ". ")
     }
+
+    #if PERSONAL
+    private func traceCoverage(for session: MatchedRunSession) -> TraceCoverage? {
+        TraceCoverage.best(for: session, enabled: personalMode, traces: recorder.saved)
+    }
+    #endif
 }
 
 // MARK: - Normalized Telemetry Overlay Chart

@@ -263,6 +263,18 @@ public enum RunLabFormatting {
         return value
     }
 
+    public static func splitTimes(_ durations: [TimeInterval]) -> [String] {
+        var seconds = durations.map { $0.rounded(.down) }
+        let remainder = durations.reduce(0, +).rounded(.down) - seconds.reduce(0, +)
+        if remainder > 0, remainder <= Double(seconds.count) {
+            let order = durations.indices.sorted {
+                durations[$0] - seconds[$0] > durations[$1] - seconds[$1]
+            }
+            for index in order.prefix(Int(remainder)) { seconds[index] += 1 }
+        }
+        return seconds.map { formatDuration(seconds: $0) }
+    }
+
     public static func formatWorkoutTime(_ seconds: TimeInterval) -> String {
         formatDuration(seconds: seconds.rounded(.down))
     }

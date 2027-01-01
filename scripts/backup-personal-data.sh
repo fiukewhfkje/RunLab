@@ -16,20 +16,32 @@ if [[ "$DEST_ROOT" == "$REPO_ROOT" || "$DEST_ROOT" == "$REPO_ROOT/"* ]]; then
   exit 1
 fi
 
+umask 077
+folders=$(xcrun devicectl device info files --device "$DEVICE" \
+    --domain-type appDataContainer --domain-identifier com.ashtonchang.RunLab \
+    --subdirectory "Library/Application Support" --timeout 20 --json-output - 2>/dev/null |
+    python3 -c '
+import json, sys
+files = json.load(sys.stdin)["result"]["files"]
+for entry in files:
+    if entry["resources"]["isDirectory"]:
+        print(entry["relativePath"])
+') || { echo "Cannot read RunLab storage. Check phone connection and unlock status." >&2; exit 1; }
+if ! grep -Fxq "RunLab/RealData" <<< "$folders"; then
+  echo "RunLab workout folder missing. Cannot confirm backup." >&2
+  exit 1
+fi
 chmod 700 "$DEST_ROOT"
 STAMP="$(date -u +%Y%m%dT%H%M%SZ)"
 SNAP="$DEST_ROOT/snapshots/$STAMP"
-mkdir -p "$SNAP"
+mkdir -p "$DEST_ROOT/snapshots"
+mkdir "$SNAP"
 chmod 700 "$DEST_ROOT/snapshots" "$SNAP"
 
 copy_if_present() {
   local subdir="$1"
   local target="$SNAP/$2"
-  if xcrun devicectl device info files \
-      --device "$DEVICE" \
-      --domain-type appDataContainer \
-      --domain-identifier com.ashtonchang.RunLab \
-      --subdirectory "$subdir" >/dev/null 2>&1; then
+  if grep -Fxq "${subdir#Library/Application Support/}" <<< "$folders"; then
     xcrun devicectl device copy from \
       --device "$DEVICE" \
       --domain-type appDataContainer \

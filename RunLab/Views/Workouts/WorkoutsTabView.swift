@@ -47,6 +47,10 @@ struct WorkoutsTabView: View {
 
     @Environment(\.calendar) private var deviceCalendar
     @Environment(\.dynamicTypeSize) private var typeSize
+    #if PERSONAL
+    @AppStorage("personalMode") private var personalMode = true
+    @ObservedObject private var recorder = Recorder.shared
+    #endif
 
     var body: some View {
         let sessions = appStore.activeSessions
@@ -441,6 +445,9 @@ struct WorkoutsTabView: View {
         let showsDistanceAsHero = showsDistancePrimary(for: session)
         let heroText = heroValueText(for: session, showsDistance: showsDistanceAsHero)
         let showsActivitySubtitle = session.hasDistinctDisplayTitle
+        #if PERSONAL
+        let traceCoverage = traceCoverage(for: session)
+        #endif
 
         let linkContent = HStack(alignment: .center, spacing: RunLabSpacing.sm) {
             HStack(alignment: .top, spacing: RunLabSpacing.md) {
@@ -461,6 +468,11 @@ struct WorkoutsTabView: View {
                                     .font(.subheadline.weight(.semibold))
                                     .foregroundStyle(.primary)
                                     .fixedSize(horizontal: false, vertical: true)
+                                #if PERSONAL
+                                if let traceCoverage {
+                                    SavedTraceIcon(coverage: traceCoverage)
+                                }
+                                #endif
                             }
                             Text(session.startDate, format: .dateTime.month(.abbreviated).day())
                                 .font(.caption.weight(.medium))
@@ -474,6 +486,11 @@ struct WorkoutsTabView: View {
                                 .foregroundStyle(.primary)
                                 .lineLimit(2)
                                 .fixedSize(horizontal: false, vertical: true)
+                            #if PERSONAL
+                            if let traceCoverage {
+                                SavedTraceIcon(coverage: traceCoverage)
+                            }
+                            #endif
                             Spacer(minLength: RunLabSpacing.xs)
                             Text(session.startDate, format: .dateTime.month(.abbreviated).day())
                                 .font(.caption.weight(.medium))
@@ -754,6 +771,11 @@ struct WorkoutsTabView: View {
         }
         parts.append(session.startDate.formatted(date: .abbreviated, time: .omitted))
         parts.append(session.recordingSourceLabel)
+        #if PERSONAL
+        if let traceCoverage = traceCoverage(for: session) {
+            parts.append(traceCoverage.accessibilityText)
+        }
+        #endif
         if distanceIsHero, let distance = session.displayDistance {
             parts.append(WorkoutTelemetryFormatting.formatDistance(meters: distance.value, activity: session.activity, units: appStore.preferences.units))
         } else {
@@ -788,6 +810,12 @@ struct WorkoutsTabView: View {
             do { try await operation() } catch { failure = error.localizedDescription }
         }
     }
+
+    #if PERSONAL
+    private func traceCoverage(for session: MatchedRunSession) -> TraceCoverage? {
+        TraceCoverage.best(for: session, enabled: personalMode, traces: recorder.saved)
+    }
+    #endif
 }
 
 extension MatchedRunSession {

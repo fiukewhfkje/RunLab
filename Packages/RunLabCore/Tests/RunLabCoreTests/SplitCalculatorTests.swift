@@ -6,6 +6,27 @@ import Testing
 struct SplitCalculatorTests {
     let baseDate = Date(timeIntervalSince1970: 1_700_000_000)
 
+    @Test func splitTimesPreserveWholeSecondsAcrossRows() {
+        #expect(RunLabFormatting.splitTimes([561.94, 587.78, 25.71]) == ["9:22", "9:48", "0:25"])
+        #expect(RunLabFormatting.splitTimes([]).isEmpty)
+        #expect(RunLabFormatting.splitTimes([59.9]) == ["0:59"])
+    }
+
+    @Test func watchDistanceIncludesActiveTimeBeforeAndAfterSamples() throws {
+        func at(_ seconds: Double) -> Date { baseDate.addingTimeInterval(seconds) }
+        var watch = HealthKitWorkoutRecord(startDate: baseDate, endDate: at(650),
+            pauseIntervals: [.init(start: at(315), end: at(363))], watchTotalDistanceMeters: 2000,
+            watchDistanceSamples: [.init(start: at(4), end: at(300), value: 1000),
+                                   .init(start: at(300), end: at(315), value: 50),
+                                   .init(start: at(363), end: at(649), value: 950)])
+        func splits() throws -> [WorkoutSplit] {
+            try #require(SplitCalculator.compute(session: .init(healthKitWorkout: watch), units: .metric)).splits
+        }
+        #expect(try splits().map(\.durationSeconds) == [300, 302])
+        watch.watchTotalDistanceMeters = 2500
+        #expect(try splits().map(\.durationSeconds) == [296, 301])
+    }
+
     private func treadmillRun(
         duration: Int,
         speedAt: (Int) -> Double = { _ in 3.0 },

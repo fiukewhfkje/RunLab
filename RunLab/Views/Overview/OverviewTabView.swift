@@ -11,6 +11,10 @@ struct OverviewTabView: View {
     let onOpenSettings: () -> Void
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    #if PERSONAL
+    @AppStorage("personalMode") private var personalMode = true
+    @ObservedObject private var recorder = Recorder.shared
+    #endif
 
     @ScaledMetric(relativeTo: .largeTitle) private var heroDistanceSize: CGFloat = 42
     @ScaledMetric(relativeTo: .title) private var bentoNumberSize: CGFloat = 32
@@ -177,10 +181,17 @@ struct OverviewTabView: View {
                             .foregroundStyle(RunLabTheme.tint)
                             .accessibilityHidden(true)
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(session.displayTitle)
-                                .font(.title3.weight(.semibold))
-                                .foregroundStyle(.primary)
-                                .multilineTextAlignment(.leading)
+                            HStack(alignment: .firstTextBaseline, spacing: RunLabSpacing.xs) {
+                                Text(session.displayTitle)
+                                    .font(.title3.weight(.semibold))
+                                    .foregroundStyle(.primary)
+                                    .multilineTextAlignment(.leading)
+                                #if PERSONAL
+                                if let traceCoverage = traceCoverage(for: session) {
+                                    SavedTraceIcon(coverage: traceCoverage, font: .subheadline.weight(.semibold))
+                                }
+                                #endif
+                            }
 
                             Text(session.startDate.formatted(date: .abbreviated, time: .shortened))
                                 .font(.caption)
@@ -558,9 +569,16 @@ struct OverviewTabView: View {
                     .accessibilityHidden(true)
                 adaptiveRow {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(session.displayTitle)
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(.primary)
+                        HStack(alignment: .firstTextBaseline, spacing: RunLabSpacing.xs) {
+                            Text(session.displayTitle)
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundStyle(.primary)
+                            #if PERSONAL
+                            if let traceCoverage = traceCoverage(for: session) {
+                                SavedTraceIcon(coverage: traceCoverage)
+                            }
+                            #endif
+                        }
                         Text(session.startDate.formatted(date: .abbreviated, time: .omitted))
                             .font(.caption)
                             .foregroundStyle(.secondary)
@@ -761,6 +779,11 @@ struct OverviewTabView: View {
             session.displayTitle,
             session.startDate.formatted(date: .abbreviated, time: .shortened)
         ]
+        #if PERSONAL
+        if let traceCoverage = traceCoverage(for: session) {
+            parts.append(traceCoverage.accessibilityText)
+        }
+        #endif
         if let distance = session.displayDistance {
             parts.append(
                 "\(WorkoutTelemetryFormatting.formatDistance(meters: distance.value, activity: session.activity, units: units)), source \(distance.provenance.displayName)"
@@ -773,6 +796,12 @@ struct OverviewTabView: View {
         }
         return parts.joined(separator: ". ")
     }
+
+    #if PERSONAL
+    private func traceCoverage(for session: MatchedRunSession) -> TraceCoverage? {
+        TraceCoverage.best(for: session, enabled: personalMode, traces: recorder.saved)
+    }
+    #endif
 }
 
 private struct ResolvedVO2Max {

@@ -111,6 +111,10 @@ struct RunCalendarView<Row: View>: View {
     @Environment(\.calendar) private var calendar
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var typeSize
+    #if PERSONAL
+    @AppStorage("personalMode") private var personalMode = true
+    @ObservedObject private var recorder = Recorder.shared
+    #endif
     @State private var selectedMonthIndex: Int
     @State private var dayPicker: DayPickerTarget?
     @State private var pendingOpenSessionID: UUID?
@@ -426,6 +430,10 @@ struct RunCalendarView<Row: View>: View {
             return parts.isEmpty ? nil : parts.joined(separator: " · ")
         }()
 
+        #if PERSONAL
+        let traceCoverage = traceCoverage(for: session)
+        #endif
+
         return HStack(alignment: .center, spacing: RunLabSpacing.sm) {
             HStack(alignment: .top, spacing: RunLabSpacing.md) {
                 if !typeSize.isAccessibilitySize {
@@ -440,9 +448,17 @@ struct RunCalendarView<Row: View>: View {
 
                 VStack(alignment: .leading, spacing: 3) {
                     if typeSize.isAccessibilitySize {
-                        Text(session.displayTitle)
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(.primary)
+                        HStack(alignment: .firstTextBaseline, spacing: RunLabSpacing.xs) {
+                            Text(session.displayTitle)
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundStyle(.primary)
+                                .fixedSize(horizontal: false, vertical: true)
+                            #if PERSONAL
+                            if let traceCoverage {
+                                SavedTraceIcon(coverage: traceCoverage)
+                            }
+                            #endif
+                        }
                         Text(session.startDate.formatted(date: .omitted, time: .shortened))
                             .font(.caption.weight(.medium))
                             .fontDesign(.rounded)
@@ -454,6 +470,11 @@ struct RunCalendarView<Row: View>: View {
                                 .font(.subheadline.weight(.semibold))
                                 .foregroundStyle(.primary)
                                 .lineLimit(2)
+                            #if PERSONAL
+                            if let traceCoverage {
+                                SavedTraceIcon(coverage: traceCoverage)
+                            }
+                            #endif
                             Spacer(minLength: RunLabSpacing.xs)
                             Text(session.startDate.formatted(date: .omitted, time: .shortened))
                                 .font(.caption.weight(.medium))
@@ -503,6 +524,11 @@ struct RunCalendarView<Row: View>: View {
             parts.append(session.activityTitle)
         }
         parts.append(session.startDate.formatted(date: .omitted, time: .shortened))
+        #if PERSONAL
+        if let traceCoverage = traceCoverage(for: session) {
+            parts.append(traceCoverage.accessibilityText)
+        }
+        #endif
         if let distance = session.displayDistance {
             parts.append(WorkoutTelemetryFormatting.formatDistance(meters: distance.value, activity: session.activity, units: units))
         }
@@ -720,4 +746,10 @@ struct RunCalendarView<Row: View>: View {
         }
         return result.isEmpty ? [currentMonth] : result
     }
+
+    #if PERSONAL
+    private func traceCoverage(for session: MatchedRunSession) -> TraceCoverage? {
+        TraceCoverage.best(for: session, enabled: personalMode, traces: recorder.saved)
+    }
+    #endif
 }
