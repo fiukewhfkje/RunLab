@@ -173,7 +173,83 @@ public struct SegmentAnalysisResult: Codable, Sendable, Equatable {
     public let provenance: MeasurementProvenance
 }
 
+public enum WorkoutHeartRateSource: Sendable, Equatable {
+    case watch
+    case treadmill
+}
+
+public struct WorkoutHeartRateDisplay: Sendable, Equatable {
+    public let averageBPM: Double
+    public let source: WorkoutHeartRateSource
+
+    public init(averageBPM: Double, source: WorkoutHeartRateSource) {
+        self.averageBPM = averageBPM
+        self.source = source
+    }
+}
+
 public enum WorkoutAnalyzer: Sendable {
+    public static func displayHeartRate(
+        session: MatchedRunSession,
+        analysis: WorkoutAnalysisSnapshot? = nil
+    ) -> WorkoutHeartRateDisplay? {
+        if let watchBPM = analysis?.averageHeartRateBPM, watchBPM.isFinite, watchBPM > 0 {
+            return WorkoutHeartRateDisplay(averageBPM: watchBPM, source: .watch)
+        }
+        if analysis?.averageHeartRateBPM != nil || analysis == nil, let watch = session.healthKitWorkout {
+            if !session.isRun, let summaryBPM = watch.workoutAverageHeartRateBPM, summaryBPM.isFinite, summaryBPM > 0 {
+                return WorkoutHeartRateDisplay(averageBPM: summaryBPM, source: .watch)
+            }
+            if let watchMean = RunData(session).hearts.map(\.bpm).runMean, watchMean.isFinite, watchMean > 0 {
+                return WorkoutHeartRateDisplay(averageBPM: watchMean, source: .watch)
+            }
+        }
+        if let treadmillBPM = treadmillAverageHeartRateBPM(session: session) {
+            return WorkoutHeartRateDisplay(averageBPM: treadmillBPM, source: .treadmill)
+        }
+        return nil
+    }
+
+    static func treadmillAverageHeartRateBPM(session: MatchedRunSession) -> Double? {
+        guard let belt = session.treadmillSession, !belt.samples.isEmpty else { return nil }
+        let shift = session.matchMetadata?.clockOffsetSeconds ?? 0
+        let manualPauses = SourceDeduplicator.mergedWindows(belt.manualPauseIntervals ?? [])
+        let watchPauses = (session.healthKitWorkout?.pauseIntervals ?? []).map {
+            TimeIntervalWindow(start: $0.start.addingTimeInterval(-shift), end: $0.end.addingTimeInterval(-shift))
+        }
+        let pauses = SourceDeduplicator.mergedWindows(manualPauses + watchPauses)
+        let interruptions = belt.interruptionIntervals
+        let resumptions = Set(interruptions.map(\.end))
+        let window = belt.window
+
+        let values = belt.samples.compactMap { sample -> Double? in
+            guard let bpm = sample.treadmillHeartRateBPM,
+                  bpm.isFinite,
+                  bpm >= SourceDeduplicator.minHeartRateBPM,
+                  bpm <= SourceDeduplicator.maxHeartRateBPM else {
+                return nil
+            }
+            guard window.start <= sample.timestamp, sample.timestamp <= window.end else {
+                return nil
+            }
+            guard ![.stale, .insufficientData, .paused].contains(sample.qualityFlag) else {
+                return nil
+            }
+            if sample.qualityFlag == .gap && !resumptions.contains(sample.timestamp) {
+                return nil
+            }
+            if pauses.contains(where: { $0.start <= sample.timestamp && sample.timestamp < $0.end }) {
+                return nil
+            }
+            if interruptions.contains(where: { $0.start < sample.timestamp && sample.timestamp < $0.end }) {
+                return nil
+            }
+            return bpm
+        }
+
+        return values.runMean
+    }
+
     public static func analyzeSegment(session: MatchedRunSession, startElapsedSeconds: Double,
                                       endElapsedSeconds: Double, profile: UserPhysiologyProfile = .init()) -> SegmentAnalysisResult {
         let data = RunData(session)

@@ -25,8 +25,6 @@ struct RootTabView: View {
     @State private var labDeepLink: LabDeepLink?
     @State private var workoutsResetToken = UUID()
     @State private var showingSettings: Bool = false
-    @State private var previewAfterSettings = false
-    @State private var previewingOnboarding = false
     @State private var showingManualEntry: Bool = false
 
     var body: some View {
@@ -122,34 +120,12 @@ struct RootTabView: View {
             .tabItem { Label("Progress", systemImage: "chart.line.uptrend.xyaxis") }
             .tag(RootTab.lab)
         }
-        .sheet(isPresented: $showingSettings, onDismiss: {
-            guard previewAfterSettings else { return }
-            previewAfterSettings = false
-            previewingOnboarding = true
-        }) {
-            #if DEBUG
+        .sheet(isPresented: $showingSettings) {
             SettingsSheetView(
                 appStore: appStore,
                 localStore: localStore,
-                healthAvailable: healthService.isHealthDataAvailable,
-                onPreviewOnboarding: {
-                    previewAfterSettings = true
-                    showingSettings = false
-                }
+                healthAvailable: healthService.isHealthDataAvailable
             )
-            #else
-            SettingsSheetView(
-                appStore: appStore,
-                localStore: localStore,
-                healthAvailable: healthService.isHealthDataAvailable,
-                onPreviewOnboarding: nil
-            )
-            #endif
-        }
-        .fullScreenCover(isPresented: $previewingOnboarding) {
-            OnboardingSheetView(healthService: healthService, isPreview: true) {
-                previewingOnboarding = false
-            }
         }
         .sheet(isPresented: $showingManualEntry) {
             ManualConsoleEntrySheet(appStore: appStore, existingSessionID: nil)

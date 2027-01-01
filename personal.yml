@@ -1,0 +1,11 @@
+include:
+  - project.yml
+name: RunLabPersonal
+targets:
+  RunLab:
+    sources:
+      - path: research/Recorder/Sources
+    settings:
+      base:
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) PERSONAL"
+        INFOPLIST_FILE: research/Recorder/Info.plist

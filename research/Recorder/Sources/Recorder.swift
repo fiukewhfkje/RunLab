@@ -1,45 +1,78 @@
 import SwiftUI
 import CoreBluetooth
 
-@main
-struct TraceApp: App {
-    @StateObject private var recorder = Recorder()
+struct PersonalModeSwitch: View {
+    @AppStorage("personalMode") private var enabled = true
+    @ObservedObject private var recorder = Recorder.shared
+
+    var body: some View {
+        Toggle("Personal mode", isOn: $enabled)
+            .disabled(recorder.active)
+            .accessibilityHint("Shows the T6 recorder on Overview. Saved workouts stay on this phone.")
+    }
+}
+
+struct TraceControl: View {
+    @AppStorage("personalMode") private var enabled = true
+    @ObservedObject private var recorder = Recorder.shared
     @Environment(\.scenePhase) private var phase
 
-    var body: some Scene {
-        WindowGroup {
-            VStack(alignment: .leading, spacing: 22) {
-                Label("RunLab Trace", systemImage: "waveform.path.ecg")
-                    .font(.headline).foregroundStyle(.secondary)
-                Spacer()
-                Text(recorder.status).font(.largeTitle.bold())
-                Text("\(recorder.count) readings saved")
-                    .font(.title3.monospacedDigit())
-                Text("Start before the belt moves. Each run saves separately on this iPhone. Recording ends on disconnect or after 90 seconds without movement.")
-                    .foregroundStyle(.secondary)
-                Spacer()
+    var body: some View {
+        if enabled {
+            VStack(alignment: .leading, spacing: 4) {
                 Button {
                     if recorder.active { recorder.stop() } else { recorder.start() }
                 } label: {
-                    Label(recorder.active ? "Finish" : "Record T6", systemImage: recorder.active ? "stop.fill" : "record.circle")
-                        .font(.headline).frame(maxWidth: .infinity, minHeight: 48)
+                    Label(recorder.active ? "Finish recording" : "Record T6",
+                          systemImage: recorder.active ? "stop.circle.fill" : "record.circle")
+                        .frame(minHeight: 44)
                 }
-                .buttonStyle(.borderedProminent)
-                .tint(Color(red: 0.78, green: 1, blue: 0.18))
-                .foregroundStyle(.black)
+                if let status = recorder.status {
+                    Text(status).font(.subheadline).foregroundStyle(.secondary)
+                }
             }
-            .padding(28)
-            .preferredColorScheme(.dark)
-            .onChange(of: phase) { _, value in
+            .onChange(of: phase, initial: true) { _, value in
                 if value == .active { recorder.checkTimeout() }
             }
         }
     }
 }
 
-final class Recorder: NSObject, ObservableObject, CBCentralManagerDelegate, CBPeripheralDelegate {
-    @Published private(set) var status = "Ready"
-    @Published private(set) var count = 0
+struct SavedTraceLabel: View {
+    let start: Date
+    let end: Date
+    @AppStorage("personalMode") private var enabled = true
+    @ObservedObject private var recorder = Recorder.shared
+
+    var body: some View {
+        if enabled && recorder.saved.contains(where: { interval in
+            let overlap = min(interval.end, end).timeIntervalSince(max(interval.start, start))
+            return overlap > 0 && overlap >= min(interval.duration, end.timeIntervalSince(start)) / 2
+        }) {
+            Label("T6 trace saved on this iPhone", systemImage: "checkmark.circle")
+                .font(.subheadline).foregroundStyle(.secondary)
+        }
+    }
+}
+
+@MainActor
+final class Recorder: NSObject, ObservableObject, @preconcurrency CBCentralManagerDelegate, @preconcurrency CBPeripheralDelegate {
+    static let shared = Recorder()
+    private static let folder = URL.applicationSupportDirectory.appending(path: "Traces", directoryHint: .isDirectory)
+    @Published private(set) var saved = readIntervals()
+    @Published private(set) var status: String?
+
+    private static func readIntervals() -> [DateInterval] {
+        let keys: Set<URLResourceKey> = [.creationDateKey, .contentModificationDateKey, .fileSizeKey]
+        let files = try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: Array(keys))
+        return (files ?? []).compactMap { url in
+            guard url.pathExtension == "jsonl", let info = try? url.resourceValues(forKeys: keys),
+                  let start = info.creationDate, let end = info.contentModificationDate,
+                  end >= start, (info.fileSize ?? 0) > 100 else { return nil }
+            return DateInterval(start: start, end: end)
+        }
+    }
+    private var count = 0
     @Published private(set) var active = false
     private var central: CBCentralManager?
     private var device: CBPeripheral?
@@ -56,7 +89,7 @@ final class Recorder: NSObject, ObservableObject, CBCentralManagerDelegate, CBPe
         count = 0
         status = "Finding T6…"
         deadline = Date().addingTimeInterval(120)
-        timer = Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] _ in self?.checkTimeout() }
+        timer = Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] _ in Task { @MainActor in self?.checkTimeout() } }
         central = CBCentralManager(delegate: self, queue: .main)
     }
 
@@ -74,9 +107,10 @@ final class Recorder: NSObject, ObservableObject, CBCentralManagerDelegate, CBPe
         device = nil
         central?.delegate = nil
         central = nil
-        status = message ?? (count > 0 ? "Saved" : "No movement recorded")
+        status = message ?? (count > 0 ? "Trace saved on this iPhone" : "No movement recorded")
         do { try file?.close() } catch { status = "Check saved trace" }
         file = nil
+        saved = Self.readIntervals()
     }
 
     func centralManagerDidUpdateState(_ central: CBCentralManager) {
@@ -142,7 +176,7 @@ final class Recorder: NSObject, ObservableObject, CBCentralManagerDelegate, CBPe
         if moving { deadline = Date().addingTimeInterval(90) }
         do {
             if file == nil {
-                var folder = URL.applicationSupportDirectory.appending(path: "Traces", directoryHint: .isDirectory)
+                var folder = Self.folder
                 try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
                 var values = URLResourceValues()
                 values.isExcludedFromBackup = true
@@ -157,7 +191,8 @@ final class Recorder: NSObject, ObservableObject, CBCentralManagerDelegate, CBPe
                        "timestampISO8601": Date().ISO8601Format(.iso8601(timeZone: .gmt, includingFractionalSeconds: true))]
             try file?.write(contentsOf: JSONEncoder().encode(row) + Data([10]))
             count += 1
-            status = moving ? "Recording" : "Belt stopped"
+            let next = moving ? "Recording" : "Belt stopped"
+            if status != next { status = next }
         } catch { stop("Save failed · check storage") }
     }
 }

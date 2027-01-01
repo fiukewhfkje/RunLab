@@ -24,6 +24,9 @@ struct OverviewTabView: View {
         NavigationStack(path: $navPath) {
             ScrollView {
                 VStack(alignment: .leading, spacing: RunLabSpacing.lg) {
+                    #if PERSONAL
+                    TraceControl()
+                    #endif
                     if let notice = appStore.statusNotice {
                         SyncStatusBanner(
                             tone: bannerTone(for: notice.tone),

@@ -194,4 +194,124 @@ struct AuditRegressionTests {
         }
         #expect(!fm.fileExists(atPath: legacyPNG.path))
     }
+
+    @Test func displayHeartRateUsesValidTreadmillOnlyWhenWatchUnavailable() {
+        let start = fixtures.date
+        let end = start.addingTimeInterval(60)
+        func sample(_ offset: TimeInterval, _ bpm: Double?, quality: QualityFlag = .good) -> TreadmillSample {
+            TreadmillSample(
+                timestamp: start.addingTimeInterval(offset),
+                elapsedMonotonicSeconds: max(0, offset),
+                treadmillHeartRateBPM: bpm,
+                qualityFlag: quality
+            )
+        }
+
+        var belt = TreadmillSessionRecord(
+            startDate: start,
+            endDate: end,
+            captureMode: .ftmsLive,
+            samples: [
+                sample(-1, 200),
+                sample(0, 140),
+                sample(2, nil),
+                sample(4, 0),
+                sample(6, -10),
+                sample(8, .nan),
+                sample(9, .infinity),
+                sample(10, 24),
+                sample(11, 255),
+                sample(12, 160, quality: .partial),
+                sample(15, 190),
+                sample(20, 195),
+                sample(25, 185, quality: .stale),
+                sample(26, 185, quality: .insufficientData),
+                sample(27, 185, quality: .paused),
+                sample(28, 185, quality: .gap),
+                sample(35, 130),
+                sample(40, 199),
+                sample(45, 150, quality: .gap),
+                sample(60, 170),
+                sample(61, 200)
+            ],
+            interruptionIntervals: [
+                TimeIntervalWindow(start: start.addingTimeInterval(35), end: start.addingTimeInterval(45))
+            ]
+        )
+        belt.manualPauseIntervals = [
+            TimeIntervalWindow(start: start.addingTimeInterval(15), end: start.addingTimeInterval(25))
+        ]
+
+        let treadmillOnly = MatchedRunSession(title: "Treadmill Run", treadmillSession: belt)
+        #expect(!treadmillOnly.hasDistinctDisplayTitle)
+        let treadmillAnalysis = WorkoutAnalyzer.analyze(session: treadmillOnly)
+        #expect(treadmillAnalysis.averageHeartRateBPM == nil)
+        #expect(WorkoutAnalyzer.displayHeartRate(session: treadmillOnly, analysis: nil)
+            == WorkoutHeartRateDisplay(averageBPM: 150, source: .treadmill))
+        #expect(WorkoutAnalyzer.displayHeartRate(session: treadmillOnly, analysis: treadmillAnalysis)
+            == WorkoutHeartRateDisplay(averageBPM: 150, source: .treadmill))
+
+        let invalidOnly = MatchedRunSession(treadmillSession: TreadmillSessionRecord(
+            startDate: start,
+            endDate: end,
+            captureMode: .ftmsLive,
+            samples: [sample(0, 0), sample(5, nil), sample(10, 255)]
+        ))
+        #expect(WorkoutAnalyzer.displayHeartRate(session: invalidOnly, analysis: nil) == nil)
+
+        let manualOnly = MatchedRunSession(treadmillSession: TreadmillSessionRecord(
+            startDate: start,
+            endDate: end,
+            captureMode: .manualConsole,
+            manualEntry: ManualConsoleEntry(totalDistanceMeters: 3000)
+        ))
+        #expect(WorkoutAnalyzer.displayHeartRate(session: manualOnly, analysis: nil) == nil)
+
+        let matchedWithWatchHR = fixtures.run(60, hr: { _ in 152 })
+        var matchedBelt = matchedWithWatchHR.treadmillSession!
+        matchedBelt.samples = matchedBelt.samples.map {
+            var updated = $0
+            updated.treadmillHeartRateBPM = 135
+            return updated
+        }
+        let matchedBoth = MatchedRunSession(
+            healthKitWorkout: matchedWithWatchHR.healthKitWorkout,
+            treadmillSession: matchedBelt
+        )
+        #expect(WorkoutAnalyzer.displayHeartRate(session: matchedBoth, analysis: nil)
+            == WorkoutHeartRateDisplay(averageBPM: 152, source: .watch))
+        #expect(WorkoutAnalyzer.displayHeartRate(session: matchedBoth, analysis: WorkoutAnalyzer.analyze(session: matchedBoth))
+            == WorkoutHeartRateDisplay(averageBPM: 152, source: .watch))
+
+        var watchNoHR = HealthKitWorkoutRecord(
+            startDate: start.addingTimeInterval(10),
+            endDate: start.addingTimeInterval(70),
+            pauseIntervals: [TimeIntervalWindow(start: start.addingTimeInterval(20), end: start.addingTimeInterval(30))],
+            heartRateSamples: []
+        )
+        let offsetBelt = TreadmillSessionRecord(
+            startDate: start,
+            endDate: end,
+            captureMode: .ftmsLive,
+            samples: [sample(5, 140), sample(15, 190), sample(25, 160)]
+        )
+        let matchedNoWatchHR = MatchedRunSession(
+            healthKitWorkout: watchNoHR,
+            treadmillSession: offsetBelt,
+            matchMetadata: SessionMatchMetadata(overlapSeconds: 60, overlapRatio: 1, clockOffsetSeconds: 10)
+        )
+        #expect(WorkoutAnalyzer.displayHeartRate(session: matchedNoWatchHR, analysis: WorkoutAnalyzer.analyze(session: matchedNoWatchHR))
+            == WorkoutHeartRateDisplay(averageBPM: 150, source: .treadmill))
+
+        watchNoHR.activity = .walking
+        watchNoHR.workoutAverageHeartRateBPM = 0
+        watchNoHR.heartRateSamples = [HeartRateSample(timestamp: start.addingTimeInterval(15), bpm: 112)]
+        let invalidSummaryWalk = MatchedRunSession(
+            healthKitWorkout: watchNoHR,
+            treadmillSession: offsetBelt,
+            matchMetadata: SessionMatchMetadata(overlapSeconds: 60, overlapRatio: 1, clockOffsetSeconds: 10)
+        )
+        #expect(WorkoutAnalyzer.displayHeartRate(session: invalidSummaryWalk, analysis: WorkoutAnalyzer.analyze(session: invalidSummaryWalk))
+            == WorkoutHeartRateDisplay(averageBPM: 112, source: .watch))
+    }
 }

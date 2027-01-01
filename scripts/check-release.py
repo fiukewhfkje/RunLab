@@ -17,7 +17,7 @@ for key in ("com.apple.developer.healthkit", "com.apple.developer.healthkit.back
         sys.exit(f"Missing {key}")
 for binary in [app / info["CFBundleExecutable"], *app.glob("*.dylib")]:
     data = binary.read_bytes()
-    for label in (b"Preview Onboarding", b"BLE Diagnostics", b"Start Replay"):
+    for label in (b"Preview Onboarding", b"BLE Diagnostics", b"Start Replay", b"Record T6", b"Personal mode"):
         if label in data:
             sys.exit(f"Developer control found in {binary.name}: {label.decode()}")
 print("Signature, privacy descriptions, HealthKit entitlements and developer label checks passed.")

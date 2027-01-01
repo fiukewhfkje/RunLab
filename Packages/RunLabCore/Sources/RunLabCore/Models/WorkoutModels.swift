@@ -673,8 +673,11 @@ public extension MatchedRunSession {
     }
 
     var hasDistinctDisplayTitle: Bool {
-        displayTitle.trimmingCharacters(in: .whitespacesAndNewlines)
-            .caseInsensitiveCompare(activityTitle.trimmingCharacters(in: .whitespacesAndNewlines)) != .orderedSame
+        let name = displayTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+        if activity.supportsTreadmill, name.caseInsensitiveCompare("Treadmill " + activity.name) == .orderedSame {
+            return false
+        }
+        return name.caseInsensitiveCompare(activityTitle.trimmingCharacters(in: .whitespacesAndNewlines)) != .orderedSame
     }
 
     var activityTitle: String {

@@ -450,13 +450,10 @@ struct WorkoutsTabView: View {
                                     .foregroundStyle(.primary)
                                     .fixedSize(horizontal: false, vertical: true)
                             }
-                            HStack(spacing: 4) {
-                                sourceCue(session)
-                                Text(session.startDate, format: .dateTime.month(.abbreviated).day())
-                                    .font(.caption.weight(.medium))
-                                    .fontDesign(.rounded)
-                                    .foregroundStyle(.secondary)
-                            }
+                            Text(session.startDate, format: .dateTime.month(.abbreviated).day())
+                                .font(.caption.weight(.medium))
+                                .fontDesign(.rounded)
+                                .foregroundStyle(.secondary)
                         }
                     } else {
                         HStack(alignment: .firstTextBaseline, spacing: RunLabSpacing.xs) {
@@ -466,14 +463,11 @@ struct WorkoutsTabView: View {
                                 .lineLimit(2)
                                 .fixedSize(horizontal: false, vertical: true)
                             Spacer(minLength: RunLabSpacing.xs)
-                            HStack(spacing: 4) {
-                                sourceCue(session)
-                                Text(session.startDate, format: .dateTime.month(.abbreviated).day())
-                                    .font(.caption.weight(.medium))
-                                    .fontDesign(.rounded)
-                                    .foregroundStyle(.secondary)
-                                    .lineLimit(1)
-                            }
+                            Text(session.startDate, format: .dateTime.month(.abbreviated).day())
+                                .font(.caption.weight(.medium))
+                                .fontDesign(.rounded)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
                             .layoutPriority(1)
                         }
                     }
@@ -608,55 +602,6 @@ struct WorkoutsTabView: View {
         return WorkoutTelemetryFormatting.formatDistance(meters: distance.value, activity: session.activity, units: appStore.preferences.units)
     }
 
-    private func sourceDescription(_ session: MatchedRunSession) -> String? {
-        if session.isMatched {
-            return session.treadmillSession?.manualEntry != nil ? "Watch + Manual" : "Watch + Treadmill"
-        }
-        if session.healthKitWorkout != nil {
-            return "Watch"
-        }
-        if session.treadmillSession?.manualEntry != nil {
-            return "Manual"
-        }
-        if session.treadmillSession != nil {
-            return "Treadmill"
-        }
-        return nil
-    }
-
-    @ViewBuilder
-    private func sourceCue(_ session: MatchedRunSession) -> some View {
-        if session.isMatched {
-            let isManual = session.treadmillSession?.manualEntry != nil
-            HStack(spacing: 2) {
-                Image(systemName: "applewatch")
-                Image(systemName: isManual ? "pencil.line" : session.activitySymbol)
-            }
-            .font(.caption)
-            .imageScale(.small)
-            .foregroundStyle(.secondary)
-            .accessibilityHidden(true)
-        } else if session.healthKitWorkout != nil {
-            Image(systemName: "applewatch")
-                .font(.caption)
-                .imageScale(.small)
-                .foregroundStyle(.secondary)
-                .accessibilityHidden(true)
-        } else if session.treadmillSession?.manualEntry != nil {
-            Image(systemName: "pencil.line")
-                .font(.caption)
-                .imageScale(.small)
-                .foregroundStyle(.secondary)
-                .accessibilityHidden(true)
-        } else if session.treadmillSession != nil {
-            Image(systemName: session.activitySymbol)
-                .font(.caption)
-                .imageScale(.small)
-                .foregroundStyle(.secondary)
-                .accessibilityHidden(true)
-        }
-    }
-
     private struct MetricItem: Identifiable {
         let id: String
         let text: String
@@ -705,12 +650,15 @@ struct WorkoutsTabView: View {
             }
         }
 
-        if let bpmDouble = analysis?.averageHeartRateBPM, bpmDouble.isFinite, bpmDouble > 0 {
-            let bpm = Int(bpmDouble.rounded())
+        if let heartRate = WorkoutAnalyzer.displayHeartRate(session: session, analysis: analysis) {
+            let bpm = Int(heartRate.averageBPM.rounded())
+            let treadmill = heartRate.source == .treadmill
             items.append(MetricItem(
                 id: "hr",
-                text: "\(bpm) bpm",
-                accessibilityText: "Average heart rate \(bpm) beats per minute",
+                text: treadmill && session.healthKitWorkout != nil ? "\(bpm) bpm (treadmill)" : "\(bpm) bpm",
+                accessibilityText: treadmill
+                    ? "Average treadmill heart rate \(bpm) beats per minute"
+                    : "Average heart rate \(bpm) beats per minute",
                 isHeartRate: true
             ))
         }
@@ -793,9 +741,7 @@ struct WorkoutsTabView: View {
             parts.append(session.activityTitle)
         }
         parts.append(session.startDate.formatted(date: .abbreviated, time: .omitted))
-        if let source = sourceDescription(session) {
-            parts.append(source)
-        }
+        parts.append(session.recordingSourceLabel)
         if distanceIsHero, let distance = session.displayDistance {
             parts.append(WorkoutTelemetryFormatting.formatDistance(meters: distance.value, activity: session.activity, units: appStore.preferences.units))
         } else {
@@ -829,5 +775,15 @@ struct WorkoutsTabView: View {
             defer { pending.remove(id) }
             do { try await operation() } catch { failure = error.localizedDescription }
         }
+    }
+}
+
+extension MatchedRunSession {
+    var recordingSourceLabel: String {
+        if isMatched {
+            return treadmillSession?.manualEntry != nil ? "Watch + Manual" : "Watch + Treadmill"
+        }
+        if healthKitWorkout != nil { return "Watch" }
+        return treadmillSession?.manualEntry != nil ? "Manual" : "Treadmill"
     }
 }

@@ -6,7 +6,6 @@ struct SettingsSheetView: View {
 
     let localStore: LocalSessionStore
     let healthAvailable: Bool
-    var onPreviewOnboarding: (() -> Void)? = nil
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.dismiss) private var dismiss
@@ -166,26 +165,13 @@ struct SettingsSheetView: View {
     var body: some View {
         NavigationStack {
             Form {
+                #if PERSONAL
+                PersonalModeSwitch()
+                #endif
                 displayAndUnitsSection
                 physiologyProfileSection
                 appleHealthSection
                 storageSection
-                #if DEBUG
-                if let onPreviewOnboarding {
-                    Section("Developer") {
-                        Button(action: onPreviewOnboarding) {
-                            Label {
-                                Text("Preview Onboarding")
-                                    .foregroundStyle(.primary)
-                            } icon: {
-                                Image(systemName: "rectangle.on.rectangle")
-                                    .foregroundStyle(.secondary)
-                            }
-                        }
-                        .disabled(isSaving || !edits.isEmpty || saveError != nil)
-                    }
-                }
-                #endif
             }
             .scrollDismissesKeyboard(.interactively)
             .navigationTitle("Settings")

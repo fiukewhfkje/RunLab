@@ -207,6 +207,11 @@ struct WorkoutDetailView: View {
             VStack(alignment: .leading, spacing: RunLabSpacing.lg) {
                 heroSummary(run, analysis: analysis)
 
+                #if PERSONAL
+                if run.isIndoorFootWorkout && !run.isDemo {
+                    SavedTraceLabel(start: run.startDate, end: run.endDate)
+                }
+                #endif
                 warningsBanner(run)
 
                 if let analysis {
@@ -388,34 +393,10 @@ struct WorkoutDetailView: View {
     }
 
     private func sourceLabel(_ run: MatchedRunSession) -> some View {
-        let info: (symbols: [String], text: String) = {
-            if run.isMatched {
-                if run.treadmillSession?.manualEntry != nil {
-                    return (["applewatch", "pencil.line"], "Watch + Manual")
-                }
-                return (["applewatch", run.activitySymbol], "Watch + Treadmill")
-            } else if run.healthKitWorkout != nil {
-                return (["applewatch"], "Watch")
-            } else if run.treadmillSession?.manualEntry != nil {
-                return (["pencil.line"], "Manual")
-            } else {
-                return ([run.activitySymbol], "Treadmill")
-            }
-        }()
-
-        return HStack(spacing: 4) {
-            HStack(spacing: 2) {
-                ForEach(info.symbols, id: \.self) { symbol in
-                    Image(systemName: symbol)
-                        .imageScale(.small)
-                }
-            }
-            Text(info.text)
-        }
-        .font(.caption.weight(.medium))
-        .foregroundStyle(.secondary)
-        .lineLimit(1)
-        .layoutPriority(1)
+        Text(run.recordingSourceLabel)
+            .font(.caption.weight(.medium))
+            .foregroundStyle(.secondary)
+            .layoutPriority(1)
     }
 
     @ViewBuilder

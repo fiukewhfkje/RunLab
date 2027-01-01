@@ -14,3 +14,4 @@ research/*.xlsx
 .impeccable/config.local.json
 __pycache__/
 *.pyc
+RunLabPersonal.xcodeproj/
