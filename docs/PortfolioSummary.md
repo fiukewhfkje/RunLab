@@ -11,7 +11,7 @@
 Indoor treadmill runners using consumer hardware face three documented gaps:
 
 1. **Missing cardio-fitness estimates:** Apple Fitness excludes indoor treadmill workouts from Cardio Fitness (VO₂ max) and limits classifications to ages 18+.
-2. **Missing race-time predictions:** Strava excludes indoor treadmill runs from Performance Predictions.
+2. **Three-rung indoor sensor gap:** Running data degrades from full live Bluetooth telemetry (exact speed + second-by-second incline) → GymKit/NFC (exact speed + total climb only, losing *when* hills occurred) → Watch-only (wrist-estimated speed + zero incline). Pairing `Record T6` with a **Watch-only** (non-NFC) run captures all three levels from one session by summing the T6 incline trace to simulate GymKit offline.
 3. **Uncharacterized sensor disagreement:** Apple Watch indoor distance relies on arm-swing modeling, while treadmill consoles reflect motor/belt speed settings. Without matched-interval logging, runners cannot even measure signed Watch-vs-treadmill disagreement (`100 × (Watch − treadmill) / treadmill`) — let alone tell whether disagreement grows with speed.
 
 RunLab treats **measurement honesty** as a primary systems constraint: it distinguishes **Measured**, **Manual Input**, **Derived**, and **Experimental Estimate** figures, withholds estimates when physiological or coverage gates fail, and omits coaching bloat (no training zones, target paces, or RPE prompts).
@@ -29,10 +29,10 @@ RunLab separates pure computational logic from Apple hardware APIs via a cross-p
 | **Read-only FTMS BLE *(archived)*** | Archived `FTMSTreadmillManager` (`pre-bluetooth-removal`) read `0x1826` / `0x2ACC` and subscribed to `0x2ACD` only — zero `0x2AD9` writes (removed from consumer build) | Console retains sole control of belt speed and incline; honors inverted Bit 0 ("More Data") |
 | **Single-source deduplication** | `SourceDeduplicator` picks owning Watch → best-coverage Watch → single fallback | Prevents Watch + pocketed iPhone step counts from doubling cadence |
 | **Physiological timestamp fidelity** | `SessionMatcher` (core package; legacy UI archived at `pre-bluetooth-removal`) matches absolute overlap with user confirmation; **zero auto-shifting** | Aligning HR peaks to belt changes erases true physiological lag and corrupts HRR |
-| **Decoupled race predictions** | `RaceTimePredictor` (Riegel `k = 1.06` / `1.08`) uses measured/flat-equivalent efforts only | Prevents ±5–12 mL/kg/min VO₂ max error from contaminating race-time predictions |
+| **Removed heuristic race predictor** | Removed `RaceTimePredictor` (archived in Git history) | Avoided shipping inconsistent submaximal Riegel effort-reserve predictions from indoor-only jogs while ignoring outdoor runs |
 | **Local isolation & privacy** | `LocalSessionStore` uses atomic writes, `isExcludedFromBackup`, `completeUnlessOpen`, and `.syntheticDemo` quarantine; `scripts/check-release.py` verifies `ITSAppUsesNonExemptEncryption = NO` and absence of `CoreBluetooth` / `SavedTraceLabel` / `T6 trace saved` | Demo Mode runs stay strictly in memory; `ExportPrivacySanitizer` scrubs MACs, UUIDs, and serials |
 
-**Software Verification:** `swift test --package-path Packages/RunLabCore --jobs 2` prints **`179 tests in 23 suites`** without a simulator, including:
+**Software Verification:** `swift test --package-path Packages/RunLabCore --jobs 2` prints **`178 tests in 23 suites`** without a simulator, including:
 - **3-hour end-to-end matched-run stress test** (full analysis + strict-width CSV export)
 - **30-operation concurrent actor storage stress test** (race-free persistence & backup exclusion)
 - **13 Python-to-Swift numerical parity vectors** (`10` VO₂ stage lists + `3` HR-deflection curves, tolerance `< 1e-6`)

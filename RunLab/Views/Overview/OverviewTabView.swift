@@ -15,8 +15,6 @@ struct OverviewTabView: View {
     @ScaledMetric(relativeTo: .largeTitle) private var heroDistanceSize: CGFloat = 42
     @ScaledMetric(relativeTo: .title) private var bentoNumberSize: CGFloat = 32
     @State private var navPath: [UUID] = []
-    @State private var inspectedRacePrediction: InspectedRacePrediction?
-    @State private var pendingAnchorRunID: UUID?
 
     private var units: UnitPreference {
         appStore.preferences.units
@@ -65,27 +63,6 @@ struct OverviewTabView: View {
             }
             .toolbar {
                 toolbarContent
-            }
-            .sheet(
-                item: $inspectedRacePrediction,
-                onDismiss: {
-                    if let id = pendingAnchorRunID {
-                        pendingAnchorRunID = nil
-                        if navPath.last != id {
-                            navPath.append(id)
-                        }
-                    }
-                }
-            ) { inspected in
-                RacePredictionDetailSheet(
-                    predictionSet: inspected.predictionSet,
-                    units: units,
-                    quality: inspected.quality,
-                    onOpenAnchorSession: { anchorID in
-                        pendingAnchorRunID = anchorID
-                        inspectedRacePrediction = nil
-                    }
-                )
             }
         }
     }
@@ -179,8 +156,6 @@ struct OverviewTabView: View {
         if appStore.activeSessions.contains(where: \.isRun) || !appStore.activeOutdoorVO2Samples.isEmpty {
             trendsSection
         }
-
-        racePredictionsSection
 
         if appStore.activeSessions.count > 1 {
             recentWorkoutsSection
@@ -540,97 +515,6 @@ struct OverviewTabView: View {
         .accessibilityHint(accessibilityHint)
     }
 
-    // MARK: - Race Times
-
-    @ViewBuilder
-    private var racePredictionsSection: some View {
-        if case .available(let predictionSet, _, let quality, _, _) = appStore.racePredictions {
-            VStack(alignment: .leading, spacing: RunLabSpacing.sm) {
-                sectionHeaderLink(
-                    "Race Estimates",
-                    actionLabel: "Details",
-                    hint: "Shows time ranges and anchor run."
-                ) {
-                    inspectedRacePrediction = InspectedRacePrediction(predictionSet: predictionSet, quality: quality)
-                }
-
-                Button {
-                    inspectedRacePrediction = InspectedRacePrediction(predictionSet: predictionSet, quality: quality)
-                } label: {
-                    racePredictionsGrid(predictionSet.predictions)
-                        .padding(RunLabSpacing.lg)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .runLabSurface()
-                }
-                .buttonStyle(.plain)
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel(racePredictionsAccessibilityLabel(predictionSet: predictionSet, quality: quality))
-                .accessibilityAddTraits(.isButton)
-                .accessibilityHint("Shows time ranges and anchor run.")
-            }
-        }
-    }
-
-    @ViewBuilder
-    private func racePredictionsGrid(_ predictions: [RacePrediction]) -> some View {
-        if dynamicTypeSize.isAccessibilitySize {
-            VStack(alignment: .leading, spacing: RunLabSpacing.md) {
-                ForEach(Array(predictions.enumerated()), id: \.element.id) { index, prediction in
-                    racePredictionCell(prediction)
-                    if index < predictions.count - 1 {
-                        Divider()
-                    }
-                }
-            }
-        } else {
-            let rows = stride(from: 0, to: predictions.count, by: 2).map { start in
-                Array(predictions[start..<min(start + 2, predictions.count)])
-            }
-            VStack(spacing: 0) {
-                ForEach(Array(rows.enumerated()), id: \.offset) { rowIndex, row in
-                    HStack(alignment: .top, spacing: RunLabSpacing.lg) {
-                        racePredictionCell(row[0])
-                        if row.count > 1 {
-                            Divider()
-                                .frame(height: 44)
-                            racePredictionCell(row[1])
-                        } else {
-                            Spacer()
-                                .frame(maxWidth: .infinity)
-                        }
-                    }
-                    .padding(.vertical, 4)
-
-                    if rowIndex < rows.count - 1 {
-                        Divider()
-                            .padding(.vertical, RunLabSpacing.xs)
-                    }
-                }
-            }
-        }
-    }
-
-    private func racePredictionCell(_ prediction: RacePrediction) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(prediction.distance.raceLabel)
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(.secondary)
-            Text(RunLabFormatting.formatDuration(seconds: prediction.predictedSeconds))
-                .font(.title2.weight(.bold))
-                .fontDesign(.rounded)
-                .monospacedDigit()
-                .foregroundStyle(.primary)
-                .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
-                .minimumScaleFactor(0.8)
-            Text(RunLabFormatting.formatPace(metersPerSecond: prediction.predictedPaceMetersPerSecond, units: units))
-                .font(.caption.weight(.medium))
-                .fontDesign(.rounded)
-                .monospacedDigit()
-                .foregroundStyle(RunLabTheme.speed)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
     // MARK: - Recent Workouts
 
     private var recentWorkoutsSection: some View {
@@ -869,28 +753,6 @@ struct OverviewTabView: View {
         return parts.joined(separator: ". ")
     }
 
-    private func racePredictionsAccessibilityLabel(
-        predictionSet: RacePredictionSet,
-        quality: QualityFlag
-    ) -> String {
-        let items = predictionSet.predictions.map { prediction in
-            let predicted = RunLabFormatting.formatDuration(seconds: prediction.predictedSeconds)
-            let optimistic = RunLabFormatting.formatDuration(seconds: prediction.optimisticSeconds)
-            let conservative = RunLabFormatting.formatDuration(seconds: prediction.conservativeSeconds)
-            return "\(prediction.distance.displayName) \(predicted), range \(optimistic) to \(conservative)"
-        }
-        var parts: [String] = [
-            "Race times",
-            items.joined(separator: ". "),
-            "Source: \(MeasurementProvenance.experimentalEstimate.displayName)"
-        ]
-        if quality.showsWarningPill {
-            parts.append("Quality: \(quality.displayLabel)")
-        }
-        parts.append("Inspect anchor run and time ranges.")
-        return parts.joined(separator: ". ")
-    }
-
     private func workoutAccessibilityLabel(
         session: MatchedRunSession,
         analysis: WorkoutAnalysisSnapshot?
@@ -916,12 +778,6 @@ struct OverviewTabView: View {
 private struct ResolvedVO2Max {
     let estimate: VO2MaxEstimate
     let date: Date?
-}
-
-private struct InspectedRacePrediction: Identifiable {
-    let id = UUID()
-    let predictionSet: RacePredictionSet
-    let quality: QualityFlag
 }
 
 private struct OverviewSkeleton: View {

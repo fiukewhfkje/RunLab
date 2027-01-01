@@ -47,7 +47,7 @@ $$T_2 = T_1 \left(\frac{D_2}{D_1}\right)^{k}, \qquad k = 1.06\;\text{(1 Mi, 5K, 
 
 using conservative submaximal effort scaling (requiring sustained effort ≥ 12 min, ≥ 2 km, and ≥ 65% of assumed $\text{HR}_{\max}$, with speed adjustment capped at 10%) and widening optimistic/conservative uncertainty bands as extrapolation distance grows. The steeper half-marathon exponent reflects recreational-runner endurance decay reported by [Vickers & Vertosick (2016)](https://pubmed.ncbi.nlm.nih.gov/27570626/).
 
-**Architectural decoupling:** Race predictions **never consume estimated VO₂max**. Anchors come directly from the runner's best eligible measured/flat-equivalent indoor distance-time effort, preventing the ±5–12 mL/kg/min individual error of submaximal VO₂max extrapolation from contaminating race predictions. These predictions remain labeled **Experimental Estimate** and omit environmental/outdoor factors (wind, hills, pacing, drafting, and heat).
+**Status (removed):** RunLab previously prototyped Riegel (1981) race predictions anchored on indoor-only efforts with a capped 10% submaximal effort-reserve heuristic and removed the feature after audit because extrapolating race times from casual indoor jogs while ignoring outdoor runs was not consistent or standard enough to ship.
 
 ## 4. Submaximal VO₂max Validation (Trinity College Dublin Dataset)
 

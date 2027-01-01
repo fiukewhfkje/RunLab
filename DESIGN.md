@@ -215,7 +215,7 @@ RunLab separates hierarchy primarily through flat tonal stepping—adding only a
 - **Elevated Surface (Level 2):** `surfaceElevated` via `.runLabSurface(elevated: true)` (adds a subtle light-mode-only shadow: `Color.black.opacity(0.05)`, radius `10`, y `3`).
 - **Inset Surface:** `surfaceInset` for `RunLabSecondaryButtonStyle` capsules and inset controls.
 - **Banners & Tinted Chips:** Use translucent tinted washes (`0.10`–`0.14` opacity of the semantic hue) paired with matching `0.28` opacity `1pt` stroke borders on `SyncStatusBanner`.
-- **Export Preview & Range Marker:** `RunShareCardView.swift` applies an ambient shadow (`rgba(0, 0, 0, 0.32)`, radius `18pt`, offset `0, 10pt`) to the exported poster preview; `RacePredictionDetailSheet.swift` adds a small `3pt` tinted shadow under the range marker dot.
+- **Export Preview:** `RunShareCardView.swift` applies an ambient shadow (`rgba(0, 0, 0, 0.32)`, radius `18pt`, offset `0, 10pt`) to the exported poster preview.
 
 ### Motion Notes
 Motion is minimal and functional, respecting `accessibilityReduceMotion`. `RunLabPrimaryButtonStyle` and `RunLabSecondaryButtonStyle` use subtle press scale (`0.98`) and opacity shifts (`0.85`) when Reduce Motion is off. `OverviewSkeleton` uses a gentle pulsing opacity animation disabled when Reduce Motion is on.
@@ -253,7 +253,7 @@ Operational chrome for HealthKit sync state and zero-workout guidance.
 - **RunLabEmptyStateView:** Native `ContentUnavailableView` with an optional secondary `Log a Run` button (`RunLabSecondaryButtonStyle`).
 
 ### Core Screens & Flows
-- **`OverviewTabView` (`Overview` tab):** Displays `OverviewSkeleton` during launch/initial empty sync, `"Missing workouts?"` Health access hint card (with `Open Health` and `Don’t show again` after an empty full sync), `Latest Workout` hero card with optional flat-pace footer, running trends, indoor race predictions (`RacePredictionDetailSheet`), and recent workouts.
+- **`OverviewTabView` (`Overview` tab):** Displays `OverviewSkeleton` during launch/initial empty sync, `"Missing workouts?"` Health access hint card (with `Open Health` and `Don’t show again` after an empty full sync), `Latest Workout` hero card with optional flat-pace footer, running trends, and recent workouts.
 - **`WorkoutsTabView` (`Workouts` tab):** Segmented `List | Calendar` toggle (`RunCalendarView`), activity and `Review` filter chips, month-grouped workout rows, `WorkoutDetailView` (with `SynchronizedChartsView`, `SegmentInspectorView`, `RunShareCardView`), and delete dialogs distinguishing RunLab-only vs. RunLab & Health removal for exported manual runs/walks.
 - **`LabTabView` (`Progress` tab):** Segmented `Trends | PRs` picker (`TrendsAndComparisonSectionView`, `PersonalRecordsSectionView`) plus toolbar `Compare runs` sheet (`RunCompareView`).
 - **`OnboardingSheetView`:** Single-purpose first-run Apple Health read-only connection screen (`Connect Apple Health` / `Try Again`).

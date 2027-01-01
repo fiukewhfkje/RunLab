@@ -142,14 +142,10 @@ struct IntegrationPipelineTests {
         #expect(agreementSummary.points.count >= 6)
         #expect(agreementSummary.meanSignedPercent < 0)
 
-        // Verify Longitudinal VO2 & Race Predictions are available and tagged syntheticDemo
+        // Verify Longitudinal VO2 is available and tagged syntheticDemo
         let pooledVO2 = VO2MaxEstimator.estimateLongitudinal(sessions: cohort.sessions, profile: cohort.demoProfile, referenceDate: referenceDate)
         #expect(pooledVO2.isAvailable)
         #expect(pooledVO2.quality == .syntheticDemo)
-
-        let racePred = RaceTimePredictor.predict(sessions: cohort.sessions, profile: cohort.demoProfile, referenceDate: referenceDate)
-        #expect(racePred.isAvailable)
-        #expect(racePred.value?.predictions.count == 4)
 
         // Verify longitudinal CSV export works across entire cohort
         let exporter = CSVExporter()

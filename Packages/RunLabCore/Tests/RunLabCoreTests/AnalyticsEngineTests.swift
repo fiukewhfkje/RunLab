@@ -614,29 +614,6 @@ struct AnalyticsEngineTests {
         #expect(!LactateThresholdEstimator.estimateFromStages(points).isAvailable)
     }
 
-    @Test func racePrediction() throws {
-        let runA = run(720, hr: { _ in 188 })
-        let runB = run(720, speed: { _ in 2.8 }, hr: { _ in 188 })
-        let result = try #require(RaceTimePredictor.predict(sessions: [runB, runA], profile: profile, referenceDate: date).value)
-        #expect(result.anchorSessionID == runA.id)
-        #expect(result.usesFlatEquivalentAnchor)
-        #expect(result.predictions.count == 4)
-        for item in result.predictions {
-            let expected = 720 * pow(item.distance.meters / 2160, item.distance == .halfMarathon ? 1.08 : 1.06)
-            #expect(abs(item.predictedSeconds - expected) < 1e-8)
-            #expect(item.optimisticSeconds < expected && item.conservativeSeconds > expected)
-        }
-        let low = run(720, grade: { _ in nil }, hr: { _ in 130 })
-        let anchor = try #require(RaceTimePredictor.predict(sessions: [low], profile: profile, referenceDate: date).value)
-        #expect(!anchor.usesFlatEquivalentAnchor)
-        #expect(abs(anchor.predictions[0].predictedSeconds * 1.1 - result.predictions[0].predictedSeconds) < 1e-8)
-        for bad in [manual(), run(715), run(720, speed: { _ in 2.7 }), run(720, hr: { _ in 129 }), run(720, hr: { _ in nil })] {
-            #expect(!RaceTimePredictor.predict(sessions: [bad], profile: profile, referenceDate: date).isAvailable)
-        }
-        #expect(!RaceTimePredictor.predict(sessions: [runA], profile: .init(), referenceDate: date).isAvailable)
-        #expect(!RaceTimePredictor.predict(sessions: [runA], profile: profile, referenceDate: date.addingTimeInterval(57 * 86400)).isAvailable)
-    }
-
     @Test func recordsAndStats() throws {
         let recorded = run(3000, speed: { $0 < 500 ? 2 : 4 }, grade: { _ in 2 })
         let records = RecordsAndStatsEngine.personalRecords(sessions: [recorded])
@@ -710,7 +687,6 @@ struct AnalyticsEngineTests {
             #expect(snapshot.synchronizedTrace[0].estimatedVO2MLKgMin == 39.5)
             #expect(snapshot.synchronizedTrace[0].heartRateBPM == 150)
             #expect(snapshot.flatEquivalent.value?.actualDurationSeconds == (gap == 3 ? 995 : 990))
-            #expect(!RaceTimePredictor.predict(sessions: [session], profile: profile, referenceDate: date).isAvailable)
             // Elapsed-time (race-clock) PRs count the gap/pause inside the 10-minute window at 0 speed.
             #expect(RecordsAndStatsEngine.personalRecords(sessions: [session]).map(\.category) == [.fastestMile, .highestSpeed10Min, .longestDistance])
         }
@@ -924,8 +900,6 @@ struct AnalyticsEngineTests {
         #expect(results.contains { $0.cardiacDrift.quality == .syntheticDemo })
         #expect(results.contains { $0.intervals.value?.intervals.count == 5 && $0.intervals.value?.meanHRR60sBPM != nil })
         #expect(results.contains { $0.biomechanics.value?.averageStepLengthMeters != nil })
-        let races = RaceTimePredictor.predict(sessions: cohort.sessions, profile: cohort.demoProfile, referenceDate: date)
-        #expect(races.quality == .syntheticDemo)
         let stats = RecordsAndStatsEngine.evaluate(sessions: cohort.sessions, referenceDate: date)
         #expect(stats.quality == .syntheticDemo)
         let encoded = try JSONEncoder().encode(results)

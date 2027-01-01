@@ -56,11 +56,6 @@ public final class RunLabAppStore {
         guidance: nil,
         methodVersion: MethodVersion.vo2SubmaxLinear
     )
-    public private(set) var racePredictions: MetricAvailability<RacePredictionSet> = .unavailable(
-        reason: "No workouts loaded yet.",
-        guidance: nil,
-        methodVersion: MethodVersion.racePredictionRiegelEffort
-    )
     public private(set) var deviceAgreementSummary: MetricAvailability<DeviceAgreementSummary> = .unavailable(
         reason: "No matched Watch and treadmill runs yet.",
         guidance: nil,
@@ -919,7 +914,6 @@ public final class RunLabAppStore {
         let effectiveVO2: [UUID: MetricAvailability<VO2MaxEstimate>]
         let matchableIDs: Set<UUID>
         let vo2: MetricAvailability<VO2MaxEstimate>
-        let predictions: MetricAvailability<RacePredictionSet>
         let agreement: MetricAvailability<DeviceAgreementSummary>
         let stats: [RunScope: RunningStatsSummary]
 
@@ -938,7 +932,6 @@ public final class RunLabAppStore {
             let pooled = VO2MaxEstimator.estimateLongitudinal(sessions: sessions, profile: profile, referenceDate: now)
             let recent = sessions.filter { $0.isIndoorRun && (0...56 * 86400).contains(now.timeIntervalSince($0.startDate)) }
             vo2 = pooled.isAvailable ? pooled : recent.compactMap { snapshots[$0.id]?.vo2Max }.first(where: \.isAvailable) ?? pooled
-            predictions = RaceTimePredictor.predict(sessions: sessions, profile: profile, referenceDate: now)
             agreement = DeviceAgreementAnalyzer.summarize(sessions: sessions.filter(\.isIndoorRun))
             stats = Dictionary(uniqueKeysWithValues: RunScope.allCases.map { scope in
                 (scope, RecordsAndStatsEngine.summarize(sessions: sessions.filter(scope.includes), units: units, referenceDate: now))
@@ -972,7 +965,6 @@ public final class RunLabAppStore {
         effectiveVO2BySessionID = result.effectiveVO2
         matchableSessionIDs = result.matchableIDs
         longitudinalVO2Max = result.vo2
-        racePredictions = result.predictions
         deviceAgreementSummary = result.agreement
         statsByScope = result.stats
     }

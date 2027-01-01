@@ -262,30 +262,9 @@ Here is the intuition behind dividing by $r(i)$ (implemented in [`FlatEquivalent
 
 Look! Even though `+4%` and `−2%` have a positive average grade of **`+0.4%`**, summing segment-by-segment preserves the curve’s asymmetry. And RunLab’s strict rule: **incline must be explicitly measured for ≥ 80% of moving time** (or supplied as a manual console average / Watch treadmill elevation). **RunLab never silently fakes missing incline as `0%`.**
 
-### Decoupled Race Predictions (Riegel, 1981)
+### Race Predictions *(Removed)*
 
-Most running apps chain predictions together: *HR → VO₂ max → race time*. That’s dangerous — a ±5–12 mL/kg/min VO₂ max error would silently corrupt every race prediction!
-
-[`RaceTimePredictor.swift`](../Packages/RunLabCore/Sources/RunLabCore/Analytics/RaceTimePredictor.swift) **architecturally decouples** race times from VO₂ max. It grabs your best eligible sustained effort from the last **56 days** (`≥ 12 min`, `≥ 2 km`, `≥ 70%` HR coverage, `65%–100%` of assumed HRmax), uses **flat-equivalent time** when full grade exists, and applies **Riegel’s power law**:
-
-$$T_2 = \frac{T_1}{1 + \text{reserve}} \left(\frac{D_2}{D_1}\right)^{k}, \qquad \text{reserve} = \min\!\big(0.10,\; \max(0,\; 0.94 - \text{effort}) \times 0.35\big)$$
-
-- **`k = 1.06`** for 1 Mile, 5K, and 10K.
-- **`k = 1.08`** for Half Marathon (reflecting steeper endurance decay in recreational runners, Vickers & Vertosick 2016).
-- **10% cap on reserve scaling:** Keeps an easy jog from claiming an absurd marathon prediction.
-
-#### Worked Riegel Example (30:00 5K Anchor)
-
-- **At hard race effort (`effort ≥ 0.94`, `reserve = 0%`):**
-  - Predicted **10K:** `30 × (10 / 5)^1.06 = 62.55 min` → **`1:02:33`**
-  - Predicted **Half Marathon:** `30 × (21.0975 / 5)^1.08 = 142.04 min` → **`2:22:02`**
-- **At submaximal steady effort (`effort = 0.80`):**
-  - `reserve = min(0.10, (0.94 − 0.80) × 0.35) = 0.049` (**4.90%**) → effective 5K base `30 / 1.049 = 28.60 min`.
-- **At easy threshold (`effort = 0.65`):**
-  - Uncapped formula gives `0.1015` (10.15%) → **clamped to `10.00%`**.
-
-> **Why this matters / How to explain this in a BME interview:**
-> “Two runners with the exact same VO₂ max can finish a 5K minutes apart because of running economy. By anchoring Riegel directly to observed flat-equivalent pace — and strictly decoupling it from VO₂ max — we prevent VO₂ estimation errors from propagating downstream. Plus, refusing to assume `0%` when incline is missing avoids silently underestimating hilly treadmill work.”
+RunLab previously included a decoupled Riegel (1981) race predictor using submaximal indoor efforts and a capped 10% effort-reserve heuristic (`race_pred_riegel_effort_v1`). It was removed after review: extrapolating race times from casual indoor-only jogs while ignoring outdoor runs was not consistent or standard enough to keep in the app. The mathematical idea stays archived in Git history for reference.
 
 ---
 
@@ -411,7 +390,7 @@ Bluetooth treadmills broadcast raw little-endian bytes under **Fitness Machine S
 
 ## 8. Hardware Validation Roadmap & 30-Second Interview Points
 
-Everything above is **software-verified** (`Packages/RunLabCore` runs `179 tests in 23 suites`, including a 3-hour end-to-end stress test, concurrent actor storage stress tests, and 13 Python-to-Swift `< 1e-6` numerical parity vectors; 500-payload FTMS fuzzing ran in the archived `pre-bluetooth-removal` build) and **computationally benchmarked** on open lab data. **Physical consumer-hardware validation is the next phase** — never overclaim it as already finished!
+Everything above is **software-verified** (`Packages/RunLabCore` runs `178 tests in 23 suites`, including a 3-hour end-to-end stress test, concurrent actor storage stress tests, and 13 Python-to-Swift `< 1e-6` numerical parity vectors; 500-payload FTMS fuzzing ran in the archived `pre-bluetooth-removal` build) and **computationally benchmarked** on open lab data. **Physical consumer-hardware validation is the next phase** — never overclaim it as already finished!
 
 ### Next Phase: Live Hardware Pilot
 
@@ -424,7 +403,7 @@ Follow [`DeviceVerificationChecklist.md`](DeviceVerificationChecklist.md) with a
 ### Five Crisp 30-Second BME Interview Talking Points
 
 1. **Measurement Honesty Over Coaching Hype:**
-   > “Apple Fitness skips indoor VO₂ max and Strava skips indoor race predictions. I built RunLab to show where each figure comes from (`Measured`, `Manual`, `Derived`, `Experimental`), withholds outputs when gates fail, and refuses to pretend Watch or treadmill distance is ground truth — reporting signed disagreement instead.”
+   > “Apple Fitness skips indoor VO₂ max. I built RunLab to distinguish measured, manual, derived, and experimental figures, withhold outputs when gates fail, and refuse to pretend Watch or treadmill distance is ground truth — reporting signed disagreement instead.”
 
 2. **The Compensating Error Catch:**
    > “On 141 eligible adult lab tests from Trinity College Dublin (`doi:10.5281/zenodo.10841412`), Fox predicted peak HR *closer* to zero bias (`+0.62` vs `−2.40 bpm`), yet Tanaka beat Fox on VO₂ max MAE (`5.33` vs `5.89`). Why? ACSM overestimated running cost (`+3.96`), and Tanaka’s lower HRmax accidentally cancelled it. Pairing unbiased Léger–Mercier economy (`+0.09`) with Nes HRmax cut MAPE to `7.89%`.”
@@ -443,6 +422,6 @@ Follow [`DeviceVerificationChecklist.md`](DeviceVerificationChecklist.md) with a
 ### Verified Sources & Reproducibility
 
 - **Repo docs:** [Methods.md](Methods.md) · [PortfolioSummary.md](PortfolioSummary.md) · [ScienceWalkthrough.md](ScienceWalkthrough.md) · [DeviceVerificationChecklist.md](DeviceVerificationChecklist.md)
-- **Key Swift files:** [VO2MaxEstimator.swift](../Packages/RunLabCore/Sources/RunLabCore/Analytics/VO2MaxEstimator.swift) · [FlatEquivalentPaceEngine.swift](../Packages/RunLabCore/Sources/RunLabCore/Analytics/FlatEquivalentPaceEngine.swift) · [RaceTimePredictor.swift](../Packages/RunLabCore/Sources/RunLabCore/Analytics/RaceTimePredictor.swift) · [LactateThresholdEstimator.swift](../Packages/RunLabCore/Sources/RunLabCore/Analytics/LactateThresholdEstimator.swift) · [SplitCalculator.swift](../Packages/RunLabCore/Sources/RunLabCore/Analytics/SplitCalculator.swift) · [SourceDeduplicator.swift](../Packages/RunLabCore/Sources/RunLabCore/Health/SourceDeduplicator.swift) · `FTMSParser.swift` & `FTMSSessionAssembler.swift` (archived at `pre-bluetooth-removal`) · [LocalSessionStore.swift](../Packages/RunLabCore/Sources/RunLabCore/Storage/LocalSessionStore.swift) · [HealthKitService.swift](../RunLab/Services/HealthKitService.swift) · [SynchronizedChartsView.swift](../RunLab/Views/Workouts/SynchronizedChartsView.swift)
+- **Key Swift files:** [VO2MaxEstimator.swift](../Packages/RunLabCore/Sources/RunLabCore/Analytics/VO2MaxEstimator.swift) · [FlatEquivalentPaceEngine.swift](../Packages/RunLabCore/Sources/RunLabCore/Analytics/FlatEquivalentPaceEngine.swift) · [LactateThresholdEstimator.swift](../Packages/RunLabCore/Sources/RunLabCore/Analytics/LactateThresholdEstimator.swift) · [SplitCalculator.swift](../Packages/RunLabCore/Sources/RunLabCore/Analytics/SplitCalculator.swift) · [SourceDeduplicator.swift](../Packages/RunLabCore/Sources/RunLabCore/Health/SourceDeduplicator.swift) · `FTMSParser.swift` & `FTMSSessionAssembler.swift` (archived at `pre-bluetooth-removal`) · [LocalSessionStore.swift](../Packages/RunLabCore/Sources/RunLabCore/Storage/LocalSessionStore.swift) · [HealthKitService.swift](../RunLab/Services/HealthKitService.swift) · [SynchronizedChartsView.swift](../RunLab/Views/Workouts/SynchronizedChartsView.swift)
 - **Reproducible benchmarks:** [dublin_benchmark_summary.json](../research/dublin_benchmark_summary.json) · [vo2_model_exploration_summary.json](../research/vo2_model_exploration_summary.json) · [evaluate_dublin.py](../research/evaluate_dublin.py) · [explore_vo2_models.py](../research/explore_vo2_models.py) · [generate_figures.py](../research/generate_figures.py)
 - **External lab dataset:** Trinity College Dublin Human Performance Laboratory Graded Incremental Test Dataset, [`doi:10.5281/zenodo.10841412`](https://doi.org/10.5281/zenodo.10841412) (CC BY 4.0, Donne et al., 2024).

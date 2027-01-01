@@ -60,7 +60,6 @@ public enum MethodVersion {
     public static let acsmRunning = "acsm_running_v1"
     public static let vo2SubmaxLinear = "vo2_submax_acsm_tanaka_v1"
     public static let flatEquivalentMinetti = "flat_equiv_minetti_2002_v1"
-    public static let racePredictionRiegelEffort = "race_pred_riegel_effort_v1"
     public static let cardiacDriftHalfMedian = "cardiac_drift_30s_median_v1"
     public static let efficiencyMetersPerBeat = "efficiency_m_per_beat_v1"
     public static let biomechanicsSingleSource = "biomech_single_source_v1"

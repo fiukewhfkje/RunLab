@@ -13,7 +13,6 @@
 		2C3D21BBB29538E6DA6B70CF /* LabTabView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3B8B632DD7F0D957737B4FA6 /* LabTabView.swift */; };
 		31F2ED977C55A9FC7B4AE677 /* ManualConsoleEntrySheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6AEB2A0D3101157880F5404B /* ManualConsoleEntrySheet.swift */; };
 		3CF88B53E040D4E14872F449 /* RunCalendarView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 24A4FFDF47A4EF53FE5156F0 /* RunCalendarView.swift */; };
-		412E0B705279A3C68CA87234 /* RacePredictionDetailSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6CC9EAF0D8FF778E2C7AB8E9 /* RacePredictionDetailSheet.swift */; };
 		4C98A0AEC9F3739EB3CE6BA2 /* TrendsAndComparisonSectionView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 73668D0627A4DCEB086CB4CF /* TrendsAndComparisonSectionView.swift */; };
 		52D4C7BC1AA2F5326AAC8F60 /* OverviewTabView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4C97FED7200AC24665D7966A /* OverviewTabView.swift */; };
 		5726C50934C7F431113FEB2E /* SettingsSheetView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 06B352FCB89AE3A17C5C9F41 /* SettingsSheetView.swift */; };
@@ -46,7 +45,6 @@
 		57F0529041A558FB3ABD77A1 /* WorkoutsTabView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkoutsTabView.swift; sourceTree = "<group>"; };
 		58DD55392C567C9FFAFF838D /* RunLabTheme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RunLabTheme.swift; sourceTree = "<group>"; };
 		6AEB2A0D3101157880F5404B /* ManualConsoleEntrySheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ManualConsoleEntrySheet.swift; sourceTree = "<group>"; };
-		6CC9EAF0D8FF778E2C7AB8E9 /* RacePredictionDetailSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RacePredictionDetailSheet.swift; sourceTree = "<group>"; };
 		70498717CD6F74C0C39E2CAC /* FlatEquivalentDeltaBanner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FlatEquivalentDeltaBanner.swift; sourceTree = "<group>"; };
 		706652DF5E62830384297F72 /* HealthKitService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HealthKitService.swift; sourceTree = "<group>"; };
 		73668D0627A4DCEB086CB4CF /* TrendsAndComparisonSectionView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TrendsAndComparisonSectionView.swift; sourceTree = "<group>"; };
@@ -99,7 +97,6 @@
 			isa = PBXGroup;
 			children = (
 				4C97FED7200AC24665D7966A /* OverviewTabView.swift */,
-				6CC9EAF0D8FF778E2C7AB8E9 /* RacePredictionDetailSheet.swift */,
 			);
 			path = Overview;
 			sourceTree = "<group>";
@@ -282,7 +279,6 @@
 				FE51792900337E8BE5D3D29F /* OnboardingSheetView.swift in Sources */,
 				52D4C7BC1AA2F5326AAC8F60 /* OverviewTabView.swift in Sources */,
 				98FCA0235362F24D07AB4137 /* PersonalRecordsSectionView.swift in Sources */,
-				412E0B705279A3C68CA87234 /* RacePredictionDetailSheet.swift in Sources */,
 				20FC7F974F0F1786A0265FAB /* RootTabView.swift in Sources */,
 				3CF88B53E040D4E14872F449 /* RunCalendarView.swift in Sources */,
 				B39E3FA369542C245E30592A /* RunCompareView.swift in Sources */,

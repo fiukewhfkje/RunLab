@@ -33,7 +33,7 @@ Use an unlocked iPhone and paired Apple Watch to verify the **Apple Health-first
 
 ## 5. Overview, Progress & Comparisons
 
-- [ ] In **Overview**, check the all-time distance summary, recent workouts, running filter (**All** / **Indoor** / **Outdoor**), and decoupled indoor race predictions (when eligible).
+- [ ] In **Overview**, check the all-time distance summary, recent workouts, and running filter (**All** / **Indoor** / **Outdoor**).
 - [ ] In **Progress**, switch between **Trends** and **PRs**. Confirm VO₂ max displays one chronological history combining Apple Health and eligible RunLab indoor estimates, and that one-minute recovery appears only when enough runs in the filter have readings.
 - [ ] Tap **Compare Runs** (from **Progress** or a run's menu), pick two runs, inspect overlays, and swap A/B. A nonzero signed difference should reverse sign.
 

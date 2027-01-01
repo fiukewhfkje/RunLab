@@ -59,7 +59,7 @@ Huber iteratively reweighted least squares (IRLS) reduces the influence of point
 
 The [Swift estimator](../Packages/RunLabCore/Sources/RunLabCore/Analytics/VO2MaxEstimator.swift) can pool comparable workloads across runs so one odd reading has less influence. With at least four stages, its optional screen fits without each point in turn and can remove at most one clear outlier while retaining enough HR spread. Repetition helps random noise average out. A consistently wrong sensor can fool every run. The chart tests M1, M4 and M5 directly. A real Watch study would still need to quantify the benefit of pooling and screening.
 
-## 3. Flat-equivalent time and race prediction
+## 3. Flat-equivalent time
 
 The [Minetti 2002 calculation](../Packages/RunLabCore/Sources/RunLabCore/Analytics/FlatEquivalentPaceEngine.swift) asks how long the same distance might take on flat ground at the same modeled energy use per second. Divide the fitted cost per metre at each grade by the flat cost of 3.6 J/kg/m. Divide each segment’s time by that ratio. An uphill kilometre costs more energy, so its flat equivalent takes less time.
 
@@ -74,9 +74,7 @@ Here’s a hypothetical rolling 5K at 6:00/km. The downhill is illustrative and 
 
 Using unrounded ratios gives **1,772.5 seconds, or about 29:33**, versus 30:00 recorded. Averaging grades first loses the curve’s asymmetry. RunLab requires grade for at least 80% of moving time and uses only covered time, or accepts a manual average as a coarser approximation. See [the full polynomial and limits](Methods.md).
 
-The [race predictor](../Packages/RunLabCore/Sources/RunLabCore/Analytics/RaceTimePredictor.swift) starts with an eligible sustained effort. Riegel’s rule is `T₂ = T₁ × (D₂/D₁)^k`. An exponent above one allows for slowing over longer distances. With no effort adjustment, doubling a 30-minute 5K gives `30 × 2^1.06 ≈ 62.55 minutes`, about **1:02:33**. RunLab uses 1.08 for a half marathon and caps the estimated speed reserve for submaximal efforts at 10%.
-
-Why keep VO₂ max out? Two people can use the same maximum oxygen but spend different amounts per kilometre. An observed effort already reflects your economy. Feeding a noisy VO₂ estimate back into that time adds another source of error. HR still informs effort, so this remains experimental.
+*(An earlier indoor-only Riegel race predictor with a capped 10% effort-reserve heuristic was removed after review rather than extrapolate race times from casual treadmill jogs while ignoring outdoor runs.)*
 
 ## 4. Cardiac drift, automatic intervals and lactate threshold
 

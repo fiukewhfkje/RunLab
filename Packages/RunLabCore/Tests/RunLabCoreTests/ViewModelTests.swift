@@ -131,7 +131,6 @@ struct ViewModelTests {
             #expect(analysis.synchronizedTrace.allSatisfy { $0.estimatedVO2MLKgMin == nil })
         }
         #expect(appStore.longitudinalVO2Max.isAvailable)
-        #expect(appStore.racePredictions.isAvailable)
         #expect(appStore.deviceAgreementSummary.isAvailable)
         #expect(appStore.runningStats.totalRuns == 15)
         appStore.runScope = .indoor

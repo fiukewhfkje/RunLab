@@ -14,7 +14,6 @@ struct AuditRegressionTests {
         let slice = WorkoutAnalyzer.analyzeSegment(session: session, startElapsedSeconds: 10, endElapsedSeconds: 30)
         #expect(slice.distanceMeters == nil)
         #expect(slice.averageHeartRateBPM == 150)
-        #expect(!RaceTimePredictor.predict(sessions: [session], profile: fixtures.profile, referenceDate: fixtures.date).isAvailable)
         for grade in [-100.0, 100] {
             session.treadmillSession?.manualEntry?.averageInclinePercent = grade
             let result = try #require(FlatEquivalentPaceEngine.evaluate(session: session).value)

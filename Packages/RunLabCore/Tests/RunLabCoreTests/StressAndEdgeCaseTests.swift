@@ -361,13 +361,7 @@ struct AdversarialPhysiologyTests {
                 #expect(v.actualDistanceMeters.isFinite && v.estimatedFlatDurationSeconds.isFinite && v.equivalentFlatSpeedMetersPerSecond.isFinite)
             }
 
-            // 5. RaceTimePredictor
-            let race = RaceTimePredictor.predict(sessions: [session], profile: profile, referenceDate: base.addingTimeInterval(3600))
-            if let v = race.value {
-                #expect(v.predictions.allSatisfy { $0.predictedSeconds.isFinite && $0.optimisticSeconds.isFinite && $0.conservativeSeconds.isFinite })
-            }
-
-            // 6. CardiacDriftAnalyzer
+            // 5. CardiacDriftAnalyzer
             let drift = CardiacDriftAnalyzer.analyze(session: session)
             if let v = drift.value {
                 #expect(v.driftPercent.isFinite && v.earlyHalfMeanHRBPM.isFinite && v.lateHalfMeanHRBPM.isFinite)
@@ -507,31 +501,6 @@ struct AdversarialPhysiologyTests {
             sessions: [vo2Session],
             profile: profile,
             windowDays: 28,
-            referenceDate: base.addingTimeInterval(-1)
-        ).isAvailable)
-
-        // Sustained 12-min effort suitable for RaceTimePredictor
-        let raceSession = makeMatchedRun(
-            startDate: base,
-            durationSeconds: 720,
-            speed: { _ in 3.2 },
-            grade: { _ in 0 },
-            hr: { _ in 180 }
-        )
-
-        #expect(RaceTimePredictor.predict(
-            sessions: [raceSession],
-            profile: profile,
-            referenceDate: base.addingTimeInterval(56 * 86_400)
-        ).isAvailable)
-        #expect(!RaceTimePredictor.predict(
-            sessions: [raceSession],
-            profile: profile,
-            referenceDate: base.addingTimeInterval(56 * 86_400 + 1)
-        ).isAvailable)
-        #expect(!RaceTimePredictor.predict(
-            sessions: [raceSession],
-            profile: profile,
             referenceDate: base.addingTimeInterval(-1)
         ).isAvailable)
     }

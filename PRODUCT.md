@@ -18,7 +18,7 @@ Primary user: a student interested in biomedical engineering who runs indoors on
 
 ## Product Purpose
 
-RunLab is a private, local-only native iOS application for post-run analysis of Apple Watch workouts with a focus on indoor treadmill running: importing workouts across activities from Apple Health, logging manual console details (distance, duration, grade/incline, notes), preserving legacy saved treadmill sessions, and presenting transparent, provenance-labeled analytics including experimental indoor VO₂ max estimates, flat-equivalent pace when incline data exists, decoupled indoor race-time predictions, running records, synchronized workout charts, and run comparisons.
+RunLab is a private, local-only native iOS application for post-run analysis of Apple Watch workouts with a focus on indoor treadmill running: importing workouts across activities from Apple Health, logging manual console details (distance, duration, grade/incline, notes), preserving legacy saved treadmill sessions, and presenting transparent, provenance-labeled analytics including experimental indoor VO₂ max estimates, flat-equivalent pace when incline data exists, running records, synchronized workout charts, and run comparisons.
 
 ## Positioning
 
@@ -40,7 +40,7 @@ Apple Health and Fitness focus on outdoor runs for Cardio Fitness (VO₂ max) an
 - **Legacy saved session support & manual console:** locally stored treadmill sessions saved before `pre-bluetooth-removal` continue to decode and display accurately. Manual console entries remain available and explicitly labeled as manual inputs.
 - **No coaching bloat:** personalized training speeds, target HR zones, workout effort/RPE scores, streaks, and training load are explicitly out of scope.
 - **Scientific honesty:** strictly separate Measured (Watch / legacy treadmill), Manual Input, Derived, and Experimental Estimate values; never fabricate missing data (e.g., never substitute `0%` incline when incline is missing); explicitly withhold estimates with clear explanations when eligibility criteria are unmet; do not claim experimental indoor VO₂ max or threshold models are clinically validated or equivalent to laboratory testing.
-- **Decoupled race prediction:** race time predictions must not depend on estimated VO₂ max so VO₂ max estimation error does not contaminate race predictions.
+- **Removed heuristic race predictions:** indoor-only Riegel predictions with hand-tuned submaximal effort scaling were removed rather than extrapolate race times from easy treadmill jogs while ignoring outdoor runs.
 - **Units & appearance:** miles/mph default (switchable to metric km/km/h); dark appearance default (switchable to Light/Auto); minimum OS iOS 17.0.
 
 ## Brand Commitments

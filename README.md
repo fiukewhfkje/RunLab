@@ -18,7 +18,7 @@ These screenshots use synthetic workouts. The [science walkthrough](docs/Science
 
 ## App Structure (3 Tabs)
 
-- **Overview** — Recent workout history across activities, running filter, all-time distance summary, trend previews, decoupled indoor race-time predictions, and quick manual logging.
+- **Overview** — Recent workout history across activities, running filter, all-time distance summary, trend previews, and quick manual logging.
 - **Workouts** — Activity-filtered workout list and calendar, per-workout charts and splits, custom segment inspection, manual console logging and editing (distance, duration, grade/incline, notes), CSV export, and shareable summary cards.
 - **Progress** — **Trends** (distance/climb volume, unified chronological VO₂ max history, and one-minute cardio recovery when enough runs have readings), **PRs** (running records), and **Compare Runs** (two-run overlay by elapsed percentage).
 
@@ -37,7 +37,7 @@ If you change target settings, edit [project.yml](project.yml) and regenerate wi
 ```bash
 swift test --package-path Packages/RunLabCore --jobs 2
 ```
-The suite prints `179 tests in 23 suites` and covers HealthKit sync/deduplication, hidden-workout deletion/restore, local storage integrity and legacy session decoding, manual workout export, observed max HR detection, analytics engines, privacy-sanitized CSV/report exports, ViewModel state, and Python-to-Swift numerical parity checks (`< 1e-6` tolerance).
+The suite prints `178 tests in 23 suites` and covers HealthKit sync/deduplication, hidden-workout deletion/restore, local storage integrity and legacy session decoding, manual workout export, observed max HR detection, analytics engines, privacy-sanitized CSV/report exports, ViewModel state, and Python-to-Swift numerical parity checks (`< 1e-6` tolerance).
 
 Release verification sets `ITSAppUsesNonExemptEncryption = NO` and runs `python3 scripts/check-release.py <path-to-app>` to enforce signatures, HealthKit entitlements, privacy descriptions/manifest, zero Bluetooth, and absence of personal recorder/developer symbols (`CoreBluetooth.framework/`, `RecorderModePicker`, `TraceControl`, `SavedTraceLabel`, `T6 trace saved`).
 
