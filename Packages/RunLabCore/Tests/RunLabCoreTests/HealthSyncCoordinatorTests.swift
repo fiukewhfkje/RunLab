@@ -631,6 +631,77 @@ struct HealthSyncCoordinatorTests {
         #expect(app.statusNotice?.tone == .error)
     }
 
+    @MainActor
+    @Test func temporarySampleRefreshRetriesAndRecoversWithoutNotice() async throws {
+        let now = Date()
+        let workout = HealthKitWorkoutRecord(
+            startDate: now.addingTimeInterval(-600),
+            endDate: now,
+            indoorClassification: .confirmedIndoor,
+            heartRateSamples: []
+        )
+        var refreshed = workout
+        refreshed.heartRateSamples = [HeartRateSample(timestamp: now.addingTimeInterval(-300), bpm: 152)]
+        let store = MockSessionStore(sessions: [MatchedRunSession(healthKitWorkout: workout)])
+        let health = SampleRefreshTestHealthService(temporaryFailures: 2, refreshedWorkouts: [refreshed])
+        let app = RunLabAppStore(store: store, healthService: health, nowProvider: { now })
+        await app.bootstrap()
+        await app.syncHealthKit()
+        #expect(await health.refreshCalls == 3)
+        #expect(app.statusNotice == nil)
+        #expect(app.realSessions.first?.healthKitWorkout?.heartRateSamples.count == 1)
+    }
+
+    @MainActor
+    @Test func repeatedSampleRefreshFailureShowsCalmInfoNoticeWithRetry() async throws {
+        let now = Date()
+        let workout = HealthKitWorkoutRecord(
+            startDate: now.addingTimeInterval(-600),
+            endDate: now,
+            indoorClassification: .confirmedIndoor,
+            heartRateSamples: [HeartRateSample(timestamp: now.addingTimeInterval(-300), bpm: 145)]
+        )
+        let store = MockSessionStore(sessions: [MatchedRunSession(healthKitWorkout: workout)])
+        let health = SampleRefreshTestHealthService(temporaryFailures: 3)
+        let app = RunLabAppStore(store: store, healthService: health, nowProvider: { now })
+        await app.bootstrap()
+        await app.syncHealthKit()
+        #expect(await health.refreshCalls == 3)
+        #expect(app.statusNotice?.tone == .info)
+        #expect(app.statusNotice?.retryHealthSync == true)
+        #expect(app.statusNotice?.message == "Some workout details didn’t update yet.")
+        #expect(app.realSessions.first?.healthKitWorkout?.heartRateSamples.count == 1)
+    }
+
+    @MainActor
+    @Test func cancelledSampleRefreshDoesNotShowNotice() async throws {
+        let now = Date()
+        let workout = HealthKitWorkoutRecord(
+            startDate: now.addingTimeInterval(-600),
+            endDate: now,
+            indoorClassification: .confirmedIndoor,
+            heartRateSamples: []
+        )
+        let store = MockSessionStore(sessions: [MatchedRunSession(healthKitWorkout: workout)])
+        let health = SampleRefreshTestHealthService(cancelRefresh: true)
+        let app = RunLabAppStore(store: store, healthService: health, nowProvider: { now })
+        await app.bootstrap()
+        await app.syncHealthKit()
+        #expect(await health.refreshCalls == 1)
+        #expect(app.statusNotice == nil)
+    }
+
+    @MainActor
+    @Test func authRequestFailureShowsCalmInfoNotice() async {
+        let health = SampleRefreshTestHealthService(failAuth: true)
+        let app = RunLabAppStore(store: MockSessionStore(), healthService: health)
+        await app.bootstrap()
+        await app.requestHealthAccessAndSync()
+        #expect(app.healthAuthState == .failed)
+        #expect(app.statusNotice?.tone == .info)
+        #expect(app.statusNotice?.message == "Couldn’t connect Apple Health.")
+    }
+
     @Test func healthKitAgeRollsOverUnlessManuallyEdited() throws {
         let legacyData = Data(#"{"ageYears":17}"#.utf8)
         var profile = try JSONDecoder().decode(UserPhysiologyProfile.self, from: legacyData)
@@ -727,4 +798,44 @@ private actor PreferenceFailureStore: SessionStoreProtocol {
     func saveHiddenHealthKitWorkoutIDs(_ ids: Set<UUID>) async throws {}
     func loadOutdoorVO2Samples() async throws -> [OutdoorVO2MaxSample] { [] }
     func saveOutdoorVO2Samples(_ samples: [OutdoorVO2MaxSample]) async throws {}
+}
+
+private actor SampleRefreshTestHealthService: HealthKitServiceProtocol {
+    nonisolated let isHealthDataAvailable = true
+    private(set) var refreshCalls = 0
+    private var temporaryFailures: Int
+    private let refreshedWorkouts: [HealthKitWorkoutRecord]
+    private let cancelRefresh: Bool
+    private let failAuth: Bool
+
+    init(
+        temporaryFailures: Int = 0,
+        refreshedWorkouts: [HealthKitWorkoutRecord] = [],
+        cancelRefresh: Bool = false,
+        failAuth: Bool = false
+    ) {
+        self.temporaryFailures = temporaryFailures
+        self.refreshedWorkouts = refreshedWorkouts
+        self.cancelRefresh = cancelRefresh
+        self.failAuth = failAuth
+    }
+
+    func requestReadAuthorization() async throws -> HealthAuthorizationState {
+        if failAuth { throw LocalStoreError.writeFailed("Simulated auth failure") }
+        return .requested
+    }
+
+    func fetchWorkoutDelta(anchorData: Data?) async throws -> HealthSyncDelta { HealthSyncDelta() }
+
+    func refreshSamples(forWorkoutIDs workoutIDs: [UUID]) async throws -> [HealthKitWorkoutRecord] {
+        refreshCalls += 1
+        if cancelRefresh { throw CancellationError() }
+        if temporaryFailures > 0 {
+            temporaryFailures -= 1
+            throw TemporaryHealthReadError(CocoaError(.xpcConnectionInterrupted))
+        }
+        return refreshedWorkouts
+    }
+
+    func fetchOutdoorVO2Max(limit: Int) async throws -> [OutdoorVO2MaxSample] { [] }
 }

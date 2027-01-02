@@ -252,17 +252,23 @@ public final class RunLabAppStore {
             }
             guard healthAuthState == .requested else {
                 healthAuthState = .failed
-                statusNotice = AppStatusNotice(tone: .error, message: "Apple Health authorization failed.")
+                statusNotice = AppStatusNotice(
+                    tone: .info,
+                    message: "Couldn’t connect Apple Health.",
+                    detail: "You can try again anytime in Settings."
+                )
                 return
             }
             healthReadDeferred = false
             await syncHealthKit(forceFullRefresh: true)
         } catch {
+            let ns = error as NSError
+            syncLogger.error("Health authorization failed domain=\(ns.domain, privacy: .public) code=\(ns.code, privacy: .public)")
             healthAuthState = .failed
             statusNotice = AppStatusNotice(
-                tone: .error,
-                message: "Apple Health authorization failed.",
-                detail: error.localizedDescription
+                tone: .info,
+                message: "Couldn’t connect Apple Health.",
+                detail: "You can try again anytime in Settings."
             )
         }
     }
@@ -374,8 +380,14 @@ public final class RunLabAppStore {
             let unlinked = summary.reconciliation.unlinkedSessionIDs.count
 
             if summary.sampleRefreshFailed {
-                statusNotice = AppStatusNotice(tone: .warning, message: "Some workout details could not refresh.",
-                    detail: "Saved readings were kept. RunLab will retry on the next sync.")
+                if !pendingHealthSync {
+                    statusNotice = AppStatusNotice(
+                        tone: .info,
+                        message: "Some workout details didn’t update yet.",
+                        detail: "Saved readings are kept. RunLab will try again next time you open the app.",
+                        retryHealthSync: true
+                    )
+                }
             } else if unlinked > 0 {
                 statusNotice = AppStatusNotice(
                     tone: .warning,
@@ -391,7 +403,12 @@ public final class RunLabAppStore {
             let ns = ((error as? TemporaryHealthReadError)?.underlying ?? error) as NSError
             syncLogger.error("Sync step=\(step, privacy: .public) domain=\(ns.domain, privacy: .public) code=\(ns.code, privacy: .public)")
             if !pendingHealthSync {
-                statusNotice = AppStatusNotice(tone: .info, message: "Couldn’t refresh workouts.", retryHealthSync: true)
+                statusNotice = AppStatusNotice(
+                    tone: .info,
+                    message: "Couldn’t update from Apple Health.",
+                    detail: "Your saved workouts are still here.",
+                    retryHealthSync: true
+                )
             }
             return false
         }

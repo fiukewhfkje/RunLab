@@ -307,19 +307,25 @@ public actor HealthKitService: HealthKitServiceProtocol {
         try await fetchWorkoutDelta(anchorData: anchorData, forceFullRefresh: false)
     }
 
+    private static func mapTemporaryReadError(_ error: Error) -> Error {
+        if (error as? HKError)?.code == .errorDatabaseInaccessible ||
+            (error as? CocoaError)?.code == .xpcConnectionInterrupted {
+            return TemporaryHealthReadError(error)
+        }
+        return error
+    }
+
     public func fetchWorkoutDelta(anchorData: Data?, forceFullRefresh: Bool) async throws -> HealthSyncDelta {
         guard isHealthDataAvailable else { return HealthSyncDelta() }
 
         do {
             return try await readWorkoutDelta(anchorData: anchorData, forceFullRefresh: forceFullRefresh)
+        } catch is CancellationError {
+            throw CancellationError()
         } catch {
             let ns = error as NSError
             healthKitLogger.error("Workout read failed. Domain=\(ns.domain, privacy: .public) code=\(ns.code, privacy: .public)")
-            if (error as? HKError)?.code == .errorDatabaseInaccessible ||
-                (error as? CocoaError)?.code == .xpcConnectionInterrupted {
-                throw TemporaryHealthReadError(error)
-            }
-            throw error
+            throw Self.mapTemporaryReadError(error)
         }
     }
 
@@ -372,12 +378,20 @@ public actor HealthKitService: HealthKitServiceProtocol {
             return []
         }
 
-        let predicate = HKQuery.predicateForObjects(with: Set(workoutIDs))
-        let workouts = try await executeWorkoutSampleQuery(predicate: predicate)
-        return try await buildRecords(
-            from: workouts.filter { !Self.isRunLabExport($0) },
-            syncedAt: Date()
-        )
+        do {
+            let predicate = HKQuery.predicateForObjects(with: Set(workoutIDs))
+            let workouts = try await executeWorkoutSampleQuery(predicate: predicate)
+            return try await buildRecords(
+                from: workouts.filter { !Self.isRunLabExport($0) },
+                syncedAt: Date()
+            )
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch {
+            let ns = error as NSError
+            healthKitLogger.error("Sample refresh failed. Domain=\(ns.domain, privacy: .public) code=\(ns.code, privacy: .public)")
+            throw Self.mapTemporaryReadError(error)
+        }
     }
 
     private func buildRecords(from workouts: [HKWorkout], syncedAt: Date) async throws -> [HealthKitWorkoutRecord] {

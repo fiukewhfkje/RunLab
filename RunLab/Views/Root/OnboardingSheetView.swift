@@ -73,10 +73,10 @@ struct OnboardingSheetView: View {
                             Label {
                                 Text("Apple Health wasn’t connected. You can try again later in Settings.")
                             } icon: {
-                                Image(systemName: "exclamationmark.triangle.fill")
+                                Image(systemName: "info.circle")
                             }
                             .font(.callout)
-                            .foregroundStyle(RunLabTheme.warning)
+                            .foregroundStyle(.secondary)
                             .multilineTextAlignment(.center)
                             .accessibilityElement(children: .combine)
                             .id("healthError")

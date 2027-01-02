@@ -115,9 +115,9 @@ struct SyncStatusBanner: View {
         .padding(.horizontal, RunLabSpacing.md)
         .padding(.vertical, RunLabSpacing.sm)
         .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-        .background(tone.tintColor.opacity(0.1), in: shape)
+        .background(tone.tintColor.opacity(0.06), in: shape)
         .overlay {
-            shape.strokeBorder(tone.tintColor.opacity(0.28), lineWidth: 1)
+            shape.strokeBorder(tone.tintColor.opacity(0.18), lineWidth: 1)
         }
         .accessibilityElement(children: .contain)
     }

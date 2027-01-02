@@ -373,7 +373,7 @@ struct SettingsSheetView: View {
 
     private var healthStatusContent: (text: String, symbol: String?, color: Color) {
         if !healthAvailable || appStore.healthAuthState == .notAvailableOnDevice {
-            return ("Unavailable", "exclamationmark.triangle.fill", RunLabTheme.warning)
+            return ("Unavailable", "heart.slash", .secondary)
         }
         if appStore.isSyncingHealth {
             return ("Syncing…", nil, .secondary)
@@ -382,11 +382,11 @@ struct SettingsSheetView: View {
         case .notRequested:
             return ("Not Requested", "questionmark.circle", .secondary)
         case .failed:
-            return ("Request Failed", "exclamationmark.triangle.fill", RunLabTheme.warning)
+            return ("Not Connected", "info.circle", .secondary)
         case .requested:
             return ("Requested", "checkmark.circle", .secondary)
         case .notAvailableOnDevice:
-            return ("Unavailable", "exclamationmark.triangle.fill", RunLabTheme.warning)
+            return ("Unavailable", "heart.slash", .secondary)
         }
     }
 

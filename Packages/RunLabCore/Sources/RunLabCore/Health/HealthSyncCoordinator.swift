@@ -409,12 +409,8 @@ public enum HealthSyncCoordinator: Sendable {
         now: Date = Date()
     ) async throws -> HealthSyncExecutionSummary {
         let anchor = try await store.loadHealthKitAnchor()
-        let delta: HealthSyncDelta
-        do {
-            delta = try await healthService.fetchWorkoutDelta(anchorData: anchor, forceFullRefresh: forceFullRefresh)
-        } catch is TemporaryHealthReadError {
-            try await Task.sleep(for: .milliseconds(800))
-            delta = try await healthService.fetchWorkoutDelta(anchorData: anchor, forceFullRefresh: forceFullRefresh)
+        let delta = try await readWithTemporaryRetry(delays: deltaRetryDelays) {
+            try await healthService.fetchWorkoutDelta(anchorData: anchor, forceFullRefresh: forceFullRefresh)
         }
         var existingSessions = try await store.loadAllSessions()
         let hiddenWorkoutIDs = try await store.loadHiddenHealthKitWorkoutIDs()
@@ -435,8 +431,13 @@ public enum HealthSyncCoordinator: Sendable {
         if !refreshTargetIDs.isEmpty {
             let refreshedWorkouts: [HealthKitWorkoutRecord]
             do {
-                refreshedWorkouts = try await healthService.refreshSamples(forWorkoutIDs: refreshTargetIDs)
+                refreshedWorkouts = try await readWithTemporaryRetry(delays: sampleRefreshRetryDelays) {
+                    try await healthService.refreshSamples(forWorkoutIDs: refreshTargetIDs)
+                }
+            } catch is CancellationError {
+                throw CancellationError()
             } catch {
+                if Task.isCancelled { throw CancellationError() }
                 sampleRefreshFailed = true
                 refreshedWorkouts = []
             }
@@ -524,6 +525,24 @@ public enum HealthSyncCoordinator: Sendable {
         )
         summary.sampleRefreshFailed = sampleRefreshFailed
         return summary
+    }
+
+    private static let deltaRetryDelays: [Duration] = [.milliseconds(1200)]
+    private static let sampleRefreshRetryDelays: [Duration] = [.milliseconds(1000), .milliseconds(2000)]
+
+    private static func readWithTemporaryRetry<T>(
+        delays: [Duration],
+        operation: () async throws -> T
+    ) async throws -> T {
+        var attempt = 0
+        while true {
+            do {
+                return try await operation()
+            } catch is TemporaryHealthReadError where attempt < delays.count {
+                try await Task.sleep(for: delays[attempt])
+                attempt += 1
+            }
+        }
     }
 }
 
